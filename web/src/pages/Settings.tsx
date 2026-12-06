@@ -65,7 +65,7 @@ export default function Settings() {
         <h2>Users and permissions</h2>
         <p className="sub">Each person gets their own login. Their name is written into the sheets when they log a call or update an order. Changing a password or switching someone off signs them out at once.</p>
         <table>
-          <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Access</th><th>Last login</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th>Last login</th><th></th></tr></thead>
           <tbody>
             {data.users.map((u) => (
               <tr key={u.id} style={{ opacity: u.active ? 1 : 0.55 }}>
@@ -105,7 +105,7 @@ export default function Settings() {
         <h2 style={{ marginTop: 20 }}>Add a user</h2>
         <ActionForm action="addUser" onDone={reload} className="row-form">
           <label>Name<input name="name" required placeholder="Bhoomi" /></label>
-          <label>Username<input name="username" required pattern="[a-zA-Z0-9._\-]{3,30}" placeholder="bhoomi" /></label>
+          <label>Email<input name="email" type="email" required placeholder="bhoomi@gmail.com" /></label>
           <label>Password (8+)<input name="password" type="password" required minLength={8} autoComplete="new-password" /></label>
           <label>Role
             <select name="role" defaultValue="caller">

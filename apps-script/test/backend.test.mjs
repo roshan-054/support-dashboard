@@ -31,36 +31,36 @@ function world() {
 
 function signedIn() {
   const w = world();
-  const log = w.ctx.setup();
-  const code = log.match(/SETUP CODE[^:]*: (\w+)/)[1];
-  assert.equal(w.post({ action: 'setup', name: 'Deepak', username: 'deepak', password: 'longpassword', code: 'WRONG' }).error?.includes('setup code'), true);
-  const r = w.post({ action: 'setup', name: 'Deepak', username: 'Deepak', password: 'longpassword', code });
+  w.ctx.setup();
+  assert.equal(w.post({ action: 'status' }).firstRun, true);
+  assert.match(w.post({ action: 'login', email: 'deepak@example.com', password: 'short' }).error, /8 characters/);
+  const r = w.post({ action: 'login', email: 'Deepak@Example.com', password: 'longpassword' });
   assert.ok(r.token, JSON.stringify(r));
   const call = (action, b = {}) => w.post({ action, token: r.token, ...b });
   return { ...w, call, token: r.token };
 }
 
-test('setup makes the data sheet, the hourly update trigger and a one-time admin code', () => {
+test('setup makes the data sheet and the hourly update trigger; first sign-in becomes admin', () => {
   const w = signedIn();
   assert.ok(w.props.get('DATA_SPREADSHEET_ID'));
   assert.ok(w.props.get('SESSION_SECRET'));
-  assert.equal(w.props.get('SETUP_CODE'), undefined, 'code is used up');
   assert.equal(w.triggers.length, 1);
   w.ctx.setup();
   assert.equal(w.triggers.length, 1, 'setup can be run again safely');
-  assert.match(w.post({ action: 'setup', name: 'X', username: 'xx1', password: 'longpassword', code: 'A' }).error, /already exists/);
+  assert.match(w.post({ action: 'setup', email: 'x@y.in', password: 'longpassword' }).error, /already exists/);
+  assert.match(w.post({ action: 'login', email: 'x@y.in', password: 'longpassword' }).error, /Wrong email/);
 });
 
 test('login, bad token, roles', () => {
   const w = signedIn();
-  assert.match(w.post({ action: 'login', username: 'deepak', password: 'nope' }).error, /Wrong/);
-  const ok = w.post({ action: 'login', username: 'DEEPAK', password: 'longpassword' });
+  assert.match(w.post({ action: 'login', email: 'deepak@example.com', password: 'nope' }).error, /Wrong/);
+  const ok = w.post({ action: 'login', email: 'DEEPAK@example.com', password: 'longpassword' });
   assert.equal(ok.user.role, 'admin');
   assert.equal(w.post({ action: 'me', token: w.token + 'x' }).signIn, true);
   assert.equal(w.post({ action: 'me' }).signIn, true);
-  assert.match(w.call('addUser', { name: 'Bhoomi', username: 'bhoomi', password: 'longpassword', role: 'caller' }).message, /Added/);
-  assert.match(w.call('addUser', { name: 'B2', username: 'bhoomi', password: 'longpassword', role: 'caller' }).error, /taken/);
-  const b = w.post({ action: 'login', username: 'bhoomi', password: 'longpassword' });
+  assert.match(w.call('addUser', { name: 'Bhoomi', email: 'bhoomi@example.com', password: 'longpassword', role: 'caller' }).message, /Added/);
+  assert.match(w.call('addUser', { name: 'B2', email: 'bhoomi@example.com', password: 'longpassword', role: 'caller' }).error, /already has an account/);
+  const b = w.post({ action: 'login', email: 'bhoomi@example.com', password: 'longpassword' });
   assert.match(w.post({ action: 'settings', token: b.token }).error, /access/);
   const s = w.call('settings');
   assert.equal(s.users.length, 2);

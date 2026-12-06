@@ -278,24 +278,24 @@ var App = (() => {
   var status = () => ({ firstRun: stored().length === 0 });
   function login(b) {
     var _a;
-    const u = stored().find((x) => x.username === s(b, "username").toLowerCase());
-    if (!u || !u.active || !checkPassword(String((_a = b.password) != null ? _a : ""), u.password_hash)) fail("Wrong username or password, or the account is switched off.");
+    const email = s(b, "email").toLowerCase();
+    if (!stored().length) return setupAdmin(b);
+    const u = stored().find((x) => x.username === email);
+    if (!u || !u.active || !checkPassword(String((_a = b.password) != null ? _a : ""), u.password_hash)) fail("Wrong email or password, or the account is switched off.");
     writeRow(usersTab(), u._row, { last_login_at: (/* @__PURE__ */ new Date()).toISOString() });
     const pub = publicUser(u);
     return { token: makeToken(pub), ...me(pub) };
   }
+  var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var nameFrom = (email) => email.split("@")[0].replace(/[._-]+/g, " ").replace(/\d+/g, "").trim().replace(/\b\w/g, (c) => c.toUpperCase()) || email;
   function setupAdmin(b) {
     var _a;
     if (stored().length) fail("The admin account already exists. Sign in instead.");
-    const code = props().getProperty("SETUP_CODE");
-    if (!code || !safeEqual(s(b, "code").toUpperCase(), code)) fail("Wrong setup code. Run setup in the Apps Script editor and copy the code from the log.");
-    const name = s(b, "name");
-    const username = s(b, "username").toLowerCase();
+    const email = s(b, "email").toLowerCase();
     const pw = String((_a = b.password) != null ? _a : "");
-    if (!name || !/^[a-z0-9._-]{3,30}$/.test(username) || pw.length < 8) fail("Fill in your name, a username of 3 to 30 letters or numbers, and a password of at least 8 characters.");
-    const u = { id: 1, username, display_name: name, role: "admin", permissions: ROLES.admin.perms, active: true, session_version: 1, last_login_at: (/* @__PURE__ */ new Date()).toISOString() };
+    if (!EMAIL.test(email) || pw.length < 8) fail("Enter your email and a password of at least 8 characters.");
+    const u = { id: 1, username: email, display_name: s(b, "name") || nameFrom(email), role: "admin", permissions: ROLES.admin.perms, active: true, session_version: 1, last_login_at: (/* @__PURE__ */ new Date()).toISOString() };
     writeRow(usersTab(), null, { ...u, permissions: u.permissions.join(","), password_hash: hashPassword(pw), created_at: (/* @__PURE__ */ new Date()).toISOString() });
-    props().deleteProperty("SETUP_CODE");
     return { token: makeToken(u), ...me(u) };
   }
   function permsFrom(b, role) {
@@ -308,16 +308,16 @@ var App = (() => {
     var _a;
     need(u, "settings");
     const name = s(b, "name");
-    const username = s(b, "username").toLowerCase();
+    const username = s(b, "email").toLowerCase();
     const pw = String((_a = b.password) != null ? _a : "");
     const role = ROLES[s(b, "role")] ? s(b, "role") : "viewer";
-    if (!name || !/^[a-z0-9._-]{3,30}$/.test(username)) fail("Give a name and a username of 3 to 30 letters or numbers.");
+    if (!name || !EMAIL.test(username)) fail("Give a name and an email address.");
     if (pw.length < 8) fail("The password needs at least 8 characters.");
     const list = stored();
-    if (list.some((x) => x.username === username)) fail(`The username "${username}" is taken.`);
+    if (list.some((x) => x.username === username)) fail(`${username} already has an account.`);
     const id = list.reduce((m, x) => Math.max(m, x.id), 0) + 1;
     writeRow(usersTab(), null, { id, username, display_name: name, password_hash: hashPassword(pw), role, permissions: ROLES[role].perms.join(","), active: true, session_version: 1, created_at: (/* @__PURE__ */ new Date()).toISOString() });
-    return { message: `Added ${name}. Share the username and password with them.` };
+    return { message: `Added ${name}. Share the email and password with them.` };
   }
   function updateUser(u, b) {
     var _a, _b;
@@ -1919,16 +1919,7 @@ var App = (() => {
     if (first && first.getName() === "Sheet1" && first.getLastRow() === 0) first.setName("About");
     ensureAutoUpdateTrigger();
     const lines = [`Data spreadsheet: ${book.getUrl()}`, "Automatic updates from GitHub: every hour."];
-    if (status().firstRun) {
-      let code = p.getProperty("SETUP_CODE");
-      if (!code) {
-        code = Utilities.getUuid().replace(/-/g, "").slice(0, 8).toUpperCase();
-        p.setProperty("SETUP_CODE", code);
-      }
-      lines.push(`SETUP CODE for creating the admin account on the dashboard: ${code}`);
-    } else {
-      lines.push("The admin account already exists.");
-    }
+    lines.push(status().firstRun ? "Now open the dashboard: the first email and password you sign in with becomes the admin." : "The admin account already exists.");
     lines.forEach((l) => Logger.log(l));
     return lines.join("\n");
   }

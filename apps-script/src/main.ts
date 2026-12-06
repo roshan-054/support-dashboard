@@ -89,13 +89,7 @@ export function setup() {
   if (first && first.getName() === 'Sheet1' && first.getLastRow() === 0) first.setName('About');
   ensureAutoUpdateTrigger();
   const lines = [`Data spreadsheet: ${book.getUrl()}`, 'Automatic updates from GitHub: every hour.'];
-  if (status().firstRun) {
-    let code = p.getProperty('SETUP_CODE');
-    if (!code) { code = Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase(); p.setProperty('SETUP_CODE', code); }
-    lines.push(`SETUP CODE for creating the admin account on the dashboard: ${code}`);
-  } else {
-    lines.push('The admin account already exists.');
-  }
+  lines.push(status().firstRun ? 'Now open the dashboard: the first email and password you sign in with becomes the admin.' : 'The admin account already exists.');
   lines.forEach((l) => Logger.log(l));
   return lines.join('\n');
 }

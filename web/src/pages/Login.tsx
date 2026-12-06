@@ -24,7 +24,7 @@ export default function Login() {
     catch (err) { setProblem((err as Error).message); }
   }
 
-  async function submit(e: FormEvent<HTMLFormElement>, action: 'login' | 'setup') {
+  async function submit(e: FormEvent<HTMLFormElement>, action: 'login') {
     e.preventDefault();
     setBusy(true);
     try {
@@ -53,25 +53,13 @@ export default function Login() {
           <p className="sub">This is saved in this browser only. It is not a password.</p>
         </form>
       )}
-      {first === true && (
+      {first !== null && (
         <>
-          <p className="sub">First time here: create the admin account. You'll add your team from Settings afterwards.</p>
-          <form onSubmit={(e) => submit(e, 'setup')} className="grid">
-            <label>Your name<br /><input name="name" required style={field} /></label>
-            <label>Username (for logging in)<br /><input name="username" required pattern="[a-zA-Z0-9._\-]{3,30}" style={field} /></label>
-            <label>Password (8+ characters)<br /><input name="password" type="password" required minLength={8} style={field} /></label>
-            <label>Setup code (shown in the Apps Script log after running setup)<br /><input name="code" required autoComplete="off" style={field} /></label>
-            <button type="submit" disabled={busy}>Create admin account</button>
-          </form>
-        </>
-      )}
-      {first === false && (
-        <>
-          <p className="sub">Sign in with the username and password your admin gave you.</p>
+          <p className="sub">{first ? 'No accounts yet: the email and password you enter now become the admin account.' : 'Sign in with your email and password.'}</p>
           <form onSubmit={(e) => submit(e, 'login')} className="grid">
-            <label>Username<br /><input name="username" required autoComplete="username" style={field} /></label>
-            <label>Password<br /><input name="password" type="password" required autoComplete="current-password" style={field} /></label>
-            <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+            <label>Email<br /><input name="email" type="email" required autoComplete="username" style={field} /></label>
+            <label>Password{first && ' (8+ characters)'}<br /><input name="password" type="password" required minLength={first ? 8 : undefined} autoComplete={first ? 'new-password' : 'current-password'} style={field} /></label>
+            <button type="submit" disabled={busy}>{busy ? 'Signing in…' : first ? 'Create admin and sign in' : 'Sign in'}</button>
           </form>
         </>
       )}

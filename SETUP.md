@@ -57,7 +57,6 @@ Do all of this signed in to the Google account that can open the master, call an
 3. When it finishes, the **Execution log** at the bottom shows:
    - `Data spreadsheet: https://docs.google.com/...`: a new sheet named "Support Dashboard data" (users, settings, change history). Leave it alone.
    - `Automatic updates from GitHub: every hour.`
-   - `SETUP CODE for creating the admin account on the dashboard: XXXXXXXX`. **Copy this code**, you need it in step 11. It works once.
 4. Pick **authorize** in the dropdown and click **Run**. The log should say `Self-update is ready.` If it mentions the Apps Script API, redo step 3, wait 2 minutes and run it again.
 
 **9. Publish it as a web app**
@@ -79,8 +78,7 @@ Do all of this signed in to the Google account that can open the master, call an
 2. Paste the web app link from step 9 and click **Connect**.
 
 **11. Create your admin account**
-Fill in your name, a username, a password (8+ characters) and the **setup code** from step 8, then click **Create admin account**.
-(Lost the code? Run **setup** again in the editor; it prints it again until the admin account exists.)
+Enter your email and a password (8+ characters) and click **Create admin and sign in**. The first account made on a new dashboard becomes the admin, like VMS, so do this right after step 10.
 
 **12. Paste your sheet links**
 Go to **Settings > Main Google Sheets** and fill in:
@@ -95,8 +93,8 @@ Copy each link from the browser's address bar. Click **Save sheet links**. The O
 If a page says it **can't open** a sheet, share that sheet with the Google account from Part B (Editor, so the dashboard can write calls and warehouse updates).
 
 **13. Add your team**
-1. **Settings > Users and permissions > Add a user**: name, username, password, role (Support / calling, Warehouse, Manager, View only).
-2. Copy **Settings > Server > Link for your team** and send it with their username and password. Opening that link once connects their browser to the server.
+1. **Settings > Users and permissions > Add a user**: name, email, password, role (Support / calling, Warehouse, Manager, View only).
+2. Copy **Settings > Server > Link for your team** and send it with their email and password. Opening that link once connects their browser to the server.
 
 **14. Other sheets (optional)**
 **Sheets > Add a sheet**: paste any Google Sheet link and tab name, then choose which column is the order ID, phone, date and so on, which columns to show, whether to block repeated order IDs or phones, and whether your team can add rows from the dashboard.
@@ -125,6 +123,6 @@ If a page says it **can't open** a sheet, share that sheet with the Google accou
 | Tab "..." not found | Fix the tab name in Settings (exactly as at the bottom of the sheet). |
 | The script does not have permission / Apps Script API | Do step 3, wait 2 minutes, run **authorize** again. |
 | Found 2 web app deployments | **Deploy > Manage deployments**: archive every deployment except the one whose link the dashboard uses. |
-| Locked out of the admin account | Open the "Support Dashboard data" sheet, tab **Users**, delete all rows below the header, run **setup** again and create the admin with the new code. |
+| Locked out of the admin account | Open the "Support Dashboard data" sheet, tab **Users**, delete all rows below the header, then sign in on the dashboard again: the first account becomes admin. |
 
 Pages take about 2 to 4 seconds the first time (the server reads the sheets), then about a minute of faster loads, since numbers are kept for one minute and cleared whenever someone saves.
