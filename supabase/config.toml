@@ -1,0 +1,7 @@
+project_id = "support-dashboard"
+
+# Supabase project settings used when deploying the function from GitHub Actions.
+[functions.api]
+# The function checks its own login tokens and the sync key, so Supabase's key check is off:
+# this is what lets the browser call it without holding any Supabase key.
+verify_jwt = false

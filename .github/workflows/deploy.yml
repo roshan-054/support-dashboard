@@ -1,0 +1,100 @@
+# Deploys everything on each push to main:
+#   1. Database tables (supabase/migrations) and the server function (supabase/functions/api) to Supabase
+#   2. The dashboard pages to GitHub Pages, plus the latest Apps Script for the sync script's self-update
+# Keys live only in GitHub secrets and Supabase; nothing secret is in the code or the published pages.
+name: Deploy
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+
+  supabase:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        run: |
+          missing=""
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PROJECT_REF; do [ -z "${!v}" ] && missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Add these GitHub secrets (Settings > Secrets and variables > Actions):$missing"; exit 1; fi
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Link project
+        run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+      - name: Create or update the database tables
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all
+      - name: Function settings
+        env:
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+        run: |
+          args="SITE_URL=$SITE_URL"
+          if [ -n "$DASHBOARD_PASSWORD" ]; then args="$args DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD"; fi
+          if [ -n "$SESSION_SECRET" ]; then
+            args="$args SESSION_SECRET=$SESSION_SECRET"
+          elif ! supabase secrets list --project-ref "$PROJECT_REF" | grep -q SESSION_SECRET; then
+            # First deploy without a SESSION_SECRET secret: make a random one, kept only in Supabase.
+            args="$args SESSION_SECRET=$(openssl rand -hex 32)"
+          fi
+          supabase secrets set --project-ref "$PROJECT_REF" $args > /dev/null
+      - name: Deploy the server function
+        run: supabase functions deploy api --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+
+  pages:
+    needs: supabase
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build
+        env:
+          VITE_API_URL: https://${{ secrets.SUPABASE_PROJECT_REF }}.supabase.co/functions/v1/api
+          BASE_PATH: /${{ github.event.repository.name }}/
+        run: npm run build
+      - name: Publish the sync script for its self-update
+        run: cp apps-script/DashboardSync.gs apps-script/appsscript.json dist/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}

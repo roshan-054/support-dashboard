@@ -1,0 +1,170 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, ApiError, download, formObject } from './api';
+
+// ------------------------------------------------------------------ signed-in user
+
+export type User = { id: number; username: string; display_name: string; role: string; permissions: string[]; active: boolean; session_version: number; last_login_at: string | null };
+type Auth = { user: User | null; perms: string[]; setAuth: (a: { user: User | null; perms: string[] }) => void; signOut: () => void };
+export const AuthCtx = createContext<Auth>({ user: null, perms: [], setAuth: () => {}, signOut: () => {} });
+export const useAuth = () => useContext(AuthCtx);
+export const useCan = () => { const { perms } = useAuth(); return (p: string) => perms.includes(p); };
+
+// ------------------------------------------------------------------ messages
+
+type Flash = { ok?: string; err?: string };
+export const FlashCtx = createContext<{ flash: Flash; setFlash: (f: Flash) => void }>({ flash: {}, setFlash: () => {} });
+export function FlashBox() {
+  const { flash, setFlash } = useContext(FlashCtx);
+  if (!flash.ok && !flash.err) return null;
+  return (
+    <div className={flash.err ? 'err' : 'ok'} style={{ display: 'flex', gap: 8 }}>
+      <span style={{ flex: 1 }}>{flash.err ?? flash.ok}</span>
+      <button className="ghost" style={{ padding: '0 8px' }} onClick={() => setFlash({})} aria-label="Close">×</button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ loading data
+
+/** Loads data for a page; reloads when deps change, on reload(), and every `every` seconds if set. */
+export function useData<T>(action: string, body: Record<string, unknown>, every = 0) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const { setAuth } = useAuth();
+  const key = action + JSON.stringify(body);
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await api<T>(action, body);
+      if (keyRef.current === key) { setData(d); setError(''); }
+    } catch (e) {
+      if (e instanceof ApiError && e.signIn) setAuth({ user: null, perms: [] });
+      if (keyRef.current === key) setError((e as Error).message);
+    } finally {
+      if (keyRef.current === key) setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!every) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, every * 1000);
+    return () => clearInterval(t);
+  }, [load, every]);
+  return { data, error, loading, reload: load };
+}
+
+export function Loading({ error, loading }: { error: string; loading: boolean }) {
+  if (error) return <div className="err">{error}</div>;
+  return loading ? <p className="sub">Loading…</p> : null;
+}
+
+/** URL search params as a plain object (the filters live in the address, so links can be shared). */
+export function useParams(): [Record<string, string>, (p: Record<string, string | null>) => void] {
+  const [sp, setSp] = useSearchParams();
+  const obj = Object.fromEntries(sp.entries());
+  const set = (p: Record<string, string | null>) => {
+    const next = new URLSearchParams(sp);
+    for (const [k, v] of Object.entries(p)) { if (v === null || v === '') next.delete(k); else next.set(k, v); }
+    setSp(next);
+  };
+  return [obj, set];
+}
+
+// ------------------------------------------------------------------ forms
+
+/** A form that sends its fields to a server action and shows the answer. */
+export function ActionForm({ action, extra = {}, onDone, className, style, children, keepOpen }: {
+  action: string; extra?: Record<string, unknown>; onDone?: (res: Record<string, unknown>) => void;
+  className?: string; style?: React.CSSProperties; children: ReactNode; keepOpen?: boolean;
+}) {
+  const { setFlash } = useContext(FlashCtx);
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setBusy(true);
+    try {
+      const res = await api<Record<string, unknown>>(action, { ...formObject(form), ...extra });
+      setFlash({ ok: String(res.message ?? 'Saved.') });
+      if (!keepOpen) form.closest('details')?.removeAttribute('open');
+      onDone?.(res);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setFlash({ err: (err as Error).message });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <form onSubmit={submit} className={className} style={style}><fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>{children}</fieldset></form>;
+}
+
+export function DownloadButton({ action, body = {}, label }: { action: string; body?: Record<string, unknown>; label: string }) {
+  const { setFlash } = useContext(FlashCtx);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" className="ghost" disabled={busy} onClick={async () => {
+      setBusy(true);
+      try { await download(action, body); } catch (e) { setFlash({ err: (e as Error).message }); } finally { setBusy(false); }
+    }}>{busy ? 'Preparing…' : `⬇ ${label}`}</button>
+  );
+}
+
+// ------------------------------------------------------------------ date range filter
+
+export const PRESETS: [string, string][] = [
+  ['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'],
+  ['month', 'This month'], ['lastmonth', 'Last month'], ['all', 'All time'], ['custom', 'Custom'],
+];
+export type Range = { from: string; to: string; preset: string; payment: string | null };
+
+export function RangeFilter({ r, showPayment = true, children }: { r: Range; showPayment?: boolean; children?: ReactNode }) {
+  const [, set] = useParams();
+  return (
+    <form className="filters" onSubmit={(e) => {
+      e.preventDefault();
+      const f = formObject(e.currentTarget);
+      set({ range: f.range, from: f.range === 'custom' ? f.from : null, to: f.range === 'custom' ? f.to : null, payment: f.payment ?? null });
+    }}>
+      <label>Period
+        <select name="range" defaultValue={r.preset} key={r.preset}>
+          {PRESETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </label>
+      <label>From (custom)<input type="date" name="from" defaultValue={r.from} key={'f' + r.from} /></label>
+      <label>To (custom)<input type="date" name="to" defaultValue={r.to} key={'t' + r.to} /></label>
+      {showPayment && (
+        <label>Payment
+          <select name="payment" defaultValue={r.payment ?? ''} key={'p' + r.payment}>
+            <option value="">COD + Prepaid</option>
+            <option value="COD">COD only</option>
+            <option value="Prepaid">Prepaid only</option>
+          </select>
+        </label>
+      )}
+      <button type="submit">Apply</button>
+      {children}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ formatting
+
+export const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en-IN');
+export const rs = (v: number | null | undefined) => '₹' + Math.round(v ?? 0).toLocaleString('en-IN');
+export const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) + '%' : '–');
+export const ago = (iso?: string | null) => {
+  if (!iso) return 'never';
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+export const orderLink = (no: string) => `/orders?q=${encodeURIComponent(no)}`;
+export function OrderLink({ no }: { no: string }) {
+  const can = useCan();
+  return can('orders') ? <Link to={orderLink(no)}>{no}</Link> : <>{no}</>;
+}
