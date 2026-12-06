@@ -266,3 +266,20 @@ export function issuesExport(u: User, b: Body) {
   const list = (dataIssues(loadModel(), 100000) as Record<string, { rows: Record<string, unknown>[] }>)[issue.key];
   return csv(`${issue.key}_${todayIST()}.csv`, issue.cols.map(([, l]) => l), list.rows.map((x) => issue.cols.map(([k]) => fmtCell(k, x[k]))));
 }
+
+/** For the automatic sync: a cleaned copy of every active connected sheet, one tab each. */
+export function copyConnectedSheets(write: (name: string, headers: string[], rows: unknown[][]) => void): Record<string, { rows: number; error: string }> {
+  const out: Record<string, { rows: number; error: string }> = {};
+  for (const { sheet } of listRaw()) {
+    if (!sheet.active) continue;
+    const label = sheet.name || sheet.tab;
+    try {
+      const r = readLinked(sheet);
+      const extra = ['Order (clean)', 'Phone (clean)', 'Date (clean)', 'Sheet row'];
+      write(`${label.replace(/[\[\]*?\/\\:]/g, ' ').slice(0, 80)} (live copy)`, [...extra, ...r.headers],
+        r.rows.map((x) => [x.order_no ?? '', x.phone ?? '', x.row_date ?? '', x.row_no, ...r.headers.map((h) => x.data[h])]));
+      out[label] = { rows: r.rows.length, error: '' };
+    } catch (e) { out[label] = { rows: 0, error: (e as Error).message }; }
+  }
+  return out;
+}

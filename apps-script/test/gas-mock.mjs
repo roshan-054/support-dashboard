@@ -61,8 +61,8 @@ export function load() {
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     ScriptApp: {
-      getProjectTriggers: () => triggers, getScriptId: () => 'script', getOAuthToken: () => 't',
-      newTrigger: (fn) => ({ timeBased: () => { const c = { create: () => triggers.push({ getHandlerFunction: () => fn }) }; return { everyHours: () => c, everyMinutes: () => c }; } }),
+      getProjectTriggers: () => triggers, deleteTrigger: (x) => triggers.splice(triggers.indexOf(x), 1), getScriptId: () => 'script', getOAuthToken: () => 't',
+      newTrigger: (fn) => ({ timeBased: () => { const mk = (every) => ({ create: () => triggers.push({ getHandlerFunction: () => fn, every }) }); return { everyHours: (h) => mk(h * 60), everyMinutes: (m) => mk(m) }; } }),
     },
     UrlFetchApp: { fetch: () => { throw new Error('no network in tests'); } },
     Utilities: {

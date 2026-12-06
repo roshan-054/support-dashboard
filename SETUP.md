@@ -125,6 +125,8 @@ If a page says it **can't open** a sheet, share that sheet with the Google accou
 | Found 2 web app deployments | **Deploy > Manage deployments**: archive every deployment except the one whose link the dashboard uses. |
 | Locked out of the admin account | Open the "Support Dashboard data" sheet, tab **Users**, delete all rows below the header, then sign in on the dashboard again: the first account becomes admin. |
 
-## Speed
+## Automatic sync (speed)
 
-Every 10 minutes the server reads your sheets and keeps a ready-made copy in the "Support Dashboard data" sheet (the readable **Orders (live copy)** tab, plus a hidden **_snapshot** tab the pages read). Pages open from that copy in about a second instead of reading 10,000 rows each time. Calls and warehouse updates made in the dashboard show at once; new Shopify orders and edits made directly in the sheets show within 10 minutes, or right away with **Refresh now** on the Overview. Only the very first load after saving the sheet links reads the sheets directly and can take up to a minute.
+**Settings > Automatic sync to the dashboard database** copies all your data every few minutes (1, 5, 10, 15 or 30; 5 by default) from the Google Sheets into the "Support Dashboard data" sheet: **Orders (live copy)**, **Calls (live copy)**, **Warehouse (live copy)** and one "(live copy)" tab per connected sheet, with clean order IDs, phones and dates. Pages read this copy, so they open in about a second. Calls and warehouse updates made in the dashboard show at once; new Shopify orders and edits made directly in the sheets show at the next sync, or right away with **Sync now** (Overview or Settings). The table under it shows rows copied and any problem per sheet.
+
+A free Gmail account gets about 90 minutes of automatic runs a day, so pick 5 or 10 minutes there; Google Workspace accounts can use 1 minute.

@@ -167,9 +167,7 @@ export function authorize(): string {
   return msg;
 }
 
-/** Time triggers: hourly self-update, and the 10-minute data refresh. Made by setup (and checked from Settings). */
+/** Hourly self-update trigger. Made by setup (and checked from Settings). */
 export function ensureTriggers() {
-  const have = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
-  if (!have.includes('autoUpdate')) ScriptApp.newTrigger('autoUpdate').timeBased().everyHours(1).create();
-  if (!have.includes('refreshData')) ScriptApp.newTrigger('refreshData').timeBased().everyMinutes(10).create();
+  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'autoUpdate')) ScriptApp.newTrigger('autoUpdate').timeBased().everyHours(1).create();
 }

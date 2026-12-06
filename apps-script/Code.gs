@@ -971,317 +971,6 @@ var App = (() => {
     };
   }
 
-  // shared/range.ts
-  var addDays = (day, n) => {
-    const d = /* @__PURE__ */ new Date(day + "T00:00:00Z");
-    d.setUTCDate(d.getUTCDate() + n);
-    return d.toISOString().slice(0, 10);
-  };
-  function readRange(sp) {
-    const get = (k) => typeof sp[k] === "string" ? sp[k] : "";
-    const t = todayIST();
-    const preset = get("range") || "30d";
-    let from = addDays(t, -29), to = t;
-    if (preset === "today") from = t;
-    else if (preset === "yesterday") from = to = addDays(t, -1);
-    else if (preset === "7d") from = addDays(t, -6);
-    else if (preset === "month") from = t.slice(0, 8) + "01";
-    else if (preset === "lastmonth") {
-      to = addDays(t.slice(0, 8) + "01", -1);
-      from = to.slice(0, 8) + "01";
-    } else if (preset === "all") from = "2020-01-01";
-    else if (preset === "custom") {
-      const ok = (s2) => /^\d{4}-\d{2}-\d{2}$/.test(s2);
-      if (ok(get("from"))) from = get("from");
-      if (ok(get("to"))) to = get("to");
-    }
-    const p = get("payment");
-    return { from, to, preset, payment: p === "COD" || p === "Prepaid" ? p : null };
-  }
-
-  // apps-script/src/csv.ts
-  var csvCell = (v) => {
-    if (v === null || v === void 0) return "";
-    let s2 = typeof v === "object" ? JSON.stringify(v) : String(v);
-    if (/^[=+\-@]/.test(s2)) s2 = "'" + s2;
-    return /[",\r\n]/.test(s2) ? `"${s2.replace(/"/g, '""')}"` : s2;
-  };
-  function csv(name, header, rows) {
-    const text = "\uFEFF" + [header.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n");
-    return { file: { name: name.replace(/[^\w.\-]+/g, "_"), type: "text/csv;charset=utf-8", text } };
-  }
-
-  // apps-script/src/ops.ts
-  var params = (b) => {
-    var _a;
-    return Object.fromEntries(Object.entries((_a = b.params) != null ? _a : {}).map(([k, v]) => [k, String(v)]));
-  };
-  var statusRows = () => loadModel().status;
-  function overview(u, b) {
-    need(u, "overview");
-    const r = readRange(params(b));
-    return { ...cached(`overview:${r.from}:${r.to}:${r.payment}`, 60, () => ({ range: r, summary: summary(loadModel(), r.from, r.to, r.payment) })), dataAt: dataAt() };
-  }
-  var REPORT_COLS = [
-    ["order_no", "Order"],
-    ["created_at", "Placed at"],
-    ["customer_name", "Customer"],
-    ["phone", "Phone"],
-    ["city", "City"],
-    ["state", "State"],
-    ["pincode", "Pincode"],
-    ["payment_type", "Payment"],
-    ["total", "Amount"],
-    ["financial_status", "Financial status"],
-    ["stage", "Stage"],
-    ["call_stage", "Call stage"],
-    ["call_count", "Calls"],
-    ["last_call_date", "Last call date"],
-    ["last_call_agent", "Called by"],
-    ["last_call_action", "Call outcome"],
-    ["last_call_response", "Customer response"],
-    ["warehouse_status", "Warehouse status"],
-    ["pack_date", "Pack date"],
-    ["processed_by", "Processed by"],
-    ["packed_by", "Packed by"],
-    ["courier", "Courier"],
-    ["issue_reason", "Hold reason"],
-    ["warehouse_remark", "Warehouse remark"],
-    ["cancelled_at", "Cancelled at"]
-  ];
-  var ist = (v) => v ? new Date(String(v)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
-  function exportOverview(u, b) {
-    need(u, "export");
-    const r = readRange(params(b));
-    const rows = statusRows().filter((o) => o.order_date >= r.from && o.order_date <= r.to && (!r.payment || o.payment_type === r.payment)).sort((a, b2) => a.created_at.localeCompare(b2.created_at));
-    return csv(
-      `order-report_${r.from}_to_${r.to}${r.payment ? "_" + r.payment : ""}.csv`,
-      REPORT_COLS.map((c) => c[1]),
-      rows.map((o) => REPORT_COLS.map(([k]) => k === "created_at" || k === "cancelled_at" ? ist(o[k]) : o[k]))
-    );
-  }
-  var CALL_TABS = [
-    ["All remaining", ["Not called yet", "Under Review"]],
-    ["Not called yet", ["Not called yet"]],
-    ["Under Review", ["Under Review"]]
-  ];
-  function callQueue(u, b) {
-    var _a;
-    need(u, "calls_view");
-    const p = params(b);
-    const r = readRange({ range: "7d", ...p });
-    const t = (_a = CALL_TABS.find(([x]) => x === p.tab)) != null ? _a : CALL_TABS[0];
-    return cached(`calls:${r.from}:${r.to}:${t[0]}`, 60, () => {
-      const rows = statusRows().filter((o) => o.payment_type === "COD" && t[1].includes(o.call_stage) && o.order_date >= r.from && o.order_date <= r.to).sort((a, b2) => a.created_at.localeCompare(b2.created_at));
-      return {
-        range: r,
-        tab: t[0],
-        tabs: CALL_TABS.map((x) => x[0]),
-        count: rows.length,
-        actions: CALL_ACTIONS,
-        responses: CUSTOMER_RESPONSES,
-        rows: rows.slice(0, 300).map((o) => ({
-          order_no: o.order_no,
-          created_at: o.created_at,
-          customer_name: o.customer_name,
-          phone: o.phone,
-          city: o.city,
-          state: o.state,
-          total: o.total,
-          call_stage: o.call_stage,
-          call_count: o.call_count,
-          last_call_agent: o.last_call_agent,
-          last_call_response: o.last_call_response
-        }))
-      };
-    });
-  }
-  function logActivity(order_no, stage, oldV, newV, by) {
-    writeRow(
-      tab("Activity", ["changed_at", "order_no", "stage", "old_value", "new_value", "changed_by"]),
-      null,
-      { changed_at: (/* @__PURE__ */ new Date()).toISOString(), order_no, stage, old_value: oldV != null ? oldV : "", new_value: newV, changed_by: by }
-    );
-  }
-  var FINAL = /^(processed|cancel)/i;
-  function logCall(u, b) {
-    var _a;
-    need(u, "calls_edit");
-    const orderNo = normOrderNo(s(b, "order_no"));
-    const action = s(b, "outcome");
-    if (!orderNo || !CALL_ACTIONS.includes(action)) fail("Pick the outcome of the call.");
-    const kind = s(b, "response_type");
-    const detail = s(b, "response");
-    if (kind === "Other" && !detail) fail('You picked "Other": write what the customer said in Details.');
-    const response = [CUSTOMER_RESPONSES.includes(kind) && kind !== "Other" ? kind : "", detail].filter(Boolean).join(": ");
-    const order = (_a = statusRows().find((o) => o.order_no === orderNo)) != null ? _a : fail(`${orderNo} is not in the order list. Check the order ID.`);
-    const sh = sheetsSetting();
-    return locked(() => {
-      var _a2, _b, _c, _d, _e, _f, _g, _h, _i;
-      const sheet = openTab(sh.calls.url, sh.calls.tab, "call sheet");
-      const { rows, hm } = readRows(sheet, "Order Id", CALL_COLS);
-      const prev = mapCalls(rows).filter((c) => c.order_no === orderNo).sort((a, c) => c.sheet_row - a.sheet_row);
-      const attempt = Number(s(b, "attempt")) || Math.min(((_b = (_a2 = prev[0]) == null ? void 0 : _a2.attempt) != null ? _b : 0) + 1, 5);
-      const same = prev.find((p) => p.attempt === attempt);
-      if (same) fail(`Not saved: call attempt ${attempt} for ${orderNo} was already logged by ${(_c = same.agent) != null ? _c : "someone"}${same.call_date ? " on " + same.call_date : ""} (call sheet row ${same.sheet_row}). Pick the next attempt.`);
-      const final = prev.find((p) => p.action && FINAL.test(p.action));
-      if (final && !on(b, "override")) fail(`Not saved: ${orderNo} is already marked "${final.action}" by ${(_d = final.agent) != null ? _d : "someone"}. Tick "log anyway" if the customer changed their mind.`);
-      const nextSno = rows.reduce((m, r) => {
-        const n = Number(r["S.NO"]);
-        return isFinite(n) && n > m ? n : m;
-      }, 0) + 1;
-      const values = {
-        "S.NO": nextSno,
-        Calling_Date: sheetDate(todayIST()),
-        "Order Id": orderNo,
-        "Customer Name": (_e = order.customer_name) != null ? _e : "",
-        "Mobile No.": (_f = order.phone) != null ? _f : "",
-        "Email Id": (_g = order.email) != null ? _g : "",
-        Platform: "Website",
-        "Reason to call": "COD Orders Confirmation",
-        "Call Attempts": `Call Attempt ${attempt}`,
-        "Customer Response": response,
-        "Call Done by": u.display_name,
-        "Action on Order": action,
-        REMARKS: s(b, "remarks"),
-        Status: action === "Under Review" ? "Not Done" : "Done"
-      };
-      const width = sheet.getLastColumn();
-      const out2 = new Array(width).fill("");
-      Object.keys(values).forEach((h) => {
-        if (h in hm.cols) out2[hm.cols[h]] = values[h];
-      });
-      const row = Math.max(sheet.getLastRow(), hm.row) + 1;
-      sheet.getRange(row, 1, 1, width).setValues([out2]);
-      logActivity(orderNo, "call", (_i = (_h = prev[0]) == null ? void 0 : _h.action) != null ? _i : null, action, u.display_name);
-      const added = mapCalls([{ ...values, _row: row }]);
-      patchModel((m) => {
-        m.calls.push(...added);
-      });
-      bumpCache();
-      return { message: `Saved call for ${orderNo} in the call sheet (row ${row}).` };
-    });
-  }
-  var WH_TABS = ["Ready to pack", "On Hold", "Packed"];
-  function warehouseQueue(u, b) {
-    need(u, "warehouse_view");
-    const p = params(b);
-    const r = readRange({ range: "7d", ...p });
-    const t = WH_TABS.includes(p.tab) ? p.tab : WH_TABS[0];
-    return cached(`wh:${r.from}:${r.to}:${t}:${r.payment}`, 60, () => {
-      const rows = statusRows().filter((o) => o.stage === t && o.order_date >= r.from && o.order_date <= r.to && (!r.payment || o.payment_type === r.payment)).sort((a, b2) => (t === "Packed" ? -1 : 1) * a.created_at.localeCompare(b2.created_at));
-      return {
-        range: r,
-        tab: t,
-        tabs: WH_TABS,
-        count: rows.length,
-        couriers: COURIERS.filter((c) => c !== "Velocity"),
-        holdReasons: HOLD_REASONS,
-        rows: rows.slice(0, 300).map((o) => ({
-          order_no: o.order_no,
-          created_at: o.created_at,
-          customer_name: o.customer_name,
-          city: o.city,
-          state: o.state,
-          pincode: o.pincode,
-          payment_type: o.payment_type,
-          total: o.total,
-          stage: o.stage,
-          courier: o.courier,
-          processed_by: o.processed_by,
-          packed_by: o.packed_by,
-          issue_reason: o.issue_reason,
-          warehouse_remark: o.warehouse_remark,
-          pack_date: o.pack_date
-        }))
-      };
-    });
-  }
-  function updateWarehouse(u, b) {
-    var _a;
-    need(u, "warehouse_edit");
-    const orderNo = normOrderNo(s(b, "order_no"));
-    const status2 = s(b, "status");
-    if (!orderNo || !["Pending", "Packed", "On Hold", "Cancelled"].includes(status2)) fail("Pick a status.");
-    const st = statusRows().find((o) => o.order_no === orderNo);
-    if (status2 === "Packed" && ((st == null ? void 0 : st.cancelled_at) || /^cancel/i.test((_a = st == null ? void 0 : st.last_call_action) != null ? _a : ""))) {
-      fail(`Not saved: ${orderNo} is cancelled (${(st == null ? void 0 : st.cancelled_at) ? "in Shopify" : "on the confirmation call"}), so it can't be packed. Check with the support team.`);
-    }
-    const courier = s(b, "courier");
-    const reason = s(b, "issue_reason");
-    const sh = sheetsSetting();
-    return locked(() => {
-      var _a2, _b, _c, _d;
-      const sheet = openTab(sh.warehouse.url, sh.warehouse.tab, "warehouse sheet");
-      const { rows, hm } = readRows(sheet, "ORDER ID", WH_COLS);
-      const prev = mapWarehouse(rows).find((w) => w.order_no === orderNo);
-      const packDate = status2 === "Packed" ? (_a2 = prev == null ? void 0 : prev.pack_date) != null ? _a2 : todayIST() : (_b = prev == null ? void 0 : prev.pack_date) != null ? _b : null;
-      const values = {
-        "ORDER ID": orderNo,
-        Processed_By: s(b, "processed_by"),
-        "Order Process Status": status2 === "On Hold" ? "ISSUE" : status2 === "Packed" ? "OK" : "",
-        "Packed By": s(b, "packed_by"),
-        "Logistic Partner": COURIERS.includes(courier) ? courier : "",
-        Remark: [status2 === "On Hold" && HOLD_REASONS.includes(reason) ? reason : "", s(b, "remark")].filter(Boolean).join(" - "),
-        "Processed Date": packDate ? sheetDate(packDate).replace(/-(\d{2})$/, "-20$1") : "",
-        "CS_Order Action_Status": status2 === "Cancelled" ? "CANCEL" : "Processed"
-      };
-      if (s(b, "shipping_charge")) values["Shipping Charges"] = Number(s(b, "shipping_charge"));
-      const width = sheet.getLastColumn();
-      const row = (_c = prev == null ? void 0 : prev.sheet_row) != null ? _c : Math.max(sheet.getLastRow(), hm.row) + 1;
-      const cur = prev ? sheet.getRange(row, 1, 1, width).getValues()[0] : new Array(width).fill("");
-      Object.keys(values).forEach((h) => {
-        if (h in hm.cols) cur[hm.cols[h]] = values[h];
-      });
-      sheet.getRange(row, 1, 1, width).setValues([cur]);
-      logActivity(orderNo, "warehouse", (_d = prev == null ? void 0 : prev.status) != null ? _d : null, status2, u.display_name);
-      const rec = { _row: row };
-      hm.headers.forEach((h, c) => {
-        if (h && !(h in rec)) {
-          let x = cur[c];
-          if (x instanceof Date) x = x.toISOString();
-          rec[h] = x;
-        }
-      });
-      const fresh = mapWarehouse([rec]);
-      patchModel((m) => {
-        m.warehouse = m.warehouse.filter((w) => w.order_no !== orderNo).concat(fresh);
-      });
-      bumpCache();
-      return { message: `${orderNo} set to ${status2} in the warehouse sheet (row ${row}).` };
-    });
-  }
-  function findOrder(u, b) {
-    need(u, "orders");
-    const q = s(b, "q");
-    if (!q) return { matches: [] };
-    const m = loadModel();
-    const digits = q.replace(/\D/g, "");
-    const orderNo = normOrderNo(q);
-    const want = /* @__PURE__ */ new Set([orderNo, "#" + digits, "#OD-" + digits]);
-    const matches = m.status.filter(
-      (o) => {
-        var _a, _b;
-        return digits.length >= 10 ? ((_a = o.phone) != null ? _a : "").includes(digits.slice(-10)) : orderNo ? want.has(o.order_no) : ((_b = o.customer_name) != null ? _b : "").toLowerCase().includes(q.toLowerCase());
-      }
-    ).sort((a, b2) => b2.created_at.localeCompare(a.created_at)).slice(0, 20);
-    if (matches.length !== 1) return { matches };
-    const no = matches[0].order_no;
-    const log = readTab(tab("Activity", ["changed_at", "order_no", "stage", "old_value", "new_value", "changed_by"])).filter((r) => r.order_no === no).map((r, i) => ({ id: i, changed_at: String(r.changed_at), stage: r.stage, old_value: r.old_value || null, new_value: r.new_value, changed_by: r.changed_by }));
-    return {
-      matches,
-      items: m.items.filter((i) => i.order_no === no).map((i, k) => ({ id: k, ...i })),
-      calls: m.calls.filter((c) => c.order_no === no).map((c) => ({ id: c.sheet_row, ...c })),
-      log
-    };
-  }
-  function refreshData(u) {
-    need(u, "overview");
-    locked(() => refreshSnapshot());
-    bumpCache();
-    return { message: "Data refreshed from the sheets." };
-  }
-
   // shared/linked.ts
   var FIELDS = [
     ["order_no", "Order ID", "Cleaned to #OD-12345, used to link the row to the order"],
@@ -1416,6 +1105,18 @@ var App = (() => {
     if (/(_at)$/.test(k)) return new Date(String(v)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
     if (k === "total") return "₹" + Math.round(Number(v)).toLocaleString("en-IN");
     return String(v);
+  }
+
+  // apps-script/src/csv.ts
+  var csvCell = (v) => {
+    if (v === null || v === void 0) return "";
+    let s2 = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (/^[=+\-@]/.test(s2)) s2 = "'" + s2;
+    return /[",\r\n]/.test(s2) ? `"${s2.replace(/"/g, '""')}"` : s2;
+  };
+  function csv(name, header, rows) {
+    const text = "\uFEFF" + [header.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n");
+    return { file: { name: name.replace(/[^\w.\-]+/g, "_"), type: "text/csv;charset=utf-8", text } };
   }
 
   // apps-script/src/sheets.ts
@@ -1777,6 +1478,394 @@ var App = (() => {
     const list = dataIssues(loadModel(), 1e5)[issue.key];
     return csv(`${issue.key}_${todayIST()}.csv`, issue.cols.map(([, l]) => l), list.rows.map((x) => issue.cols.map(([k]) => fmtCell(k, x[k]))));
   }
+  function copyConnectedSheets(write) {
+    const out2 = {};
+    for (const { sheet } of listRaw()) {
+      if (!sheet.active) continue;
+      const label2 = sheet.name || sheet.tab;
+      try {
+        const r = readLinked(sheet);
+        const extra = ["Order (clean)", "Phone (clean)", "Date (clean)", "Sheet row"];
+        write(
+          `${label2.replace(/[\[\]*?\/\\:]/g, " ").slice(0, 80)} (live copy)`,
+          [...extra, ...r.headers],
+          r.rows.map((x) => {
+            var _a, _b, _c;
+            return [(_a = x.order_no) != null ? _a : "", (_b = x.phone) != null ? _b : "", (_c = x.row_date) != null ? _c : "", x.row_no, ...r.headers.map((h) => x.data[h])];
+          })
+        );
+        out2[label2] = { rows: r.rows.length, error: "" };
+      } catch (e) {
+        out2[label2] = { rows: 0, error: e.message };
+      }
+    }
+    return out2;
+  }
+
+  // apps-script/src/sync.ts
+  var SYNC_MINUTES = [1, 5, 10, 15, 30];
+  var syncSetting = () => getSetting("sync", { on: true, minutes: 5 });
+  var syncStatus = () => getSetting("syncStatus", {});
+  function writeTable(name, headers, rows) {
+    var _a;
+    const book = dataBook();
+    const sh = (_a = book.getSheetByName(name)) != null ? _a : book.insertSheet(name);
+    sh.clearContents();
+    if (!headers.length) return;
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+    if (rows.length) sh.getRange(2, 1, rows.length, headers.length).setValues(rows.map((r) => headers.map((_, i) => {
+      var _a2;
+      return (_a2 = r[i]) != null ? _a2 : "";
+    })));
+  }
+  function writeCallsAndWarehouse(m) {
+    writeTable(
+      "Calls (live copy)",
+      ["Order", "Call date", "Attempt", "Agent", "Result", "Customer response", "Customer", "Phone", "Reason", "Remarks", "Sheet row"],
+      m.calls.map((c) => [c.order_no, c.call_date, c.attempt, c.agent, c.action, c.customer_response, c.customer_name, c.phone, c.reason, c.remarks, c.sheet_row])
+    );
+    writeTable(
+      "Warehouse (live copy)",
+      ["Order", "Status", "Pack date", "Processed by", "Packed by", "Courier", "Hold reason", "Remark", "Shipping charge", "Sheet row"],
+      m.warehouse.map((w) => [w.order_no, w.status, w.pack_date, w.processed_by, w.packed_by, w.courier, w.issue_reason, w.remark, w.shipping_charge, w.sheet_row])
+    );
+  }
+  function syncAll() {
+    const st = {};
+    const now = () => (/* @__PURE__ */ new Date()).toISOString();
+    try {
+      const m = refreshSnapshot();
+      st["Orders"] = { at: now(), rows: m.status.length, error: "" };
+      try {
+        writeCallsAndWarehouse(m);
+        st["Calls"] = { at: now(), rows: m.calls.length, error: "" };
+        st["Warehouse"] = { at: now(), rows: m.warehouse.length, error: "" };
+      } catch (e) {
+        st["Calls"] = st["Warehouse"] = { at: now(), rows: 0, error: e.message };
+      }
+    } catch (e) {
+      st["Orders"] = { at: now(), rows: 0, error: e.message };
+    }
+    for (const [name, r] of Object.entries(copyConnectedSheets(writeTable))) st[name] = { at: now(), ...r };
+    setSetting("syncStatus", st, "automatic sync");
+    bumpCache();
+    return st;
+  }
+  function applySyncTrigger(force = false) {
+    const set = syncSetting();
+    const mine = ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === "refreshData");
+    if (!force && (set.on ? mine.length === 1 : mine.length === 0)) return;
+    mine.forEach((t) => ScriptApp.deleteTrigger(t));
+    if (set.on) ScriptApp.newTrigger("refreshData").timeBased().everyMinutes(SYNC_MINUTES.includes(set.minutes) ? set.minutes : 5).create();
+  }
+  function saveSync(u, b) {
+    need(u, "settings");
+    const minutes = Number(s(b, "minutes"));
+    if (!SYNC_MINUTES.includes(minutes)) fail("Pick how often to sync.");
+    setSetting("sync", { on: on(b, "on"), minutes }, u.display_name);
+    applySyncTrigger(true);
+    return { message: on(b, "on") ? `Automatic sync on: every ${minutes} minute${minutes > 1 ? "s" : ""}.` : "Automatic sync off. Use Sync now to copy the data by hand." };
+  }
+  function syncNow(u) {
+    need(u, "overview");
+    const st = syncAll();
+    const bad = Object.entries(st).filter(([, v]) => v.error);
+    return { message: bad.length ? `Synced, with problems in: ${bad.map(([k]) => k).join(", ")}. See Settings.` : "All data synced from your sheets." };
+  }
+
+  // shared/range.ts
+  var addDays = (day, n) => {
+    const d = /* @__PURE__ */ new Date(day + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  function readRange(sp) {
+    const get = (k) => typeof sp[k] === "string" ? sp[k] : "";
+    const t = todayIST();
+    const preset = get("range") || "30d";
+    let from = addDays(t, -29), to = t;
+    if (preset === "today") from = t;
+    else if (preset === "yesterday") from = to = addDays(t, -1);
+    else if (preset === "7d") from = addDays(t, -6);
+    else if (preset === "month") from = t.slice(0, 8) + "01";
+    else if (preset === "lastmonth") {
+      to = addDays(t.slice(0, 8) + "01", -1);
+      from = to.slice(0, 8) + "01";
+    } else if (preset === "all") from = "2020-01-01";
+    else if (preset === "custom") {
+      const ok = (s2) => /^\d{4}-\d{2}-\d{2}$/.test(s2);
+      if (ok(get("from"))) from = get("from");
+      if (ok(get("to"))) to = get("to");
+    }
+    const p = get("payment");
+    return { from, to, preset, payment: p === "COD" || p === "Prepaid" ? p : null };
+  }
+
+  // apps-script/src/ops.ts
+  var params = (b) => {
+    var _a;
+    return Object.fromEntries(Object.entries((_a = b.params) != null ? _a : {}).map(([k, v]) => [k, String(v)]));
+  };
+  var statusRows = () => loadModel().status;
+  function overview(u, b) {
+    need(u, "overview");
+    const r = readRange(params(b));
+    return { ...cached(`overview:${r.from}:${r.to}:${r.payment}`, 60, () => ({ range: r, summary: summary(loadModel(), r.from, r.to, r.payment) })), dataAt: dataAt() };
+  }
+  var REPORT_COLS = [
+    ["order_no", "Order"],
+    ["created_at", "Placed at"],
+    ["customer_name", "Customer"],
+    ["phone", "Phone"],
+    ["city", "City"],
+    ["state", "State"],
+    ["pincode", "Pincode"],
+    ["payment_type", "Payment"],
+    ["total", "Amount"],
+    ["financial_status", "Financial status"],
+    ["stage", "Stage"],
+    ["call_stage", "Call stage"],
+    ["call_count", "Calls"],
+    ["last_call_date", "Last call date"],
+    ["last_call_agent", "Called by"],
+    ["last_call_action", "Call outcome"],
+    ["last_call_response", "Customer response"],
+    ["warehouse_status", "Warehouse status"],
+    ["pack_date", "Pack date"],
+    ["processed_by", "Processed by"],
+    ["packed_by", "Packed by"],
+    ["courier", "Courier"],
+    ["issue_reason", "Hold reason"],
+    ["warehouse_remark", "Warehouse remark"],
+    ["cancelled_at", "Cancelled at"]
+  ];
+  var ist = (v) => v ? new Date(String(v)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+  function exportOverview(u, b) {
+    need(u, "export");
+    const r = readRange(params(b));
+    const rows = statusRows().filter((o) => o.order_date >= r.from && o.order_date <= r.to && (!r.payment || o.payment_type === r.payment)).sort((a, b2) => a.created_at.localeCompare(b2.created_at));
+    return csv(
+      `order-report_${r.from}_to_${r.to}${r.payment ? "_" + r.payment : ""}.csv`,
+      REPORT_COLS.map((c) => c[1]),
+      rows.map((o) => REPORT_COLS.map(([k]) => k === "created_at" || k === "cancelled_at" ? ist(o[k]) : o[k]))
+    );
+  }
+  var CALL_TABS = [
+    ["All remaining", ["Not called yet", "Under Review"]],
+    ["Not called yet", ["Not called yet"]],
+    ["Under Review", ["Under Review"]]
+  ];
+  function callQueue(u, b) {
+    var _a;
+    need(u, "calls_view");
+    const p = params(b);
+    const r = readRange({ range: "7d", ...p });
+    const t = (_a = CALL_TABS.find(([x]) => x === p.tab)) != null ? _a : CALL_TABS[0];
+    return cached(`calls:${r.from}:${r.to}:${t[0]}`, 60, () => {
+      const rows = statusRows().filter((o) => o.payment_type === "COD" && t[1].includes(o.call_stage) && o.order_date >= r.from && o.order_date <= r.to).sort((a, b2) => a.created_at.localeCompare(b2.created_at));
+      return {
+        range: r,
+        tab: t[0],
+        tabs: CALL_TABS.map((x) => x[0]),
+        count: rows.length,
+        actions: CALL_ACTIONS,
+        responses: CUSTOMER_RESPONSES,
+        rows: rows.slice(0, 300).map((o) => ({
+          order_no: o.order_no,
+          created_at: o.created_at,
+          customer_name: o.customer_name,
+          phone: o.phone,
+          city: o.city,
+          state: o.state,
+          total: o.total,
+          call_stage: o.call_stage,
+          call_count: o.call_count,
+          last_call_agent: o.last_call_agent,
+          last_call_response: o.last_call_response
+        }))
+      };
+    });
+  }
+  function logActivity(order_no, stage, oldV, newV, by) {
+    writeRow(
+      tab("Activity", ["changed_at", "order_no", "stage", "old_value", "new_value", "changed_by"]),
+      null,
+      { changed_at: (/* @__PURE__ */ new Date()).toISOString(), order_no, stage, old_value: oldV != null ? oldV : "", new_value: newV, changed_by: by }
+    );
+  }
+  var FINAL = /^(processed|cancel)/i;
+  function logCall(u, b) {
+    var _a;
+    need(u, "calls_edit");
+    const orderNo = normOrderNo(s(b, "order_no"));
+    const action = s(b, "outcome");
+    if (!orderNo || !CALL_ACTIONS.includes(action)) fail("Pick the outcome of the call.");
+    const kind = s(b, "response_type");
+    const detail = s(b, "response");
+    if (kind === "Other" && !detail) fail('You picked "Other": write what the customer said in Details.');
+    const response = [CUSTOMER_RESPONSES.includes(kind) && kind !== "Other" ? kind : "", detail].filter(Boolean).join(": ");
+    const order = (_a = statusRows().find((o) => o.order_no === orderNo)) != null ? _a : fail(`${orderNo} is not in the order list. Check the order ID.`);
+    const sh = sheetsSetting();
+    return locked(() => {
+      var _a2, _b, _c, _d, _e, _f, _g, _h, _i;
+      const sheet = openTab(sh.calls.url, sh.calls.tab, "call sheet");
+      const { rows, hm } = readRows(sheet, "Order Id", CALL_COLS);
+      const prev = mapCalls(rows).filter((c) => c.order_no === orderNo).sort((a, c) => c.sheet_row - a.sheet_row);
+      const attempt = Number(s(b, "attempt")) || Math.min(((_b = (_a2 = prev[0]) == null ? void 0 : _a2.attempt) != null ? _b : 0) + 1, 5);
+      const same = prev.find((p) => p.attempt === attempt);
+      if (same) fail(`Not saved: call attempt ${attempt} for ${orderNo} was already logged by ${(_c = same.agent) != null ? _c : "someone"}${same.call_date ? " on " + same.call_date : ""} (call sheet row ${same.sheet_row}). Pick the next attempt.`);
+      const final = prev.find((p) => p.action && FINAL.test(p.action));
+      if (final && !on(b, "override")) fail(`Not saved: ${orderNo} is already marked "${final.action}" by ${(_d = final.agent) != null ? _d : "someone"}. Tick "log anyway" if the customer changed their mind.`);
+      const nextSno = rows.reduce((m, r) => {
+        const n = Number(r["S.NO"]);
+        return isFinite(n) && n > m ? n : m;
+      }, 0) + 1;
+      const values = {
+        "S.NO": nextSno,
+        Calling_Date: sheetDate(todayIST()),
+        "Order Id": orderNo,
+        "Customer Name": (_e = order.customer_name) != null ? _e : "",
+        "Mobile No.": (_f = order.phone) != null ? _f : "",
+        "Email Id": (_g = order.email) != null ? _g : "",
+        Platform: "Website",
+        "Reason to call": "COD Orders Confirmation",
+        "Call Attempts": `Call Attempt ${attempt}`,
+        "Customer Response": response,
+        "Call Done by": u.display_name,
+        "Action on Order": action,
+        REMARKS: s(b, "remarks"),
+        Status: action === "Under Review" ? "Not Done" : "Done"
+      };
+      const width = sheet.getLastColumn();
+      const out2 = new Array(width).fill("");
+      Object.keys(values).forEach((h) => {
+        if (h in hm.cols) out2[hm.cols[h]] = values[h];
+      });
+      const row = Math.max(sheet.getLastRow(), hm.row) + 1;
+      sheet.getRange(row, 1, 1, width).setValues([out2]);
+      logActivity(orderNo, "call", (_i = (_h = prev[0]) == null ? void 0 : _h.action) != null ? _i : null, action, u.display_name);
+      const added = mapCalls([{ ...values, _row: row }]);
+      patchModel((m) => {
+        m.calls.push(...added);
+      });
+      bumpCache();
+      return { message: `Saved call for ${orderNo} in the call sheet (row ${row}).` };
+    });
+  }
+  var WH_TABS = ["Ready to pack", "On Hold", "Packed"];
+  function warehouseQueue(u, b) {
+    need(u, "warehouse_view");
+    const p = params(b);
+    const r = readRange({ range: "7d", ...p });
+    const t = WH_TABS.includes(p.tab) ? p.tab : WH_TABS[0];
+    return cached(`wh:${r.from}:${r.to}:${t}:${r.payment}`, 60, () => {
+      const rows = statusRows().filter((o) => o.stage === t && o.order_date >= r.from && o.order_date <= r.to && (!r.payment || o.payment_type === r.payment)).sort((a, b2) => (t === "Packed" ? -1 : 1) * a.created_at.localeCompare(b2.created_at));
+      return {
+        range: r,
+        tab: t,
+        tabs: WH_TABS,
+        count: rows.length,
+        couriers: COURIERS.filter((c) => c !== "Velocity"),
+        holdReasons: HOLD_REASONS,
+        rows: rows.slice(0, 300).map((o) => ({
+          order_no: o.order_no,
+          created_at: o.created_at,
+          customer_name: o.customer_name,
+          city: o.city,
+          state: o.state,
+          pincode: o.pincode,
+          payment_type: o.payment_type,
+          total: o.total,
+          stage: o.stage,
+          courier: o.courier,
+          processed_by: o.processed_by,
+          packed_by: o.packed_by,
+          issue_reason: o.issue_reason,
+          warehouse_remark: o.warehouse_remark,
+          pack_date: o.pack_date
+        }))
+      };
+    });
+  }
+  function updateWarehouse(u, b) {
+    var _a;
+    need(u, "warehouse_edit");
+    const orderNo = normOrderNo(s(b, "order_no"));
+    const status2 = s(b, "status");
+    if (!orderNo || !["Pending", "Packed", "On Hold", "Cancelled"].includes(status2)) fail("Pick a status.");
+    const st = statusRows().find((o) => o.order_no === orderNo);
+    if (status2 === "Packed" && ((st == null ? void 0 : st.cancelled_at) || /^cancel/i.test((_a = st == null ? void 0 : st.last_call_action) != null ? _a : ""))) {
+      fail(`Not saved: ${orderNo} is cancelled (${(st == null ? void 0 : st.cancelled_at) ? "in Shopify" : "on the confirmation call"}), so it can't be packed. Check with the support team.`);
+    }
+    const courier = s(b, "courier");
+    const reason = s(b, "issue_reason");
+    const sh = sheetsSetting();
+    return locked(() => {
+      var _a2, _b, _c, _d;
+      const sheet = openTab(sh.warehouse.url, sh.warehouse.tab, "warehouse sheet");
+      const { rows, hm } = readRows(sheet, "ORDER ID", WH_COLS);
+      const prev = mapWarehouse(rows).find((w) => w.order_no === orderNo);
+      const packDate = status2 === "Packed" ? (_a2 = prev == null ? void 0 : prev.pack_date) != null ? _a2 : todayIST() : (_b = prev == null ? void 0 : prev.pack_date) != null ? _b : null;
+      const values = {
+        "ORDER ID": orderNo,
+        Processed_By: s(b, "processed_by"),
+        "Order Process Status": status2 === "On Hold" ? "ISSUE" : status2 === "Packed" ? "OK" : "",
+        "Packed By": s(b, "packed_by"),
+        "Logistic Partner": COURIERS.includes(courier) ? courier : "",
+        Remark: [status2 === "On Hold" && HOLD_REASONS.includes(reason) ? reason : "", s(b, "remark")].filter(Boolean).join(" - "),
+        "Processed Date": packDate ? sheetDate(packDate).replace(/-(\d{2})$/, "-20$1") : "",
+        "CS_Order Action_Status": status2 === "Cancelled" ? "CANCEL" : "Processed"
+      };
+      if (s(b, "shipping_charge")) values["Shipping Charges"] = Number(s(b, "shipping_charge"));
+      const width = sheet.getLastColumn();
+      const row = (_c = prev == null ? void 0 : prev.sheet_row) != null ? _c : Math.max(sheet.getLastRow(), hm.row) + 1;
+      const cur = prev ? sheet.getRange(row, 1, 1, width).getValues()[0] : new Array(width).fill("");
+      Object.keys(values).forEach((h) => {
+        if (h in hm.cols) cur[hm.cols[h]] = values[h];
+      });
+      sheet.getRange(row, 1, 1, width).setValues([cur]);
+      logActivity(orderNo, "warehouse", (_d = prev == null ? void 0 : prev.status) != null ? _d : null, status2, u.display_name);
+      const rec = { _row: row };
+      hm.headers.forEach((h, c) => {
+        if (h && !(h in rec)) {
+          let x = cur[c];
+          if (x instanceof Date) x = x.toISOString();
+          rec[h] = x;
+        }
+      });
+      const fresh = mapWarehouse([rec]);
+      patchModel((m) => {
+        m.warehouse = m.warehouse.filter((w) => w.order_no !== orderNo).concat(fresh);
+      });
+      bumpCache();
+      return { message: `${orderNo} set to ${status2} in the warehouse sheet (row ${row}).` };
+    });
+  }
+  function findOrder(u, b) {
+    need(u, "orders");
+    const q = s(b, "q");
+    if (!q) return { matches: [] };
+    const m = loadModel();
+    const digits = q.replace(/\D/g, "");
+    const orderNo = normOrderNo(q);
+    const want = /* @__PURE__ */ new Set([orderNo, "#" + digits, "#OD-" + digits]);
+    const matches = m.status.filter(
+      (o) => {
+        var _a, _b;
+        return digits.length >= 10 ? ((_a = o.phone) != null ? _a : "").includes(digits.slice(-10)) : orderNo ? want.has(o.order_no) : ((_b = o.customer_name) != null ? _b : "").toLowerCase().includes(q.toLowerCase());
+      }
+    ).sort((a, b2) => b2.created_at.localeCompare(a.created_at)).slice(0, 20);
+    if (matches.length !== 1) return { matches };
+    const no = matches[0].order_no;
+    const log = readTab(tab("Activity", ["changed_at", "order_no", "stage", "old_value", "new_value", "changed_by"])).filter((r) => r.order_no === no).map((r, i) => ({ id: i, changed_at: String(r.changed_at), stage: r.stage, old_value: r.old_value || null, new_value: r.new_value, changed_by: r.changed_by }));
+    return {
+      matches,
+      items: m.items.filter((i) => i.order_no === no).map((i, k) => ({ id: k, ...i })),
+      calls: m.calls.filter((c) => c.order_no === no).map((c) => ({ id: c.sheet_row, ...c })),
+      log
+    };
+  }
 
   // apps-script/src/update.ts
   var SRC = {
@@ -1966,9 +2055,7 @@ var App = (() => {
     return msg;
   }
   function ensureTriggers() {
-    const have = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
-    if (!have.includes("autoUpdate")) ScriptApp.newTrigger("autoUpdate").timeBased().everyHours(1).create();
-    if (!have.includes("refreshData")) ScriptApp.newTrigger("refreshData").timeBased().everyMinutes(10).create();
+    if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === "autoUpdate")) ScriptApp.newTrigger("autoUpdate").timeBased().everyHours(1).create();
   }
 
   // apps-script/src/main.ts
@@ -1976,8 +2063,12 @@ var App = (() => {
   function settings(u) {
     need(u, "settings");
     ensureTriggers();
+    applySyncTrigger();
     return {
       dataAt: dataAt(),
+      sync: syncSetting(),
+      syncMinutes: SYNC_MINUTES,
+      syncStatus: syncStatus(),
       sheets: sheetsSetting(),
       users: allUsers(),
       roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.label])),
@@ -2014,7 +2105,9 @@ var App = (() => {
     updateBackend: updateNow,
     overview,
     exportOverview,
-    refreshData,
+    refreshData: syncNow,
+    syncNow,
+    saveSync,
     calls: callQueue,
     logCall,
     warehouse: warehouseQueue,
@@ -2073,7 +2166,8 @@ var App = (() => {
     const first = book.getSheets()[0];
     if (first && first.getName() === "Sheet1" && first.getLastRow() === 0) first.setName("About");
     ensureTriggers();
-    const lines = [`Data spreadsheet: ${book.getUrl()}`, "Automatic updates from GitHub: every hour.", "Data copy refreshed from your sheets: every 10 minutes."];
+    applySyncTrigger();
+    const lines = [`Data spreadsheet: ${book.getUrl()}`, "Automatic updates from GitHub: every hour.", `Automatic sync of all data into the dashboard sheet: ${syncSetting().on ? `every ${syncSetting().minutes} minutes` : "off"} (change it in Settings).`];
     lines.push(status().firstRun ? "Now open the dashboard: the first email and password you sign in with becomes the admin." : "The admin account already exists.");
     lines.forEach((l) => Logger.log(l));
     return lines.join("\n");
@@ -2094,8 +2188,7 @@ var App = (() => {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(6e4)) return;
     try {
-      refreshSnapshot();
-      bumpCache();
+      syncAll();
     } finally {
       lock.releaseLock();
     }

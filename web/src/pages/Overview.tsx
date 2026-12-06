@@ -27,8 +27,8 @@ export default function Overview() {
     <>
       <h1>Overview</h1>
       <div className="sub" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span>{r.from === r.to ? r.from : `${r.from} to ${r.to}`} · data from your sheets {ago(data.dataAt)}, refreshed every 10 minutes</span>
-        <ActionForm action="refreshData" onDone={reload}><button type="submit" className="ghost">Refresh now</button></ActionForm>
+        <span>{r.from === r.to ? r.from : `${r.from} to ${r.to}`} · data synced from your sheets {ago(data.dataAt)}</span>
+        <ActionForm action="syncNow" onDone={reload}><button type="submit" className="ghost">Sync now</button></ActionForm>
       </div>
       <RangeFilter r={r}>{can('export') && <DownloadButton action="exportOverview" body={{ params }} label="Download report (CSV)" />}</RangeFilter>
       {error && <div className="err">{error}</div>}

@@ -5,7 +5,7 @@ import { readRange } from '../../shared/range.ts';
 import { need, type User } from './auth.ts';
 import { csv } from './csv.ts';
 import { bumpCache, cached, fail, locked, on, openTab, readRows, readTab, s, tab, writeRow, type Body } from './gas.ts';
-import { CALL_COLS, dataAt, loadModel, patchModel, refreshSnapshot, sheetsSetting, summary, WH_COLS, type OrderStatus } from './model.ts';
+import { CALL_COLS, dataAt, loadModel, patchModel, sheetsSetting, summary, WH_COLS, type OrderStatus } from './model.ts';
 
 type Q = Record<string, string>;
 const params = (b: Body): Q => Object.fromEntries(Object.entries((b.params as Q) ?? {}).map(([k, v]) => [k, String(v)]));
@@ -200,12 +200,4 @@ export function findOrder(u: User, b: Body) {
     calls: m.calls.filter((c) => c.order_no === no).map((c) => ({ id: c.sheet_row, ...c })),
     log,
   };
-}
-
-/** "Refresh now": read the sheets again right away (new Shopify orders, edits made in the sheets). */
-export function refreshData(u: User) {
-  need(u, 'overview');
-  locked(() => refreshSnapshot());
-  bumpCache();
-  return { message: 'Data refreshed from the sheets.' };
 }

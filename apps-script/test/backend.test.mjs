@@ -46,6 +46,7 @@ test('setup makes the data sheet and the hourly update trigger; first sign-in be
   assert.ok(w.props.get('SESSION_SECRET'));
   assert.equal(w.triggers.length, 2);
   w.ctx.setup();
+  w.call('settings');
   assert.equal(w.triggers.length, 2, 'setup can be run again safely');
   assert.match(w.post({ action: 'setup', email: 'x@y.in', password: 'longpassword' }).error, /already exists/);
   assert.match(w.post({ action: 'login', email: 'x@y.in', password: 'longpassword' }).error, /Wrong email/);
@@ -117,7 +118,7 @@ test('connected sheets: add by link, map columns, add rows without duplicates, d
   assert.match(w.call('sheetAdd', { url: link(EXTRA), tab: 'Returns' }).error, /already connected/);
   const setup = w.call('sheetSetup', { id: 1 });
   assert.equal(setup.error, undefined, setup.error);
-  const save = w.call('sheetSave', { id: 1, map_order_no: 'Order No', map_phone: 'Phone', map_date: 'Date', unique_by: 'order_no', entry: 'on', show_Date: 'on', 'show_Order No': 'on', show_Reason: 'on' });
+  const save = w.call('sheetSave', { id: 1, map_order_no: 'Order No', map_phone: 'Phone', map_date: 'Date', unique_by: 'order_no', entry: 'on', active: 'on', show_Date: 'on', 'show_Order No': 'on', show_Reason: 'on' });
   assert.equal(save.error, undefined, save.error);
   const v = w.call('sheet', { id: 1 });
   assert.equal(v.error, undefined, v.error);
@@ -129,6 +130,11 @@ test('connected sheets: add by link, map columns, add rows without duplicates, d
   assert.equal(last[2], '9876500000');
   assert.match(last[0], /^\d{2}-[A-Z][a-z]{2}-\d{2}$/);
   assert.ok(w.call('sheetExport', { id: 1 }).file.text.includes('#1002'));
+  w.ctx.refreshData();
+  const copy = w.books.get(w.props.get('DATA_SPREADSHEET_ID')).getSheetByName('Returns (live copy)');
+  assert.equal(copy.data[0][0], 'Order (clean)');
+  assert.equal(copy.data[2][0], '#1002');
+  assert.equal(w.call('settings').syncStatus.Returns.rows, 2);
   const iss = w.call('issues');
   assert.equal(iss.error, undefined, iss.error);
 });
@@ -168,6 +174,16 @@ test('big order sheets: model is cached in pieces and cleared on save', () => {
   w.ctx.refreshData();
   assert.equal(w.call('overview').summary.kpis.total_orders, 3004);
   assert.ok(w.call('overview').dataAt);
-  assert.match(w.call('refreshData').message, /refreshed/);
+  assert.match(w.call('syncNow').message, /synced/i);
   assert.deepEqual(w.triggers.map((x) => x.getHandlerFunction()).sort(), ['autoUpdate', 'refreshData']);
+  assert.equal(w.triggers.find((x) => x.getHandlerFunction() === 'refreshData').every, 5, 'every 5 minutes by default');
+  assert.match(w.call('saveSync', { on: 'on', minutes: '1' }).message, /every 1 minute/);
+  assert.equal(w.triggers.filter((x) => x.getHandlerFunction() === 'refreshData').length, 1);
+  assert.equal(w.triggers.find((x) => x.getHandlerFunction() === 'refreshData').every, 1);
+  w.call('saveSync', { minutes: '5' });
+  assert.equal(w.triggers.filter((x) => x.getHandlerFunction() === 'refreshData').length, 0, 'switched off');
+  for (const t of ['Calls (live copy)', 'Warehouse (live copy)', 'Orders (live copy)']) assert.ok(data.getSheetByName(t), t);
+  const st = w.call('settings').syncStatus;
+  assert.equal(st.Orders.rows, 3004);
+  assert.equal(st.Orders.error, '');
 });

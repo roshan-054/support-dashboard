@@ -6,7 +6,8 @@ type Data = {
   sheets: Record<'orders' | 'calls' | 'warehouse', SheetLink>;
   users: User[]; roles: Record<string, string>; permissions: [string, string][]; dataSheetUrl: string;
   backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean; dataRefresh?: boolean };
-  dataAt?: string;
+  dataAt?: string; sync: { on: boolean; minutes: number }; syncMinutes: number[];
+  syncStatus: Record<string, { at: string; rows: number; error: string }>;
 };
 
 const SHEETS: ['orders' | 'calls' | 'warehouse', string, string][] = [
@@ -34,12 +35,38 @@ export default function Settings() {
         <table><tbody>
           <tr><th>Running version</th><td>{be.version ? `Version ${be.version}` : 'Installed by hand'}{be.sha && <span className="sub"> · {be.sha}</span>}{be.updatedAt && <span className="sub"> · updated {ago(be.updatedAt)}{be.updatedBy && ` by ${be.updatedBy}`}</span>}</td></tr>
           <tr><th>Automatic updates</th><td>{be.autoUpdate ? 'On, every hour' : 'Off: run setup again in the Apps Script editor'}{be.checkedAt && <span className="sub"> · last check {ago(be.checkedAt)}</span>}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>{be.error}</div>}</td></tr>
-          <tr><th>Copy of your sheets</th><td>Last read {ago(data.dataAt)} · {be.dataRefresh ? 'refreshed every 10 minutes' : 'automatic refresh is being switched on'}<div className="sub" style={{ margin: 0 }}>Pages read this copy, kept in the dashboard data sheet ("Orders (live copy)" tab), so they open fast. Calls and warehouse updates made here show at once.</div></td></tr>
           <tr><th>Dashboard data sheet</th><td><a href={data.dataSheetUrl} target="_blank" rel="noreferrer">Open</a> <span className="sub">(users, settings, change history, connected sheets)</span></td></tr>
           <tr><th>Link for your team</th><td><input readOnly value={teamLink} onFocus={(e) => e.currentTarget.select()} style={{ width: '100%' }} /><span className="sub">Opening this once connects their browser to the server. They still need their own login.</span></td></tr>
         </tbody></table>
         <div style={{ marginTop: 8 }}>
           <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost">Update backend now</button></ActionForm>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <h2>Automatic sync to the dashboard database</h2>
+        <p className="sub">Copies all your data (orders, calls, warehouse and every connected sheet) from the Google Sheets into the dashboard data sheet, cleaned, one "(live copy)" tab each. Pages read this copy, so they open fast. Calls and warehouse updates made in the dashboard show at once.</p>
+        <ActionForm action="saveSync" onDone={reload} className="row-form">
+          <label style={{ alignSelf: 'end' }}><input type="checkbox" name="on" defaultChecked={data.sync.on} /> Sync automatically</label>
+          <label>Every
+            <select name="minutes" defaultValue={String(data.sync.minutes)}>
+              {data.syncMinutes.map((m) => <option key={m} value={m}>{m} minute{m > 1 ? 's' : ''}</option>)}
+            </select>
+          </label>
+          <div style={{ alignSelf: 'end' }}><button type="submit">Save</button></div>
+        </ActionForm>
+        <p className="sub" style={{ marginTop: 8 }}>Each sync reads about 10,000 rows, so 1 minute is the fastest. On a free Gmail account Google allows about 90 minutes of automatic runs a day, so 5 or 10 minutes is safer there.</p>
+        <table style={{ marginTop: 8 }}>
+          <thead><tr><th>Data</th><th>Rows copied</th><th>Last sync</th><th></th></tr></thead>
+          <tbody>
+            {Object.keys(data.syncStatus).length === 0 && <tr><td colSpan={4} className="sub">Not synced yet.</td></tr>}
+            {Object.entries(data.syncStatus).map(([k, v]) => (
+              <tr key={k}><td>{k}</td><td>{v.rows.toLocaleString('en-IN')}</td><td>{ago(v.at)}</td><td>{v.error ? <span className="err" style={{ margin: 0, padding: '2px 6px' }}>{v.error}</span> : '✓'}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{ marginTop: 8 }}>
+          <ActionForm action="syncNow" onDone={reload}><button type="submit" className="ghost">Sync now</button></ActionForm>
         </div>
       </div>
 
