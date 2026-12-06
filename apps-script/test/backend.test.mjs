@@ -187,3 +187,16 @@ test('big order sheets: model is cached in pieces and cleared on save', () => {
   assert.equal(st.Orders.rows, 3004);
   assert.equal(st.Orders.error, '');
 });
+
+test('app name, logo and favicon', () => {
+  const w = signedIn();
+  assert.equal(w.post({ action: 'branding' }).name, 'Order Dashboard');
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.match(w.call('saveBranding', { name: 'Paraayan Ops', logo: png }).message, /Saved/);
+  const b = w.post({ action: 'status' }).branding;
+  assert.equal(b.name, 'Paraayan Ops');
+  assert.equal(b.logo, png);
+  assert.match(w.call('saveBranding', { name: 'X', favicon: 'data:text/html;base64,PHNjcmlwdD4=' }).error, /PNG/);
+  w.call('saveBranding', { name: 'Paraayan Ops', clear_logo: 'on' });
+  assert.equal(w.post({ action: 'branding' }).logo, '');
+});

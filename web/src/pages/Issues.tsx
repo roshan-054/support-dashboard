@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { DownloadButton, Loading, n, OrderLink, useCan, useData, useParams } from '../lib';
+import { DownloadButton, Loading, n, OrderLink, useCan, useData, useParams, Updating } from '../lib';
 import { fmtCell, type IssueList } from '../../../shared/issues.ts';
 
 type Issue = { key: string; title: string; why: string; fix: string; cols: [string, string][] };
@@ -13,7 +13,7 @@ export default function Issues() {
 
   return (
     <>
-      <h1>Data issues</h1>
+      <h1>Data issues <Updating loading={loading} /></h1>
       <p className="sub">Problems found in the orders, calls and warehouse data, with where to fix them. Checked live each time you open this page.</p>
       {!data ? <Loading error={error} loading={loading} /> : (
         <>

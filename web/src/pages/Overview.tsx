@@ -1,6 +1,8 @@
 import DailyChart from '../components/DailyChart';
 import Progress from '../components/Progress';
-import { ActionForm, ago, DownloadButton, Loading, n, pct, RangeFilter, rs, useCan, useData, useParams, type Range } from '../lib';
+import { Ban, Banknote, BarChart3, CreditCard, PackageCheck, PackageOpen, PhoneCall, ShoppingBag, Truck, Users, MapPin, Boxes, PauseCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ActionForm, ago, DownloadButton, Loading, Updating, n, pct, RangeFilter, rs, useCan, useData, useParams, type Range } from '../lib';
 
 type Summary = {
   kpis: Record<string, number>;
@@ -25,7 +27,7 @@ export default function Overview() {
 
   return (
     <>
-      <h1>Overview</h1>
+      <h1>Overview <Updating loading={loading} /></h1>
       <div className="sub" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span>{r.from === r.to ? r.from : `${r.from} to ${r.to}`} · data synced from your sheets {ago(data.dataAt)}</span>
         <ActionForm action="syncNow" onDone={reload}><button type="submit" className="ghost">Sync now</button></ActionForm>
@@ -34,18 +36,18 @@ export default function Overview() {
       {error && <div className="err">{error}</div>}
 
       <div className="grid kpis">
-        <div className="card kpi"><div className="label">Total orders</div><div className="value">{n(k.total_orders)}</div><div className="note">{rs(k.total_value)}</div></div>
-        <div className="card kpi"><div className="label"><span className="dot" style={{ background: 'var(--cod)' }} />COD</div><div className="value">{n(k.cod)}</div><div className="note">{pct(k.cod, k.total_orders)} · {rs(k.cod_value)}</div></div>
-        <div className="card kpi"><div className="label"><span className="dot" style={{ background: 'var(--prepaid)' }} />Prepaid</div><div className="value">{n(k.prepaid)}</div><div className="note">{pct(k.prepaid, k.total_orders)} · {rs(k.prepaid_value)}</div></div>
-        <div className="card kpi"><div className="label">Packed</div><div className="value">{n(k.packed)}</div><div className="note">{pct(k.packed, k.total_orders - k.cancelled)} of live orders</div></div>
-        <div className="card kpi"><div className="label">COD to call</div><div className="value">{n(codRemaining)}</div><div className="note">{n(k.cod_not_called)} not called · {n(k.cod_under_review)} under review</div></div>
-        <div className="card kpi"><div className="label">Ready to pack</div><div className="value">{n(k.ready_to_pack)}</div><div className="note">{n(k.on_hold)} on hold</div></div>
-        <div className="card kpi"><div className="label">Cancelled</div><div className="value">{n(k.cancelled)}</div><div className="note">{pct(k.cancelled, k.total_orders)} of orders</div></div>
+        <Kpi icon={<ShoppingBag size={20} />} tone="blue" label={<>Total orders</>}><div className="value">{n(k.total_orders)}</div><div className="note">{rs(k.total_value)}</div></Kpi>
+        <Kpi icon={<Banknote size={20} />} tone="blue" label={<><span className="dot" style={{ background: 'var(--cod)' }} />COD</>}><div className="value">{n(k.cod)}</div><div className="note">{pct(k.cod, k.total_orders)} · {rs(k.cod_value)}</div></Kpi>
+        <Kpi icon={<CreditCard size={20} />} tone="orange" label={<><span className="dot" style={{ background: 'var(--prepaid)' }} />Prepaid</>}><div className="value">{n(k.prepaid)}</div><div className="note">{pct(k.prepaid, k.total_orders)} · {rs(k.prepaid_value)}</div></Kpi>
+        <Kpi icon={<PackageCheck size={20} />} tone="green" label={<>Packed</>}><div className="value">{n(k.packed)}</div><div className="note">{pct(k.packed, k.total_orders - k.cancelled)} of live orders</div></Kpi>
+        <Kpi icon={<PhoneCall size={20} />} tone="amber" label={<>COD to call</>}><div className="value">{n(codRemaining)}</div><div className="note">{n(k.cod_not_called)} not called · {n(k.cod_under_review)} under review</div></Kpi>
+        <Kpi icon={<PackageOpen size={20} />} tone="blue" label={<>Ready to pack</>}><div className="value">{n(k.ready_to_pack)}</div><div className="note">{n(k.on_hold)} on hold</div></Kpi>
+        <Kpi icon={<Ban size={20} />} tone="red" label={<>Cancelled</>}><div className="value">{n(k.cancelled)}</div><div className="note">{pct(k.cancelled, k.total_orders)} of orders</div></Kpi>
       </div>
 
       <div className="grid two">
         <div className="card">
-          <h2>COD orders: calling progress</h2>
+          <h2 className="withicon"><PhoneCall size={18} />COD orders: calling progress</h2>
           <Progress total={k.cod} segs={[
             { label: 'Confirmed', n: k.cod_confirmed, color: 'var(--good)' },
             { label: 'Under Review', n: k.cod_under_review, color: 'var(--warn)' },
@@ -55,7 +57,7 @@ export default function Overview() {
           <p className="sub" style={{ marginTop: 10 }}>Confirmation rate: <b>{pct(k.cod_confirmed, k.cod_confirmed + k.cod_cancelled)}</b> of COD orders that got an answer.</p>
         </div>
         <div className="card">
-          <h2>Warehouse progress</h2>
+          <h2 className="withicon"><Boxes size={18} />Warehouse progress</h2>
           <Progress total={0} segs={[
             { label: 'Packed', n: k.packed, color: 'var(--good)' },
             { label: 'Ready to pack', n: k.ready_to_pack, color: 'var(--accent)' },
@@ -66,13 +68,13 @@ export default function Overview() {
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <h2>Orders per day</h2>
+        <h2 className="withicon"><BarChart3 size={18} />Orders per day</h2>
         <DailyChart data={s.daily} />
       </div>
 
       <div className="grid two">
         <div className="card scroll">
-          <h2>Calls by executive</h2>
+          <h2 className="withicon"><Users size={18} />Calls by executive</h2>
           <table>
             <thead><tr><th>Executive</th><th className="n">Calls</th><th className="n">Orders</th><th className="n">Confirmed</th><th className="n">Cancelled</th><th className="n">Review</th><th className="n">Confirm %</th></tr></thead>
             <tbody>{s.agents.map((a) => (
@@ -81,7 +83,7 @@ export default function Overview() {
           </table>
         </div>
         <div className="card scroll">
-          <h2>Packed by courier</h2>
+          <h2 className="withicon"><Truck size={18} />Packed by courier</h2>
           <table>
             <thead><tr><th>Courier</th><th className="n">Orders</th><th className="n">COD</th><th className="n">Share</th></tr></thead>
             <tbody>{s.couriers.map((c) => (
@@ -90,7 +92,7 @@ export default function Overview() {
           </table>
         </div>
         <div className="card scroll">
-          <h2>On hold: reasons</h2>
+          <h2 className="withicon"><PauseCircle size={18} />On hold: reasons</h2>
           {s.hold_reasons.length ? (
             <table><thead><tr><th>Reason</th><th className="n">Orders</th></tr></thead>
               <tbody>{s.hold_reasons.map((h) => <tr key={h.reason}><td>{h.reason}</td><td className="n">{n(h.n)}</td></tr>)}</tbody></table>
@@ -100,7 +102,7 @@ export default function Overview() {
             <tbody>{s.packers.map((p) => <tr key={p.packed_by}><td>{p.packed_by}</td><td className="n">{n(p.packed)}</td></tr>)}</tbody></table>
         </div>
         <div className="card scroll">
-          <h2>Top states</h2>
+          <h2 className="withicon"><MapPin size={18} />Top states</h2>
           <table>
             <thead><tr><th>State</th><th className="n">Orders</th><th className="n">COD %</th><th className="n">Cancelled</th></tr></thead>
             <tbody>{s.states.map((x) => (
@@ -109,7 +111,7 @@ export default function Overview() {
           </table>
         </div>
         <div className="card scroll">
-          <h2>Top products</h2>
+          <h2 className="withicon"><ShoppingBag size={18} />Top products</h2>
           <table>
             <thead><tr><th>Product</th><th className="n">Qty</th><th className="n">Orders</th></tr></thead>
             <tbody>{s.products.map((p) => <tr key={p.product}><td>{p.product}</td><td className="n">{n(p.qty)}</td><td className="n">{n(p.orders)}</td></tr>)}</tbody>
@@ -118,4 +120,8 @@ export default function Overview() {
       </div>
     </>
   );
+}
+
+function Kpi({ icon, tone, label, children }: { icon: ReactNode; tone: string; label: ReactNode; children: ReactNode }) {
+  return <div className="card kpi"><span className={`ic ${tone}`}>{icon}</span><div className="body"><div className="label">{label}</div>{children}</div></div>;
 }

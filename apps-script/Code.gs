@@ -741,27 +741,49 @@ var App = (() => {
   var SNAP_TAB = "_snapshot";
   var ORDERS_TAB = "Orders (live copy)";
   var CHUNK = 45e3;
-  var STALE_MS = 30 * 6e4;
   var dataAt = () => {
     var _a;
     return (_a = props().getProperty("SNAPSHOT_AT")) != null ? _a : "";
   };
   function loadModel() {
-    return cachedBig("model", 300, () => {
+    return cachedBig("model", 600, () => {
       var _a;
       return (_a = readSnapshot()) != null ? _a : refreshSnapshot();
     });
+  }
+  function pack(list) {
+    const k = list.length ? Object.keys(list[0]) : [];
+    return { k, v: list.map((o) => k.map((x) => {
+      var _a;
+      return (_a = o[x]) != null ? _a : null;
+    })) };
+  }
+  function unpack(p) {
+    return p.v.map((r) => {
+      const o = {};
+      p.k.forEach((x, i) => {
+        o[x] = r[i];
+      });
+      return o;
+    });
+  }
+  function packModel(m) {
+    return { status: pack(m.status), items: pack(m.items), calls: pack(m.calls), warehouse: pack(m.warehouse) };
+  }
+  function unpackModel(p) {
+    const status2 = unpack(p.status);
+    return { status: status2, orders: status2, items: unpack(p.items), calls: unpack(p.calls), warehouse: unpack(p.warehouse) };
   }
   function readSnapshot() {
     var _a;
     const at = dataAt();
     const n = Number((_a = props().getProperty("SNAPSHOT_N")) != null ? _a : 0);
-    if (!at || !n || Date.now() - Date.parse(at) > STALE_MS) return null;
+    if (!at || !n) return null;
     const sh = dataBook().getSheetByName(SNAP_TAB);
     if (!sh || sh.getLastRow() < n) return null;
     try {
       const text = sh.getRange(1, 1, n, 1).getValues().map((r) => String(r[0]).slice(1)).join("");
-      return JSON.parse(text);
+      return unpackModel(JSON.parse(text));
     } catch {
       return null;
     }
@@ -770,7 +792,7 @@ var App = (() => {
     var _a;
     const book = dataBook();
     const sh = (_a = book.getSheetByName(SNAP_TAB)) != null ? _a : book.insertSheet(SNAP_TAB);
-    const text = JSON.stringify(m);
+    const text = JSON.stringify(packModel(m));
     const rows = [];
     for (let i = 0; i < text.length; i += CHUNK) rows.push(["x" + text.slice(i, i + CHUNK)]);
     const old = sh.getLastRow();
@@ -969,6 +991,35 @@ var App = (() => {
       duplicate_calls: list(byDesc(dupCalls, (x) => x.call_date)),
       repeat_customer_same_day: list(byDesc(sameDay, (x) => x.day))
     };
+  }
+
+  // apps-script/src/brand.ts
+  var DEFAULT_NAME = "Order Dashboard";
+  var IMG = /^data:image\/(png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/;
+  var MAX = 45e3;
+  function branding() {
+    return {
+      name: getSetting("brand_name", { v: "" }).v || DEFAULT_NAME,
+      logo: getSetting("brand_logo", { v: "" }).v,
+      favicon: getSetting("brand_favicon", { v: "" }).v
+    };
+  }
+  function saveBranding(u, b) {
+    need(u, "settings");
+    const name = s(b, "name").slice(0, 40);
+    setSetting("brand_name", { v: name }, u.display_name);
+    for (const k of ["logo", "favicon"]) {
+      if (on(b, `clear_${k}`)) {
+        setSetting(`brand_${k}`, { v: "" }, u.display_name);
+        continue;
+      }
+      const img = s(b, k);
+      if (!img) continue;
+      if (!IMG.test(img)) fail(`The ${k} must be a PNG, JPG, WEBP, GIF or ICO picture.`);
+      if (img.length > MAX) fail(`The ${k} picture is too big. Use a smaller picture.`);
+      setSetting(`brand_${k}`, { v: img }, u.display_name);
+    }
+    return { message: "Saved. Everyone sees the new name and pictures the next time a page loads.", branding: branding() };
   }
 
   // shared/linked.ts
@@ -1532,6 +1583,7 @@ var App = (() => {
     );
   }
   function syncAll() {
+    props().setProperty("SYNC_STARTED_AT", (/* @__PURE__ */ new Date()).toISOString());
     const st = {};
     const now = () => (/* @__PURE__ */ new Date()).toISOString();
     try {
@@ -1549,6 +1601,7 @@ var App = (() => {
     }
     for (const [name, r] of Object.entries(copyConnectedSheets(writeTable))) st[name] = { at: now(), ...r };
     setSetting("syncStatus", st, "automatic sync");
+    props().setProperty("SYNC_FINISHED_AT", (/* @__PURE__ */ new Date()).toISOString());
     bumpCache();
     return st;
   }
@@ -1569,9 +1622,29 @@ var App = (() => {
   }
   function syncNow(u) {
     need(u, "overview");
-    const st = syncAll();
+    if (syncRunning().running) fail("A sync is running right now. The numbers update when it finishes, usually within 2 minutes.");
+    let st;
+    try {
+      st = syncAll();
+    } catch (e) {
+      syncFailed(e);
+      throw e;
+    }
     const bad = Object.entries(st).filter(([, v]) => v.error);
     return { message: bad.length ? `Synced, with problems in: ${bad.map(([k]) => k).join(", ")}. See Settings.` : "All data synced from your sheets." };
+  }
+  function syncRunning() {
+    var _a, _b;
+    const a = (_a = props().getProperty("SYNC_STARTED_AT")) != null ? _a : "";
+    const f = (_b = props().getProperty("SYNC_FINISHED_AT")) != null ? _b : "";
+    return { startedAt: a, finishedAt: f, running: !!a && a > f && Date.now() - Date.parse(a) < 10 * 6e4 };
+  }
+  function syncFailed(e) {
+    var _a;
+    const st = syncStatus();
+    st["Sync"] = { at: (/* @__PURE__ */ new Date()).toISOString(), rows: 0, error: (_a = e == null ? void 0 : e.message) != null ? _a : String(e) };
+    setSetting("syncStatus", st, "automatic sync");
+    props().setProperty("SYNC_FINISHED_AT", (/* @__PURE__ */ new Date()).toISOString());
   }
 
   // shared/range.ts
@@ -1957,8 +2030,9 @@ var App = (() => {
   }
   function updateBackend(by, force = false) {
     var _a, _b, _c, _d, _e, _f;
-    const lock = LockService.getScriptLock();
-    if (!lock.tryLock(5e3)) return { ok: false, message: "Another update is already running." };
+    const cache = CacheService.getScriptCache();
+    if (cache.get("updating")) return { ok: false, message: "An update started less than 5 minutes ago is still running. Try again in a few minutes." };
+    cache.put("updating", "1", 300);
     const done = (r) => {
       props().setProperties({ [P.CHECKED]: (/* @__PURE__ */ new Date()).toISOString(), [P.ERROR]: r.ok ? "" : [r.message, r.help].filter(Boolean).join(" ") });
       return r;
@@ -2030,7 +2104,7 @@ var App = (() => {
       });
       return done({ ok: true, message: `Backend updated to version ${ver.data.versionNumber}. New requests use it within about a minute.` });
     } finally {
-      lock.releaseLock();
+      cache.remove("updating");
     }
   }
   function backendStatus() {
@@ -2066,6 +2140,7 @@ var App = (() => {
     applySyncTrigger();
     return {
       dataAt: dataAt(),
+      syncRun: syncRunning(),
       sync: syncSetting(),
       syncMinutes: SYNC_MINUTES,
       syncStatus: syncStatus(),
@@ -2078,6 +2153,7 @@ var App = (() => {
     };
   }
   function saveSheets(u, b) {
+    var _a, _b;
     need(u, "settings");
     const next = {};
     for (const k of Object.keys(DEFAULT_SHEETS)) {
@@ -2086,9 +2162,9 @@ var App = (() => {
       next[k] = { url, tab: s(b, `${k}_tab`) || DEFAULT_SHEETS[k].tab };
     }
     setSetting("sheets", next, u.display_name);
-    props().deleteProperty("SNAPSHOT_AT");
-    bumpCache();
-    return { message: "Sheet links saved. The first page load reads the sheets, which can take up to a minute." };
+    const st = syncAll();
+    const bad = Object.entries(st).filter(([, v]) => v.error);
+    return { message: bad.length ? `Sheet links saved, but: ${bad.map(([k, v]) => `${k}: ${v.error}`).join(" ")}` : `Sheet links saved and synced: ${((_b = (_a = st.Orders) == null ? void 0 : _a.rows) != null ? _b : 0).toLocaleString("en-IN")} orders.` };
   }
   function updateNow(u) {
     need(u, "settings");
@@ -2100,6 +2176,7 @@ var App = (() => {
     me: (u) => me(u),
     settings,
     saveSheets,
+    saveBranding,
     addUser,
     updateUser,
     updateBackend: updateNow,
@@ -2124,7 +2201,7 @@ var App = (() => {
     issues,
     issuesExport
   };
-  var PUBLIC = { status: () => status(), login, setup: setupAdmin };
+  var PUBLIC = { status: () => ({ ...status(), branding: branding() }), branding: () => branding(), login, setup: setupAdmin };
   var out = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
   function handle(b) {
     var _a, _b;
@@ -2189,6 +2266,8 @@ var App = (() => {
     if (!lock.tryLock(6e4)) return;
     try {
       syncAll();
+    } catch (e) {
+      syncFailed(e);
     } finally {
       lock.releaseLock();
     }

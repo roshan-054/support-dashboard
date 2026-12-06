@@ -1,5 +1,5 @@
 import Tag from '../components/Tag';
-import { ActionForm, Loading, OrderLink, RangeFilter, useCan, useData, useParams, type Range } from '../lib';
+import { ActionForm, Loading, OrderLink, RangeFilter, useCan, useData, useParams, Updating, type Range } from '../lib';
 
 type Row = { order_no: string; created_at: string; customer_name: string | null; phone: string | null; city: string | null; state: string | null; total: number | null; call_stage: string; call_count: number; last_call_agent: string | null; last_call_response: string | null };
 type Data = { range: Range; tab: string; tabs: string[]; rows: Row[]; count: number; actions: string[]; responses: string[] };
@@ -13,7 +13,7 @@ export default function Calls() {
 
   return (
     <>
-      <h1>COD call queue</h1>
+      <h1>COD call queue <Updating loading={loading} /></h1>
       <p className="sub">{data.count} COD orders waiting, oldest first. A call logged here is saved first, then added to the call sheet automatically.</p>
       <RangeFilter r={data.range} showPayment={false} />
       <div className="tabs">

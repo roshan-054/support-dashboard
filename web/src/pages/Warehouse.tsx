@@ -1,5 +1,5 @@
 import Tag from '../components/Tag';
-import { ActionForm, Loading, OrderLink, RangeFilter, useCan, useData, useParams, type Range } from '../lib';
+import { ActionForm, Loading, OrderLink, RangeFilter, useCan, useData, useParams, Updating, type Range } from '../lib';
 
 type Row = { order_no: string; created_at: string; customer_name: string | null; city: string | null; state: string | null; pincode: string | null; payment_type: string; total: number | null; stage: string; courier: string | null; processed_by: string | null; packed_by: string | null; issue_reason: string | null; warehouse_remark: string | null };
 type Data = { range: Range; tab: string; tabs: string[]; rows: Row[]; count: number; couriers: string[]; holdReasons: string[] };
@@ -13,7 +13,7 @@ export default function Warehouse() {
 
   return (
     <>
-      <h1>Warehouse</h1>
+      <h1>Warehouse <Updating loading={loading} /></h1>
       <p className="sub">{data.count} orders. Prepaid orders and confirmed COD orders show up under Ready to pack. Changes here are saved first, then written to the warehouse sheet automatically.</p>
       <RangeFilter r={data.range} />
       <div className="tabs">

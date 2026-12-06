@@ -1,18 +1,15 @@
-import { useContext } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ActionForm, ago, FlashCtx, Loading, useCan, useData } from '../lib';
+import { Link } from 'react-router-dom';
+import { ago, Loading, Updating, useCan, useData } from '../lib';
 import type { LinkedSheet } from './types';
 
 export default function Sheets() {
   const can = useCan();
-  const nav = useNavigate();
-  const { setFlash } = useContext(FlashCtx);
   const { data, error, loading } = useData<{ sheets: LinkedSheet[]; fields: [string, string, string][] }>('sheets', {});
 
   return (
     <>
-      <h1>Connected sheets</h1>
-      <p className="sub">Any Google Sheet can be added by its link. Its rows are copied into the dashboard database, cleaned, checked for duplicates and shown the way you set up. Rows added here are saved first and then written into the sheet.</p>
+      <h1>Connected sheets <Updating loading={loading} /></h1>
+      <p className="sub">Any Google Sheet can be added by its link. Its rows are cleaned, checked for duplicates and shown the way you set up, and copied into the dashboard database by the automatic sync.</p>
       {!data ? <Loading error={error} loading={loading} /> : (
         <div className="grid two">
           {data.sheets.map((l) => {
@@ -35,18 +32,7 @@ export default function Sheets() {
         </div>
       )}
 
-      {can('settings') && (
-        <div className="card" style={{ marginTop: 12 }}>
-          <h2>Connect a sheet</h2>
-          <p className="sub">Share the sheet with the Google account that owns the dashboard Apps Script (Viewer is enough to read it; Editor to add rows from here). No passwords or keys are needed.</p>
-          <ActionForm action="sheetAdd" className="row-form" onDone={(r) => { nav(`/sheets/${r.id}/setup`); setTimeout(() => setFlash({ ok: String(r.message) }), 0); }}>
-            <label style={{ gridColumn: 'span 2' }}>Google Sheet link<input name="url" required placeholder="https://docs.google.com/spreadsheets/d/…/edit" /></label>
-            <label>Tab name<input name="tab" required placeholder="e.g. Sheet1" /></label>
-            <label>Name in the dashboard<input name="name" placeholder="e.g. Returns 2026" /></label>
-            <div><button type="submit">Connect</button></div>
-          </ActionForm>
-        </div>
-      )}
+      {can('settings') && <p className="sub" style={{ marginTop: 12 }}>To add a sheet, go to <Link to="/settings">Settings &gt; Connected sheets</Link>.</p>}
     </>
   );
 }

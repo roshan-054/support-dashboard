@@ -77,31 +77,49 @@ export function buildStatus(orders: OrderRec[], calls: CallRec[], warehouse: War
 const SNAP_TAB = '_snapshot';
 const ORDERS_TAB = 'Orders (live copy)';
 const CHUNK = 45000; // a cell holds up to 50,000 characters
-const STALE_MS = 30 * 60000; // if the trigger stops, pages read the sheets directly after 30 minutes
 
 export const dataAt = () => props().getProperty('SNAPSHOT_AT') ?? '';
 
-/** Everything the pages need. Order of tries: memory cache, the copy in the data sheet, the sheets themselves. */
+/**
+ * Everything the pages need: from the memory cache, else the copy in the data sheet. Pages never wait for the
+ * big sheets to be read; only the very first time (no copy yet) are they read here.
+ */
 export function loadModel(): Model {
-  return cachedBig('model', 300, () => readSnapshot() ?? refreshSnapshot());
+  return cachedBig('model', 600, () => readSnapshot() ?? refreshSnapshot());
+}
+
+// Stored compactly: each list as column names + rows of values (about half the size of plain JSON),
+// and orders aren't stored separately because every order status row already holds the order.
+type Packed = { k: string[]; v: unknown[][] };
+function pack<T extends object>(list: T[]): Packed {
+  const k = list.length ? Object.keys(list[0]) : [];
+  return { k, v: list.map((o) => k.map((x) => (o as Record<string, unknown>)[x] ?? null)) };
+}
+function unpack<T>(p: Packed): T[] {
+  return p.v.map((r) => { const o: Record<string, unknown> = {}; p.k.forEach((x, i) => { o[x] = r[i]; }); return o as T; });
+}
+function packModel(m: Model) { return { status: pack(m.status), items: pack(m.items), calls: pack(m.calls), warehouse: pack(m.warehouse) }; }
+function unpackModel(p: ReturnType<typeof packModel>): Model {
+  const status = unpack<OrderStatus>(p.status);
+  return { status, orders: status, items: unpack<ItemRec>(p.items), calls: unpack<CallRec>(p.calls), warehouse: unpack<WarehouseRec>(p.warehouse) };
 }
 
 function readSnapshot(): Model | null {
   const at = dataAt();
   const n = Number(props().getProperty('SNAPSHOT_N') ?? 0);
-  if (!at || !n || Date.now() - Date.parse(at) > STALE_MS) return null;
+  if (!at || !n) return null;
   const sh = dataBook().getSheetByName(SNAP_TAB);
   if (!sh || sh.getLastRow() < n) return null;
   try {
     const text = sh.getRange(1, 1, n, 1).getValues().map((r) => String(r[0]).slice(1)).join('');
-    return JSON.parse(text) as Model;
+    return unpackModel(JSON.parse(text));
   } catch { return null; }
 }
 
 function writeSnapshot(m: Model) {
   const book = dataBook();
   const sh = book.getSheetByName(SNAP_TAB) ?? book.insertSheet(SNAP_TAB);
-  const text = JSON.stringify(m);
+  const text = JSON.stringify(packModel(m));
   const rows: string[][] = [];
   // 'x' in front keeps a piece that happens to start with = + or - from being read as a formula.
   for (let i = 0; i < text.length; i += CHUNK) rows.push(['x' + text.slice(i, i + CHUNK)]);

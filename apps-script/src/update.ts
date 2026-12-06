@@ -84,8 +84,10 @@ export type UpdateResult = { ok: boolean; upToDate?: boolean; message: string; h
 
 /** Installs the latest Code.gs from GitHub if it differs from what runs now. */
 export function updateBackend(by: string, force = false): UpdateResult {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) return { ok: false, message: 'Another update is already running.' };
+  // Its own flag, not the script lock: the data sync holds that lock for a minute or two at a time.
+  const cache = CacheService.getScriptCache();
+  if (cache.get('updating')) return { ok: false, message: 'An update started less than 5 minutes ago is still running. Try again in a few minutes.' };
+  cache.put('updating', '1', 300);
   const done = (r: UpdateResult) => {
     props().setProperties({ [P.CHECKED]: new Date().toISOString(), [P.ERROR]: r.ok ? '' : [r.message, r.help].filter(Boolean).join(' ') });
     return r;
@@ -145,7 +147,7 @@ export function updateBackend(by: string, force = false): UpdateResult {
     });
     return done({ ok: true, message: `Backend updated to version ${ver.data.versionNumber}. New requests use it within about a minute.` });
   } finally {
-    lock.releaseLock();
+    cache.remove('updating');
   }
 }
 

@@ -1,7 +1,7 @@
 import { Link, useParams as useRouteParams } from 'react-router-dom';
 import BarList from '../components/BarList';
 import TrendChart from '../components/TrendChart';
-import { ActionForm, ago, DownloadButton, Loading, n, orderLink, rs, useCan, useData, useParams } from '../lib';
+import { ActionForm, ago, DownloadButton, Loading, n, orderLink, rs, useCan, useData, useParams, Updating } from '../lib';
 import { formObject } from '../api';
 import type { LinkedSheet, Mapping } from './types';
 
@@ -28,7 +28,7 @@ export default function SheetView() {
   return (
     <>
       <p className="sub" style={{ marginBottom: 4 }}><Link to="/sheets">Sheets</Link> › {sheet.name}</p>
-      <h1>{sheet.name}</h1>
+      <h1>{sheet.name} <Updating loading={loading} /></h1>
       <p className="sub">
         Tab “{sheet.tab}” · read {ago(sheet.last_sync_at)} · <a href={sheet.url} target="_blank" rel="noreferrer">open Google Sheet ↗</a>
         {can('settings') && <> · <Link to={`/sheets/${sheet.id}/setup`}>set up columns and view</Link></>}

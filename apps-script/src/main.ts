@@ -3,7 +3,8 @@
 import { addUser, allUsers, login, me, need, PERMISSIONS, ROLES, setupAdmin, status, updateUser, userFrom, type User } from './auth.ts';
 import { AuthError, bumpCache, dataBook, fail, props, s, setSetting, sheetId, UserError, type Body } from './gas.ts';
 import { dataAt, DEFAULT_SHEETS, sheetsSetting, type SheetsSetting } from './model.ts';
-import { applySyncTrigger, saveSync, SYNC_MINUTES, syncAll, syncNow, syncSetting, syncStatus } from './sync.ts';
+import { branding, saveBranding } from './brand.ts';
+import { applySyncTrigger, saveSync, SYNC_MINUTES, syncAll, syncFailed, syncNow, syncRunning, syncSetting, syncStatus } from './sync.ts';
 import { callQueue, exportOverview, findOrder, logCall, overview, updateWarehouse, warehouseQueue } from './ops.ts';
 import { issues, issuesExport, sheetAdd, sheetAddRow, sheetDelete, sheetExport, sheetSave, sheetSetup, sheetsList, sheetView } from './sheets.ts';
 import { authorize as authorizeUpdater, backendStatus, ensureTriggers, updateBackend as runUpdate } from './update.ts';
@@ -15,7 +16,7 @@ function settings(u: User) {
   ensureTriggers();
   applySyncTrigger();
   return {
-    dataAt: dataAt(), sync: syncSetting(), syncMinutes: SYNC_MINUTES, syncStatus: syncStatus(), sheets: sheetsSetting(), users: allUsers(),
+    dataAt: dataAt(), syncRun: syncRunning(), sync: syncSetting(), syncMinutes: SYNC_MINUTES, syncStatus: syncStatus(), sheets: sheetsSetting(), users: allUsers(),
     roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.label])), permissions: PERMISSIONS,
     backend: backendStatus(), dataSheetUrl: dataBook().getUrl(),
   };
@@ -30,9 +31,10 @@ function saveSheets(u: User, b: Body) {
     next[k] = { url, tab: s(b, `${k}_tab`) || DEFAULT_SHEETS[k].tab };
   }
   setSetting('sheets', next, u.display_name);
-  props().deleteProperty('SNAPSHOT_AT');
-  bumpCache();
-  return { message: 'Sheet links saved. The first page load reads the sheets, which can take up to a minute.' };
+  // Copy everything now, once, so pages open from the copy straight away.
+  const st = syncAll();
+  const bad = Object.entries(st).filter(([, v]) => v.error);
+  return { message: bad.length ? `Sheet links saved, but: ${bad.map(([k, v]) => `${k}: ${v.error}`).join(' ')}` : `Sheet links saved and synced: ${(st.Orders?.rows ?? 0).toLocaleString('en-IN')} orders.` };
 }
 
 function updateNow(u: User) {
@@ -45,12 +47,12 @@ function updateNow(u: User) {
 type Handler = (u: User, b: Body) => unknown;
 const ACTIONS: Record<string, Handler> = {
   me: (u) => me(u),
-  settings, saveSheets, addUser, updateUser, updateBackend: updateNow,
+  settings, saveSheets, saveBranding, addUser, updateUser, updateBackend: updateNow,
   overview, exportOverview, refreshData: syncNow, syncNow, saveSync, calls: callQueue, logCall, warehouse: warehouseQueue, updateWarehouse, findOrder,
   sheets: sheetsList, sheet: sheetView, sheetSetup, sheetAdd, sheetSave, sheetDelete, sheetAddRow, sheetExport,
   issues, issuesExport,
 };
-const PUBLIC: Record<string, (b: Body) => unknown> = { status: () => status(), login, setup: setupAdmin };
+const PUBLIC: Record<string, (b: Body) => unknown> = { status: () => ({ ...status(), branding: branding() }), branding: () => branding(), login, setup: setupAdmin };
 
 const out = (o: unknown) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 
@@ -107,5 +109,5 @@ export function refreshDataTrigger() {
   if (!props().getProperty('DATA_SPREADSHEET_ID') || !sheetsSetting().orders.url) return;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(60000)) return;
-  try { syncAll(); } finally { lock.releaseLock(); }
+  try { syncAll(); } catch (e) { syncFailed(e); } finally { lock.releaseLock(); }
 }

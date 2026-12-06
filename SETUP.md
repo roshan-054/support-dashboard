@@ -97,7 +97,7 @@ If a page says it **can't open** a sheet, share that sheet with the Google accou
 2. Copy **Settings > Server > Link for your team** and send it with their email and password. Opening that link once connects their browser to the server.
 
 **14. Other sheets (optional)**
-**Sheets > Add a sheet**: paste any Google Sheet link and tab name, then choose which column is the order ID, phone, date and so on, which columns to show, whether to block repeated order IDs or phones, and whether your team can add rows from the dashboard.
+**Settings > Connected sheets**: paste any Google Sheet link and tab name, then choose which column is the order ID, phone, date and so on, which columns to show, whether to block repeated order IDs or phones, and whether your team can add rows from the dashboard.
 
 **Optional: skip the "paste the link" step for everyone.** On GitHub open **Settings > Secrets and variables > Actions > Variables tab > New repository variable**, name `VITE_API_URL`, value = the web app link, then re-run the workflow (step 2). This is a variable, not a secret: the link is not a key.
 

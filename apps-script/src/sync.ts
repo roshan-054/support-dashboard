@@ -1,7 +1,7 @@
 // Automatic sync: every few minutes (Settings > Automatic sync) all the data is copied from your Google
 // Sheets into the dashboard's own data sheet (its database): orders, calls, warehouse and every connected
 // sheet, cleaned, each in its own "(live copy)" tab. Pages read from this copy, so they open fast.
-import { bumpCache, dataBook, fail, getSetting, on, s, setSetting, type Body } from './gas.ts';
+import { bumpCache, dataBook, fail, getSetting, on, props, s, setSetting, type Body } from './gas.ts';
 import { need, type User } from './auth.ts';
 import { refreshSnapshot, type Model } from './model.ts';
 import { copyConnectedSheets } from './sheets.ts';
@@ -33,6 +33,7 @@ function writeCallsAndWarehouse(m: Model) {
 
 /** Copies everything now. Each source is done on its own, so one broken link doesn't stop the rest. */
 export function syncAll(): SyncStatus {
+  props().setProperty('SYNC_STARTED_AT', new Date().toISOString());
   const st: SyncStatus = {};
   const now = () => new Date().toISOString();
   try {
@@ -48,6 +49,7 @@ export function syncAll(): SyncStatus {
   }
   for (const [name, r] of Object.entries(copyConnectedSheets(writeTable))) st[name] = { at: now(), ...r };
   setSetting('syncStatus', st, 'automatic sync');
+  props().setProperty('SYNC_FINISHED_AT', new Date().toISOString());
   bumpCache();
   return st;
 }
@@ -72,7 +74,24 @@ export function saveSync(u: User, b: Body) {
 
 export function syncNow(u: User) {
   need(u, 'overview');
-  const st = syncAll();
+  if (syncRunning().running) fail('A sync is running right now. The numbers update when it finishes, usually within 2 minutes.');
+  let st: SyncStatus;
+  try { st = syncAll(); } catch (e) { syncFailed(e); throw e; }
   const bad = Object.entries(st).filter(([, v]) => v.error);
   return { message: bad.length ? `Synced, with problems in: ${bad.map(([k]) => k).join(', ')}. See Settings.` : 'All data synced from your sheets.' };
+}
+
+/** Is a sync running right now (started in the last 10 minutes and not finished)? */
+export function syncRunning() {
+  const a = props().getProperty('SYNC_STARTED_AT') ?? '';
+  const f = props().getProperty('SYNC_FINISHED_AT') ?? '';
+  return { startedAt: a, finishedAt: f, running: !!a && a > f && Date.now() - Date.parse(a) < 10 * 60000 };
+}
+
+/** Records a sync that crashed or timed out, so Settings can show it. */
+export function syncFailed(e: unknown) {
+  const st = syncStatus();
+  st['Sync'] = { at: new Date().toISOString(), rows: 0, error: (e as Error)?.message ?? String(e) };
+  setSetting('syncStatus', st, 'automatic sync');
+  props().setProperty('SYNC_FINISHED_AT', new Date().toISOString());
 }

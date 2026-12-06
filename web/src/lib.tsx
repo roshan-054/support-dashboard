@@ -14,6 +14,7 @@ export const useCan = () => { const { perms } = useAuth(); return (p: string) =>
 
 type Flash = { ok?: string; err?: string };
 export const FlashCtx = createContext<{ flash: Flash; setFlash: (f: Flash) => void }>({ flash: {}, setFlash: () => {} });
+export const useFlash = () => useContext(FlashCtx);
 export function FlashBox() {
   const { flash, setFlash } = useContext(FlashCtx);
   if (!flash.ok && !flash.err) return null;
@@ -27,20 +28,39 @@ export function FlashBox() {
 
 // ------------------------------------------------------------------ loading data
 
+// Pages show the last answer saved in this browser at once, then refresh it in the background,
+// so nobody waits on a blank "Loading…" when moving between pages.
+const CACHE = 'od_cache:';
+function readCache<T>(key: string): T | null {
+  try { const v = localStorage.getItem(CACHE + key); return v ? (JSON.parse(v) as T) : null; } catch { return null; }
+}
+function writeCache(key: string, data: unknown) {
+  const text = JSON.stringify(data);
+  if (text.length > 1_500_000) return;
+  try { localStorage.setItem(CACHE + key, text); } catch {
+    clearCache(); // browser storage full: start over
+    try { localStorage.setItem(CACHE + key, text); } catch { /* skip */ }
+  }
+}
+export function clearCache() {
+  Object.keys(localStorage).filter((k) => k.startsWith(CACHE)).forEach((k) => localStorage.removeItem(k));
+}
+
 /** Loads data for a page; reloads when deps change, on reload(), and every `every` seconds if set. */
 export function useData<T>(action: string, body: Record<string, unknown>, every = 0) {
-  const [data, setData] = useState<T | null>(null);
+  const key = action + JSON.stringify(body);
+  const [data, setData] = useState<T | null>(() => readCache<T>(key));
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const { setAuth } = useAuth();
-  const key = action + JSON.stringify(body);
   const keyRef = useRef(key);
-  keyRef.current = key;
+  if (keyRef.current !== key) { keyRef.current = key; }
+  useEffect(() => { setData(readCache<T>(key)); setError(''); }, [key]);
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const d = await api<T>(action, body);
-      if (keyRef.current === key) { setData(d); setError(''); }
+      if (keyRef.current === key) { setData(d); setError(''); writeCache(key, d); }
     } catch (e) {
       if (e instanceof ApiError && e.signIn) setAuth({ user: null, perms: [] });
       if (keyRef.current === key) setError((e as Error).message);
@@ -58,6 +78,49 @@ export function useData<T>(action: string, body: Record<string, unknown>, every 
   return { data, error, loading, reload: load };
 }
 
+/** Small "Updating…" note shown while fresh data loads over the saved copy. */
+export function Updating({ loading }: { loading: boolean }) {
+  return loading ? <span className="updating"><span className="spin" /> Updating</span> : null;
+}
+
+// ------------------------------------------------------------------ app name, logo, favicon
+
+export type Brand = { name: string; logo: string; favicon: string };
+const BRAND = 'od_brand';
+export const DEFAULT_BRAND: Brand = { name: 'Order Dashboard', logo: '', favicon: '' };
+export const savedBrand = (): Brand => { try { return { ...DEFAULT_BRAND, ...JSON.parse(localStorage.getItem(BRAND) ?? '{}') }; } catch { return DEFAULT_BRAND; } };
+export function applyBrand(b: Brand) {
+  localStorage.setItem(BRAND, JSON.stringify(b));
+  document.title = b.name;
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+  link.href = b.favicon || `${import.meta.env.BASE_URL}favicon.svg`;
+}
+export const BrandCtx = createContext<{ brand: Brand; setBrand: (b: Brand) => void }>({ brand: DEFAULT_BRAND, setBrand: () => {} });
+export const useBrand = () => useContext(BrandCtx);
+
+/** Shrinks a picked picture to fit `size` pixels and returns it as a PNG data link (small enough to save). */
+export function shrinkImage(file: File, size: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, size / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error('That file is not a picture.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+export function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+}
+
 export function Loading({ error, loading }: { error: string; loading: boolean }) {
   const [sec, setSec] = useState(0);
   useEffect(() => {
@@ -68,7 +131,7 @@ export function Loading({ error, loading }: { error: string; loading: boolean })
   }, [loading]);
   if (error) return <div className="err">{error}</div>;
   if (!loading) return null;
-  return <p className="sub">Loading… {sec >= 3 && `${sec} s, reading your Google Sheets`}{sec >= 20 && '. Large sheets can take up to a minute the first time; after that it is quicker.'}</p>;
+  return <p className="sub loadingline"><span className="spin" /> Loading… {sec >= 3 && `${sec} s`}{sec >= 15 && '. The first time after connecting the sheets takes longer; after that pages open from the synced copy.'}</p>;
 }
 
 /** URL search params as a plain object (the filters live in the address, so links can be shared). */

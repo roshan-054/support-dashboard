@@ -1,10 +1,12 @@
 import { useContext, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, formObject, getServer, setServer, setToken } from '../api';
-import { AuthCtx, FlashCtx, type User } from '../lib';
+import { AuthCtx, FlashCtx, useBrand, type User } from '../lib';
+import BrandMark from '../components/BrandMark';
 
 export default function Login() {
   const { setAuth } = useContext(AuthCtx);
   const { setFlash } = useContext(FlashCtx);
+  const { brand } = useBrand();
   const [first, setFirst] = useState<boolean | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export default function Login() {
 
   return (
     <div style={{ maxWidth: 380, margin: '8vh auto' }} className="card">
-      <h1>Order Dashboard</h1>
+      <div className="loginbrand"><BrandMark size={44} /><h1>{brand.name}</h1></div>
       {problem && <div className="err">{problem}</div>}
       {needServer && (
         <form onSubmit={connect} className="grid">
