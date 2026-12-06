@@ -138,3 +138,21 @@ test('doGet health check and unknown action', () => {
   assert.equal(JSON.parse(w.ctx.doGet().text).ok, true);
   assert.match(w.post({ action: 'dropTables' }).error, /Unknown/);
 });
+
+test('big order sheets: model is cached in pieces and cleared on save', () => {
+  const w = signedIn();
+  const sh = w.books.get(ORDERS).sheets[0];
+  for (let i = 0; i < 3000; i++) sh.data.push([`#OD-${5000 + i}`, `c${i}@x.in`, 'pending', `${today} 09:00:00 +0530`, 500, 'Item', 1, `98${String(10000000 + i)}`, 'Some Name', 'COD', '', 'Delhi']);
+  w.call('saveSheets', { orders_url: link(ORDERS), orders_tab: 'Orders', calls_url: link(CALLS), calls_tab: 'Order_confirmation_call', warehouse_url: link(WH), warehouse_tab: 'Website' });
+  let reads = 0;
+  const orig = sh.getRange.bind(sh);
+  sh.getRange = (...a) => { reads++; return orig(...a); };
+  assert.equal(w.call('overview').summary.kpis.total_orders, 3003);
+  const first = reads;
+  assert.ok([...w.cache.keys()].some((k) => k.includes(':big:model:1')), 'stored in several pieces');
+  assert.equal(w.call('calls', { params: { range: 'today' } }).count > 3000, true);
+  assert.equal(reads, first, 'second page reused the cached sheets');
+  w.call('logCall', { order_no: '#OD-5000', outcome: 'Under Review', response_type: 'Not answering', attempt: 1 });
+  w.call('calls');
+  assert.ok(reads > first, 'a save makes the next page read the sheets again');
+});

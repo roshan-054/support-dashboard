@@ -59,8 +59,16 @@ export function useData<T>(action: string, body: Record<string, unknown>, every 
 }
 
 export function Loading({ error, loading }: { error: string; loading: boolean }) {
+  const [sec, setSec] = useState(0);
+  useEffect(() => {
+    if (!loading) return;
+    setSec(0);
+    const t = setInterval(() => setSec((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [loading]);
   if (error) return <div className="err">{error}</div>;
-  return loading ? <p className="sub">Loading…</p> : null;
+  if (!loading) return null;
+  return <p className="sub">Loading… {sec >= 3 && `${sec} s, reading your Google Sheets`}{sec >= 20 && '. Large sheets can take up to a minute the first time; after that it is quicker.'}</p>;
 }
 
 /** URL search params as a plain object (the filters live in the address, so links can be shared). */

@@ -23,12 +23,22 @@ a:hover { text-decoration: underline; }
 h1 { font-size: 20px; margin: 0 0 4px; }
 h2 { font-size: 15px; margin: 0 0 12px; }
 .wrap { max-width: 1280px; margin: 0 auto; padding: 16px; }
-.nav { background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
-.nav .wrap { display: flex; gap: 4px; align-items: center; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
-.nav .brand { font-weight: 700; margin-right: 12px; }
-.nav a { color: var(--text-2); padding: 6px 10px; border-radius: 6px; }
-.nav a.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
-.nav .who { margin-left: auto; color: var(--text-2); font-size: 13px; }
+.layout { display: flex; min-height: 100vh; }
+.side { width: 210px; flex: none; background: var(--surface); border-right: 1px solid var(--border); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 16px 10px; }
+.side .brand { font-weight: 700; font-size: 16px; padding: 0 10px 16px; }
+.side nav { display: flex; flex-direction: column; gap: 2px; flex: 1; overflow-y: auto; }
+.side nav a { color: var(--text-2); padding: 8px 10px; border-radius: 6px; }
+.side nav a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.side nav a.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.side .who { border-top: 1px solid var(--border); padding: 12px 10px 0; color: var(--text-2); font-size: 13px; display: grid; gap: 4px; }
+.content { flex: 1; min-width: 0; max-width: 1280px; padding: 20px 24px; }
+@media (max-width: 760px) {
+  .layout { flex-direction: column; }
+  .side { width: auto; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--border); padding: 10px; }
+  .side nav { flex-direction: row; flex-wrap: wrap; }
+  .side .who { display: flex; gap: 10px; border-top: 0; padding: 8px 10px 0; }
+  .content { padding: 16px; }
+}
 .sub { color: var(--text-2); margin: 0 0 16px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
 .grid { display: grid; gap: 12px; }

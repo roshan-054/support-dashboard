@@ -28,14 +28,18 @@ function Shell({ user, perms, signOut }: { user: User; perms: string[]; signOut:
   const guard = (p: string, el: React.ReactElement) => (allowed(p) ? el : <Navigate to={home ?? '/no-access'} replace />);
   return (
     <>
-      <nav className="nav">
-        <div className="wrap">
-          <span className="brand">Order Dashboard</span>
+      <div className="layout">
+      <aside className="side">
+        <div className="brand">Order Dashboard</div>
+        <nav>
           {links.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>{label}</NavLink>)}
-          <span className="who">{user.display_name} · <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a></span>
+        </nav>
+        <div className="who">
+          <div>{user.display_name}</div>
+          <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
         </div>
-      </nav>
-      <main className="wrap">
+      </aside>
+      <main className="content">
         <FlashBox />
         <Routes>
           <Route path="/" element={allowed('overview') ? <Overview /> : home && home !== '/' ? <Navigate to={home} replace /> : <NoAccess />} />
@@ -51,6 +55,7 @@ function Shell({ user, perms, signOut }: { user: User; perms: string[]; signOut:
           <Route path="*" element={<p className="sub">Page not found. <Link to="/">Go home</Link></p>} />
         </Routes>
       </main>
+      </div>
     </>
   );
 }

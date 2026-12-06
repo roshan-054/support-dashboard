@@ -137,13 +137,15 @@ var App = (() => {
     const hm = headerMap(sheet, key);
     const last = sheet.getLastRow();
     const rows = [];
-    if (last > hm.row) {
-      const values = sheet.getRange(hm.row + 1, 1, last - hm.row, sheet.getLastColumn()).getValues();
-      const use = (columns != null ? columns : Object.keys(hm.cols)).filter((h) => h in hm.cols);
+    const use = (columns != null ? columns : Object.keys(hm.cols)).filter((h) => h in hm.cols);
+    if (last > hm.row && use.length) {
+      const idx = use.map((h) => hm.cols[h]);
+      const lo = Math.min(...idx), hi = Math.max(...idx);
+      const values = sheet.getRange(hm.row + 1, lo + 1, last - hm.row, hi - lo + 1).getValues();
       values.forEach((v, i) => {
         const o = { _row: hm.row + 1 + i };
         for (const h of use) {
-          let x = v[hm.cols[h]];
+          let x = v[hm.cols[h] - lo];
           if (x instanceof Date) x = x.toISOString();
           o[h] = x;
         }
@@ -171,6 +173,37 @@ var App = (() => {
     const v = fn();
     const text = JSON.stringify(v);
     if (text.length < 95e3) c.put(k, text, seconds);
+    return v;
+  }
+  function cachedBig(key, seconds, fn) {
+    var _a, _b;
+    const c = CacheService.getScriptCache();
+    const gen = (_a = c.get("gen")) != null ? _a : "0";
+    const base = `${gen}:big:${key}`;
+    const n = Number((_b = c.get(base)) != null ? _b : 0);
+    if (n) {
+      const keys = Array.from({ length: n }, (_, i) => `${base}:${i}`);
+      const got = c.getAll(keys);
+      if (keys.every((k) => k in got)) {
+        try {
+          return JSON.parse(keys.map((k) => got[k]).join(""));
+        } catch {
+        }
+      }
+    }
+    const v = fn();
+    try {
+      const text = JSON.stringify(v);
+      const size = 9e4;
+      if (text.length < 8e6) {
+        const parts = {};
+        let i = 0;
+        for (; i * size < text.length; i++) parts[`${base}:${i}`] = text.slice(i * size, (i + 1) * size);
+        c.putAll(parts, seconds);
+        c.put(base, String(i), seconds);
+      }
+    } catch {
+    }
     return v;
   }
   function bumpCache() {
@@ -705,6 +738,9 @@ var App = (() => {
     });
   }
   function loadModel() {
+    return cachedBig("model", 120, readModel);
+  }
+  function readModel() {
     const sh = sheetsSetting();
     const o = readRows(openTab(sh.orders.url, sh.orders.tab, "master (Shopify) sheet"), "Name", ORDER_COLS);
     const c = sh.calls.url ? readRows(openTab(sh.calls.url, sh.calls.tab, "call sheet"), "Order Id", CALL_COLS) : { rows: [] };

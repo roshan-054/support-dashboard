@@ -102,12 +102,15 @@ export function readRows(sheet: GoogleAppsScript.Spreadsheet.Sheet, key: string,
   const hm = headerMap(sheet, key);
   const last = sheet.getLastRow();
   const rows: Record<string, unknown>[] = [];
-  if (last > hm.row) {
-    const values = sheet.getRange(hm.row + 1, 1, last - hm.row, sheet.getLastColumn()).getValues();
-    const use = (columns ?? Object.keys(hm.cols)).filter((h) => h in hm.cols);
+  const use = (columns ?? Object.keys(hm.cols)).filter((h) => h in hm.cols);
+  if (last > hm.row && use.length) {
+    // Read only the block of columns that holds the wanted headers (big sheets have many unused columns).
+    const idx = use.map((h) => hm.cols[h]);
+    const lo = Math.min(...idx), hi = Math.max(...idx);
+    const values = sheet.getRange(hm.row + 1, lo + 1, last - hm.row, hi - lo + 1).getValues();
     values.forEach((v, i) => {
       const o: Record<string, unknown> = { _row: hm.row + 1 + i };
-      for (const h of use) { let x = v[hm.cols[h]]; if (x instanceof Date) x = x.toISOString(); o[h] = x; }
+      for (const h of use) { let x = v[hm.cols[h] - lo]; if (x instanceof Date) x = x.toISOString(); o[h] = x; }
       rows.push(o);
     });
   }
@@ -133,6 +136,34 @@ export function cached<T>(key: string, seconds: number, fn: () => T): T {
   if (text.length < 95000) c.put(k, text, seconds);
   return v;
 }
+/** Like cached, for results too big for one cache entry: stored in 90 KB pieces. Skipped quietly if it doesn't fit. */
+export function cachedBig<T>(key: string, seconds: number, fn: () => T): T {
+  const c = CacheService.getScriptCache();
+  const gen = c.get('gen') ?? '0';
+  const base = `${gen}:big:${key}`;
+  const n = Number(c.get(base) ?? 0);
+  if (n) {
+    const keys = Array.from({ length: n }, (_, i) => `${base}:${i}`);
+    const got = c.getAll(keys);
+    if (keys.every((k) => k in got)) {
+      try { return JSON.parse(keys.map((k) => got[k]).join('')) as T; } catch { /* rebuild */ }
+    }
+  }
+  const v = fn();
+  try {
+    const text = JSON.stringify(v);
+    const size = 90000;
+    if (text.length < 8_000_000) {
+      const parts: Record<string, string> = {};
+      let i = 0;
+      for (; i * size < text.length; i++) parts[`${base}:${i}`] = text.slice(i * size, (i + 1) * size);
+      c.putAll(parts, seconds);
+      c.put(base, String(i), seconds);
+    }
+  } catch { /* cache full: fine, just slower */ }
+  return v;
+}
+
 export function bumpCache() {
   const c = CacheService.getScriptCache();
   c.put('gen', String(Date.now()), 21600);

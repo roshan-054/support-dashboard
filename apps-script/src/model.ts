@@ -1,7 +1,7 @@
 // Reads the master, call and warehouse sheets and works out each order's state.
 // Same rules as before: only COD orders are called; the latest COD call decides the call stage.
 import { mapCalls, mapOrders, mapWarehouse, titleCase, type CallRec, type ItemRec, type OrderRec, type WarehouseRec } from '../../shared/normalize.ts';
-import { getSetting, openTab, readRows } from './gas.ts';
+import { cachedBig, getSetting, openTab, readRows } from './gas.ts';
 
 export type SheetLink = { url: string; tab: string };
 export type SheetsSetting = { orders: SheetLink; calls: SheetLink; warehouse: SheetLink };
@@ -68,7 +68,9 @@ export function buildStatus(orders: OrderRec[], calls: CallRec[], warehouse: War
 }
 
 /** Reads all three sheets (about 2 seconds for ~8,000 orders). */
-export function loadModel(): Model {
+export function loadModel(): Model { return cachedBig('model', 120, readModel); }
+
+function readModel(): Model {
   const sh = sheetsSetting();
   const o = readRows(openTab(sh.orders.url, sh.orders.tab, 'master (Shopify) sheet'), 'Name', ORDER_COLS);
   const c = sh.calls.url ? readRows(openTab(sh.calls.url, sh.calls.tab, 'call sheet'), 'Order Id', CALL_COLS) : { rows: [] };

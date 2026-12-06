@@ -50,7 +50,11 @@ export function load() {
       getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, String(v)),
       setProperties: (o) => Object.entries(o).forEach(([k, v]) => props.set(k, String(v))), deleteProperty: (k) => props.delete(k),
     }) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
+    CacheService: { getScriptCache: () => ({
+      get: (k) => cache.get(k) ?? null, put: (k, v) => { if (String(v).length > 100000) throw new Error('too big'); cache.set(k, v); },
+      getAll: (ks) => Object.fromEntries(ks.filter((k) => cache.has(k)).map((k) => [k, cache.get(k)])),
+      putAll: (o) => Object.entries(o).forEach(([k, v]) => { if (String(v).length > 100000) throw new Error('too big'); cache.set(k, v); }),
+    }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     ScriptApp: {
