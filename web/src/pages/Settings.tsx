@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Brush, Database, Plus, RefreshCw, Server, Sheet, Users } from 'lucide-react';
-import { getServer } from '../api';
+import { Brush, Copy, Database, Plus, RefreshCw, Server, Sheet, Users } from 'lucide-react';
+import { getServer, setServer } from '../api';
 import { ActionForm, ago, Loading, shrinkImage, useAuth, useBrand, useData, useFlash, Updating, type Brand, type User } from '../lib';
 import type { LinkedSheet } from './types';
 
@@ -45,10 +45,37 @@ export default function Settings() {
           <tr><th>Running version</th><td>{be.version ? `Version ${be.version}` : 'Installed by hand'}{be.sha && <span className="sub"> · {be.sha}</span>}{be.updatedAt && <span className="sub"> · updated {ago(be.updatedAt)}{be.updatedBy && ` by ${be.updatedBy}`}</span>}</td></tr>
           <tr><th>Automatic updates</th><td>{be.autoUpdate ? 'On, every hour' : 'Off: run setup again in the Apps Script editor'}{be.checkedAt && <span className="sub"> · last check {ago(be.checkedAt)}</span>}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>{be.error}</div>}</td></tr>
           <tr><th>Dashboard data sheet</th><td><a href={data.dataSheetUrl} target="_blank" rel="noreferrer">Open</a> <span className="sub">(users, settings, change history, connected sheets)</span></td></tr>
-          <tr><th>Link for your team</th><td><input readOnly value={teamLink} onFocus={(e) => e.currentTarget.select()} style={{ width: '100%' }} /><span className="sub">Opening this once connects their browser to the server. They still need their own login.</span></td></tr>
+          <tr><th>Web app link</th><td>
+            <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => {
+              e.preventDefault();
+              try { setServer(String(new FormData(e.currentTarget).get('server') ?? '')); setFlash({ ok: 'Web app link saved in this browser.' }); reload(); }
+              catch (err) { setFlash({ err: (err as Error).message }); }
+            }}>
+              <input name="server" defaultValue={getServer()} style={{ flex: 1 }} placeholder="https://script.google.com/macros/s/…/exec" />
+              <button type="submit" className="ghost">Save link</button>
+            </form>
+            <span className="sub">The /exec link from Apps Script (Deploy &gt; Manage deployments). Change it only if you made a new deployment.</span>
+          </td></tr>
+          <tr><th>Link for your team</th><td>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input readOnly value={teamLink} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1 }} />
+              <button type="button" className="ghost" onClick={() => navigator.clipboard.writeText(teamLink).then(() => setFlash({ ok: 'Link copied. Send it to your team with their email and password.' }))}><Copy size={15} />Copy</button>
+            </div>
+            <span className="sub">Read-only on purpose: it's made from the web app link above. Opening it once connects a team member's browser to the server. They still need their own login.</span>
+          </td></tr>
         </tbody></table>
         <div style={{ marginTop: 8 }}>
-          <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost">Update backend now</button></ActionForm>
+          <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost"><RefreshCw size={15} />Update backend now</button></ActionForm>
+          {be.error && (
+            <div className="warnbox" style={{ marginTop: 10, marginBottom: 0 }}>
+              <b>Automatic updates are blocked by Google right now, so this button can't update the server.</b> Update it by hand instead (2 minutes):
+              <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+                <li>Open <a href="https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/Code.gs" target="_blank" rel="noreferrer">the latest Code.gs</a>, select all and copy.</li>
+                <li>In the Apps Script editor, paste it over Code.gs and press Ctrl+S.</li>
+                <li>Deploy &gt; Manage deployments &gt; pencil icon &gt; Version: New version &gt; Deploy.</li>
+              </ol>
+            </div>
+          )}
         </div>
       </div>
 
