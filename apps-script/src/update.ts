@@ -23,7 +23,7 @@ export function sourceSha(text: string): string {
 
 function help(status: number, m: string): string {
   if (/has not been used|is disabled|SERVICE_DISABLED|not enabled the Apps Script API|User has not enabled/i.test(m)) {
-    return 'Turn on "Google Apps Script API" at script.google.com/home/usersettings, wait 2 minutes and try again.';
+    return 'Fix: open the console.developers.google.com link in this message and click Enable, and check that "Google Apps Script API" is On at script.google.com/home/usersettings. Wait 2 minutes, then press Update backend now.';
   }
   if (status === 401 || status === 403 || /insufficient|scope|permission/i.test(m)) {
     return 'The script does not have permission yet. In the Apps Script editor run "authorize" once and allow access.';
