@@ -190,8 +190,8 @@ export default function Settings() {
 
         <h2 style={{ marginTop: 20 }}>Add a user</h2>
         <ActionForm action="addUser" onDone={reload} className="row-form">
-          <label>Name<input name="name" required placeholder="Bhoomi" /></label>
-          <label>Email<input name="email" type="email" required placeholder="bhoomi@gmail.com" /></label>
+          <label>Name<input name="name" required placeholder="Full name" autoComplete="off" /></label>
+          <label>Email<input name="email" type="email" required placeholder="name@company.com" autoComplete="off" /></label>
           <label>Password (8+)<input name="password" type="password" required minLength={8} autoComplete="new-password" /></label>
           <label>Role
             <select name="role" defaultValue="manager">
@@ -201,7 +201,7 @@ export default function Settings() {
           <div><button type="submit">Add user</button></div>
         </ActionForm>
         <p className="sub" style={{ marginTop: 10 }}>
-          Roles: <b>Support / calling</b> logs calls and adds rows to connected sheets · <b>Warehouse</b> updates the warehouse queue · <b>Team member</b> sees and uses every page and filter, everything except Settings · <b>View only</b> sees the overview and sheets · <b>Admin</b> also manages Settings.
+          Roles: <b>Team member</b> sees and uses every page and filter, everything except Settings · <b>Support / calling</b> logs calls and adds rows to connected sheets · <b>Warehouse</b> updates the warehouse queue · <b>View only</b> sees the overview and sheets · <b>Admin</b> also manages Settings.
         </p>
       </div>
     </>
