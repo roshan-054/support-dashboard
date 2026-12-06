@@ -5,9 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc --noEmit -p apps-script && vite build",
-    "build:gas": "tsc --noEmit -p apps-script && node scripts/build-gas.mjs",
-    "test": "node --test --experimental-strip-types shared/*.test.ts apps-script/test/*.test.mjs",
+    "build": "tsc --noEmit && tsc -p tsconfig.functions.json && vite build",
+    "test": "node --test --experimental-strip-types supabase/functions/_shared/*.test.ts apps-script/test/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -18,12 +17,11 @@
     "recharts": "3.5.1"
   },
   "devDependencies": {
-    "@types/google-apps-script": "^2.0.18",
+    "@supabase/supabase-js": "^2.86.0",
     "@types/node": "22.19.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.3.1",
-    "esbuild": "^0.28.2",
     "typescript": "5.9.3",
     "vite": "8.4.1"
   }

@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Brush, Copy, Database, Plus, RefreshCw, Server, Sheet, Users } from 'lucide-react';
-import { getServer, setServer } from '../api';
+import { Brush, Copy, Database, KeyRound, Plus, RefreshCw, Sheet, Users } from 'lucide-react';
+import loaderTemplate from '../../../apps-script/Code.gs?raw';
 import { ActionForm, ago, Loading, shrinkImage, useAuth, useBrand, useData, useFlash, Updating, type Brand, type User } from '../lib';
 import type { LinkedSheet } from './types';
 
 type SheetLink = { url: string; tab: string };
 type Data = {
   sheets: Record<'orders' | 'calls' | 'warehouse', SheetLink>;
-  users: User[]; roles: Record<string, string>; permissions: [string, string][]; dataSheetUrl: string;
-  backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean; loader?: boolean };
-  dataAt?: string; syncRun?: { startedAt: string; finishedAt: string; running: boolean }; sync: { on: boolean; minutes: number }; syncMinutes: number[];
+  users: User[]; roles: Record<string, string>; permissions: [string, string][];
+  syncKey: string; dashboardUrl: string;
+  script: { version?: string; at?: string; loaded_at?: string; error?: string; message?: string };
+  syncRequestedAt: string; sync: { on: boolean; minutes: number }; syncMinutes: number[];
   syncStatus: Record<string, { at: string; rows: number; error: string }>;
 };
 
@@ -19,6 +20,10 @@ const SHEETS: ['orders' | 'calls' | 'warehouse', string, string][] = [
   ['calls', 'Call sheet (Support call 2026)', 'Tab with the calls'],
   ['warehouse', 'Warehouse sheet (Orders Packed by details)', 'Tab with packed orders'],
 ];
+/** The loader with this dashboard's link and sync key filled in, ready to paste into Apps Script. */
+const filledLoader = (url: string, key: string) => loaderTemplate
+  .replace(/DASHBOARD_URL: '[^']*'/, `DASHBOARD_URL: '${url}'`)
+  .replace(/SYNC_KEY: '[^']*'/, `SYNC_KEY: '${key}'`);
 const isSheetLink = (u: string) => /\/spreadsheets\/d\/[a-zA-Z0-9_-]{20,}/.test(u) || /^[a-zA-Z0-9_-]{20,}$/.test(u.trim());
 
 export default function Settings() {
@@ -28,8 +33,9 @@ export default function Settings() {
   const nav = useNavigate();
   const { setFlash } = useFlash();
   if (!data) return <><h1>Settings</h1><Loading error={error} loading={loading} /></>;
-  const be = data.backend;
-  const teamLink = `${location.origin}${location.pathname}?server=${encodeURIComponent(getServer())}`;
+  const copyScript = () => navigator.clipboard.writeText(filledLoader(data.dashboardUrl, data.syncKey))
+    .then(() => setFlash({ ok: 'Sync script copied. Paste it into Code.gs in Apps Script (steps below).' }))
+    .catch(() => setFlash({ err: 'Could not copy. Allow clipboard access for this page and try again.' }));
 
   return (
     <>
@@ -39,49 +45,35 @@ export default function Settings() {
       <LookCard />
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <h2 className="withicon"><Server size={18} />Server (Apps Script web app)</h2>
-        <p className="sub">The server loads the latest version from GitHub by itself, within about 10 minutes of a change. Use the button to load it right away.</p>
+        <h2 className="withicon"><KeyRound size={18} />Sheet sync (Google Apps Script)</h2>
+        <p className="sub">A small script in your Google account copies the Google Sheets into the dashboard database every few minutes, and writes entries made in the dashboard back into the sheets. It runs in its own Apps Script project, so it never touches the Shopify scripts in your master sheet.</p>
         <table><tbody>
-          <tr><th>Running version</th><td>{be.loader ? <>{be.sha}{be.updatedAt && <span className="sub"> · changed {ago(be.updatedAt)}</span>}{be.checkedAt && <span className="sub"> · checked GitHub {ago(be.checkedAt)}</span>}</> : 'Old version that cannot update itself'}</td></tr>
-          <tr><th>Automatic updates</th><td>{be.loader ? 'On: within about 10 minutes of a change on GitHub' : 'Off until the new Code.gs is pasted once (steps below)'}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>Last download failed, so the last good copy is running: {be.error}</div>}</td></tr>
-          <tr><th>Dashboard data sheet</th><td><a href={data.dataSheetUrl} target="_blank" rel="noreferrer">Open</a> <span className="sub">(users, settings, change history, connected sheets)</span></td></tr>
-          <tr><th>Web app link</th><td>
-            <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => {
-              e.preventDefault();
-              try { setServer(String(new FormData(e.currentTarget).get('server') ?? '')); setFlash({ ok: 'Web app link saved in this browser.' }); reload(); }
-              catch (err) { setFlash({ err: (err as Error).message }); }
-            }}>
-              <input name="server" defaultValue={getServer()} style={{ flex: 1 }} placeholder="https://script.google.com/macros/s/…/exec" />
-              <button type="submit" className="ghost">Save link</button>
-            </form>
-            <span className="sub">The /exec link from Apps Script (Deploy &gt; Manage deployments). Change it only if you made a new deployment.</span>
-          </td></tr>
-          <tr><th>Link for your team</th><td>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input readOnly value={teamLink} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1 }} />
-              <button type="button" className="ghost" onClick={() => navigator.clipboard.writeText(teamLink).then(() => setFlash({ ok: 'Link copied. Send it to your team with their email and password.' }))}><Copy size={15} />Copy</button>
-            </div>
-            <span className="sub">Read-only on purpose: it's made from the web app link above. Opening it once connects a team member's browser to the server. They still need their own login.</span>
-          </td></tr>
+          <tr><th>Sync key</th><td>{data.syncKey ? <><code>{data.syncKey.slice(0, 6)}…</code> <span className="sub">(kept private: it is only inside the copied script)</span></> : <span className="sub">Not created yet</span>}</td></tr>
+          <tr><th>Sync script</th><td>{data.script.at ? <>Running version {data.script.version || '?'} <span className="sub">· reported {ago(data.script.at)}</span></> : <span className="sub">Not connected yet. Follow the steps below.</span>}{data.script.error && <div className="err" style={{ margin: '6px 0 0' }}>{data.script.error}</div>}</td></tr>
         </tbody></table>
-        <div style={{ marginTop: 8 }}>
-          <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost"><RefreshCw size={15} />Update backend now</button></ActionForm>
-          {!be.loader && (
-            <div className="warnbox" style={{ marginTop: 10, marginBottom: 0 }}>
-              <b>One last paste, then updates are automatic for good.</b> The new Code.gs is a small loader that fetches the latest version from GitHub by itself, so Google's Apps Script API block no longer matters.
-              <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-                <li>Open <a href="https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/Code.gs" target="_blank" rel="noreferrer">the new Code.gs</a>, select all and copy.</li>
-                <li>In the Apps Script editor, paste it over Code.gs and press Ctrl+S.</li>
-                <li>Deploy &gt; Manage deployments &gt; pencil icon &gt; Version: New version &gt; Deploy.</li>
-              </ol>
-            </div>
-          )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+          <ActionForm action="createSyncKey" onDone={reload}>
+            <button type="submit" className={data.syncKey ? 'ghost' : ''}><KeyRound size={15} />{data.syncKey ? 'Replace sync key' : 'Create sync key'}</button>
+          </ActionForm>
+          <button type="button" disabled={!data.syncKey} onClick={copyScript}><Copy size={15} />Copy sync script</button>
+          <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost"><RefreshCw size={15} />Update sync script now</button></ActionForm>
         </div>
+        <details style={{ marginTop: 10 }} open={!data.script.at}>
+          <summary>Set it up (once, about 3 minutes)</summary>
+          <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+            <li>Click <b>Create sync key</b> (if you have none), then <b>Copy sync script</b>.</li>
+            <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">script.google.com &gt; New project</a> with the Google account that can open your sheets. Name it "Dashboard sync".</li>
+            <li>Select everything in Code.gs, paste, and press Ctrl+S.</li>
+            <li>At the top, pick <b>setupDashboardSync</b> in the function list and click <b>Run</b>. Allow access when Google asks (Advanced &gt; Go to Dashboard sync).</li>
+            <li>Come back here: the version shows above within a minute, and the table below fills in after the first sync.</li>
+          </ol>
+          <p className="sub" style={{ marginTop: 6 }}>The script loads its code from this dashboard's GitHub repository, so fixes arrive by themselves within about 10 minutes. That code runs as your Google account, so only trusted people should have push access to the repository. If you replace the sync key, copy and paste the script again.</p>
+        </details>
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <h2 className="withicon"><Database size={18} />Automatic sync to the dashboard database</h2>
-        <p className="sub">Copies all your data (orders, calls, warehouse and every connected sheet) from the Google Sheets into the dashboard data sheet, cleaned, one "(live copy)" tab each. Pages read this copy, so they open fast. Calls and warehouse updates made in the dashboard show at once.</p>
+        <p className="sub">Copies all your data (orders, calls, warehouse and every connected sheet) from the Google Sheets into the dashboard database (Supabase), cleaned and without duplicates. Every page reads only the database, so it opens fast. Entries made in the dashboard are saved in the database first, then written into the sheet within a minute.</p>
         <ActionForm action="saveSync" onDone={reload} className="row-form">
           <label className="check"><input type="checkbox" name="on" defaultChecked={data.sync.on} /> Sync automatically</label>
           <label>Every
@@ -91,12 +83,12 @@ export default function Settings() {
           </label>
           <div style={{ alignSelf: 'end' }}><button type="submit">Save</button></div>
         </ActionForm>
-        <p className="sub" style={{ marginTop: 8 }}>Each sync reads about 10,000 rows, so 1 minute is the fastest. On a free Gmail account Google allows about 90 minutes of automatic runs a day, so 5 or 10 minutes is safer there.</p>
+        <p className="sub" style={{ marginTop: 8 }}>Only changed rows are sent. On a free Gmail account Google allows about 90 minutes of script runs a day, so 5 or 10 minutes is safer there; Google Workspace accounts can use 1 minute.</p>
         <table style={{ marginTop: 8 }}>
           <thead><tr><th>Data</th><th>Rows copied</th><th>Last sync</th><th></th></tr></thead>
           <tbody>
-            {data.syncRun?.running && <tr><td colSpan={4}><span className="spin" /> Sync running now (started {ago(data.syncRun.startedAt)}). This table fills in when it finishes, usually within 2 minutes.</td></tr>}
-            {Object.keys(data.syncStatus).length === 0 && !data.syncRun?.running && <tr><td colSpan={4} className="sub">Not synced yet. Click Sync now, or wait for the next automatic sync.</td></tr>}
+            {data.syncRequestedAt && <tr><td colSpan={4}><span className="spin" /> Full sync requested {ago(data.syncRequestedAt)}. The sync script picks it up within a minute; the table updates when it is done.</td></tr>}
+            {Object.keys(data.syncStatus).length === 0 && !data.syncRequestedAt && <tr><td colSpan={4} className="sub">Not synced yet. Click Sync now, or wait for the next automatic sync.</td></tr>}
             {Object.entries(data.syncStatus).map(([k, v]) => (
               <tr key={k}><td>{k}</td><td>{v.rows.toLocaleString('en-IN')}</td><td>{ago(v.at)}</td><td>{v.error ? <span className="err" style={{ margin: 0, padding: '2px 6px' }}>{v.error}</span> : '✓'}</td></tr>
             ))}
@@ -109,7 +101,7 @@ export default function Settings() {
 
       <div className="card" style={{ marginBottom: 12 }}>
         <h2 className="withicon"><Sheet size={18} />Main Google Sheets</h2>
-        <p className="sub">Paste the link of each sheet and share each sheet with the Google account that owns the Apps Script. You can change these any time. To add any other sheet and choose how it is shown, use <a href="#/sheets">Sheets</a>.</p>
+        <p className="sub">Paste the link of each sheet. The Google account that runs the sync script must be able to open each one. You can change these any time. To add any other sheet, use Connected sheets below.</p>
         <ActionForm action="saveSheets" onDone={reload} className="grid">
           {SHEETS.map(([k, label, tabLabel]) => {
             const s = data.sheets[k];
@@ -129,7 +121,7 @@ export default function Settings() {
 
       <div className="card" style={{ marginBottom: 12 }}>
         <h2 className="withicon"><Plus size={18} />Connected sheets</h2>
-        <p className="sub">Add any other Google Sheet by its link and choose how it is shown. Share it with the Google account that owns the Apps Script (Viewer to read it, Editor to add rows from the dashboard). The sheets then appear on the Sheets page.</p>
+        <p className="sub">Add any other Google Sheet by its link and choose how it is shown. Share it with the Google account that runs the sync script (Viewer to read it, Editor to add rows from the dashboard). The sheets then appear on the Sheets page.</p>
         {sheets.data && sheets.data.sheets.length > 0 && (
           <table style={{ marginBottom: 12 }}>
             <thead><tr><th>Name</th><th>Tab</th><th>Rows</th><th></th></tr></thead>

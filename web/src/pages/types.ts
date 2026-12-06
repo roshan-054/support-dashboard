@@ -1,4 +1,4 @@
-import type { Mapping, View } from '../../../shared/linked.ts';
+import type { Mapping, View } from '../../../supabase/functions/_shared/linked.ts';
 export type { Mapping, View };
 export type LinkedSheet = {
   id: number; name: string; url: string; spreadsheet_id: string; tab: string; header_row: number | null;

@@ -4,28 +4,31 @@ Order operations dashboard for the store: Shopify orders, COD confirmation calls
 
 **Live:** https://roshan-054.github.io/support-dashboard/
 
-**First time?** Follow [SETUP.md](SETUP.md), step by step (about 15 minutes, no keys or secrets).
+**First time?** Follow [SETUP.md](SETUP.md), click by click (about 20 minutes).
 
 ## How it fits together
 
+**Google Sheets → Supabase database → dashboard**
+
 | Part | Where it runs | What it does |
 |---|---|---|
-| Dashboard pages (`web/`) | GitHub Pages | Everything you see. Holds no keys: only the signed-in person's own login token. |
-| Server (`apps-script/Code.gs` loader + `apps-script/app.js`) | Google Apps Script web app, as your Google account | Logins, reading the sheets, writing entries into the sheets, numbers, CSV downloads. The loader fetches `app.js` from this repo every 10 minutes, so changes go live by themselves. |
-| Data | Your Google Sheets | The master, call and warehouse sheets, any connected sheets, and one "Support Dashboard data" sheet the server makes for users, settings, change history and a fast copy of all orders (refreshed every 10 minutes). |
+| Dashboard pages (`web/`) | GitHub Pages | Everything you see. Reads only the Supabase server. Holds no keys: only the signed-in person's own login token. |
+| Server (`supabase/functions/api`) and database (`supabase/migrations`) | Supabase | Logins, numbers, entries, CSV downloads. Data is cleaned and de-duplicated on the way in. |
+| Sheet sync (`apps-script/Code.gs` loader + `apps-script/sync.js`) | Its own Google Apps Script project, as your Google account | Every few minutes (Settings > Automatic sync) sends new or changed rows of the master, call, warehouse and connected sheets to Supabase; every minute writes dashboard entries back into the sheets. |
 
-Entries made in the dashboard are written straight into the Google Sheet, under a lock, after checking for duplicates (same call attempt twice, an order already confirmed or cancelled, packing a cancelled order, repeated order IDs or phones in connected sheets).
+Entries made in the dashboard go to Supabase first (with duplicate checks: same call attempt twice, an order already confirmed or cancelled, packing a cancelled order, repeated order IDs or phones in connected sheets), then into the sheet.
 
-Pushing to `main` runs `.github/workflows/deploy.yml`: tests, then builds and publishes the pages. It needs no secrets. Within about 10 minutes the Apps Script server loads the new `apps-script/app.js` (or press **Settings > Update backend now**).
+Pushing to `main` runs `.github/workflows/deploy.yml`: tests, then database + server to Supabase, then the pages. The sync script loads the new `apps-script/sync.js` from this repo within about 10 minutes (or **Settings > Sheet sync > Update sync script now**).
 
 ## Keys and secrets
 - Nothing secret is in this repository or in the published pages. `.env*` files are git-ignored.
-- Google needs no key: the server runs as your Google account.
-- The login signing secret is made automatically and kept in the script's own Script properties.
-- Sheet links are saved in the dashboard (Settings), not in the code.
+- GitHub secrets: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD` (used only to deploy).
+- Supabase keeps the login-signing secret (made automatically) and the sync key.
+- The sync key is pasted only into your own Apps Script project (Settings > Sheet sync > Copy sync script).
+- The sync script runs code from this repo's `main` branch as your Google account: give push access only to trusted people.
 
 ## Changing the code
 - Pages: `web/src`. Run `npm run dev` with `VITE_API_URL` in a `.env` file (see `.env.example`).
-- Server: `apps-script/src/*.ts`, then `npm run build:gas` and commit the new `apps-script/app.js` (the deploy check fails if you forget). `apps-script/Code.gs` is the hand-written loader and rarely changes.
-- Shared cleaning rules (order IDs, phones, names, dates): `shared/`.
-- Tests: `npm test` (the server is tested against in-memory stand-ins for Google Sheets).
+- Server: `supabase/functions/api`. Shared cleaning rules (order IDs, phones, names, dates): `supabase/functions/_shared`.
+- Sheet sync: `apps-script/sync.js`. `apps-script/Code.gs` is the loader that is pasted once; it rarely changes.
+- Checks: `npm test` and `npm run build` (type-checks the pages and the server).
