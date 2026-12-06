@@ -155,6 +155,7 @@ export function backendStatus() {
     sha: p.getProperty(P.SHA) ?? '', version: p.getProperty(P.VERSION) ?? '', updatedAt: p.getProperty(P.AT) ?? '',
     updatedBy: p.getProperty(P.BY) ?? '', checkedAt: p.getProperty(P.CHECKED) ?? '', error: p.getProperty(P.ERROR) ?? '',
     autoUpdate: ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'autoUpdate'),
+    dataRefresh: ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'refreshData'),
   };
 }
 
@@ -166,9 +167,9 @@ export function authorize(): string {
   return msg;
 }
 
-/** Hourly time trigger, made by setup. */
-export function ensureAutoUpdateTrigger() {
-  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'autoUpdate')) {
-    ScriptApp.newTrigger('autoUpdate').timeBased().everyHours(1).create();
-  }
+/** Time triggers: hourly self-update, and the 10-minute data refresh. Made by setup (and checked from Settings). */
+export function ensureTriggers() {
+  const have = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
+  if (!have.includes('autoUpdate')) ScriptApp.newTrigger('autoUpdate').timeBased().everyHours(1).create();
+  if (!have.includes('refreshData')) ScriptApp.newTrigger('refreshData').timeBased().everyMinutes(10).create();
 }

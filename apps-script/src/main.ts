@@ -2,17 +2,18 @@
 // web app's /exec link. No keys live in the page: only the signed-in person's own login token.
 import { addUser, allUsers, login, me, need, PERMISSIONS, ROLES, setupAdmin, status, updateUser, userFrom, type User } from './auth.ts';
 import { AuthError, bumpCache, dataBook, fail, props, s, setSetting, sheetId, UserError, type Body } from './gas.ts';
-import { DEFAULT_SHEETS, sheetsSetting, type SheetsSetting } from './model.ts';
-import { callQueue, exportOverview, findOrder, logCall, overview, updateWarehouse, warehouseQueue } from './ops.ts';
+import { dataAt, DEFAULT_SHEETS, refreshSnapshot, sheetsSetting, type SheetsSetting } from './model.ts';
+import { callQueue, exportOverview, findOrder, logCall, overview, refreshData, updateWarehouse, warehouseQueue } from './ops.ts';
 import { issues, issuesExport, sheetAdd, sheetAddRow, sheetDelete, sheetExport, sheetSave, sheetSetup, sheetsList, sheetView } from './sheets.ts';
-import { authorize as authorizeUpdater, backendStatus, ensureAutoUpdateTrigger, updateBackend as runUpdate } from './update.ts';
+import { authorize as authorizeUpdater, backendStatus, ensureTriggers, updateBackend as runUpdate } from './update.ts';
 
 export const SUPPORT_DASHBOARD_BACKEND = '1';
 
 function settings(u: User) {
   need(u, 'settings');
+  ensureTriggers();
   return {
-    sheets: sheetsSetting(), users: allUsers(),
+    dataAt: dataAt(), sheets: sheetsSetting(), users: allUsers(),
     roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.label])), permissions: PERMISSIONS,
     backend: backendStatus(), dataSheetUrl: dataBook().getUrl(),
   };
@@ -27,8 +28,9 @@ function saveSheets(u: User, b: Body) {
     next[k] = { url, tab: s(b, `${k}_tab`) || DEFAULT_SHEETS[k].tab };
   }
   setSetting('sheets', next, u.display_name);
+  props().deleteProperty('SNAPSHOT_AT');
   bumpCache();
-  return { message: 'Sheet links saved.' };
+  return { message: 'Sheet links saved. The first page load reads the sheets, which can take up to a minute.' };
 }
 
 function updateNow(u: User) {
@@ -42,7 +44,7 @@ type Handler = (u: User, b: Body) => unknown;
 const ACTIONS: Record<string, Handler> = {
   me: (u) => me(u),
   settings, saveSheets, addUser, updateUser, updateBackend: updateNow,
-  overview, exportOverview, calls: callQueue, logCall, warehouse: warehouseQueue, updateWarehouse, findOrder,
+  overview, exportOverview, refreshData, calls: callQueue, logCall, warehouse: warehouseQueue, updateWarehouse, findOrder,
   sheets: sheetsList, sheet: sheetView, sheetSetup, sheetAdd, sheetSave, sheetDelete, sheetAddRow, sheetExport,
   issues, issuesExport,
 };
@@ -87,8 +89,8 @@ export function setup() {
   const book = dataBook();
   const first = book.getSheets()[0];
   if (first && first.getName() === 'Sheet1' && first.getLastRow() === 0) first.setName('About');
-  ensureAutoUpdateTrigger();
-  const lines = [`Data spreadsheet: ${book.getUrl()}`, 'Automatic updates from GitHub: every hour.'];
+  ensureTriggers();
+  const lines = [`Data spreadsheet: ${book.getUrl()}`, 'Automatic updates from GitHub: every hour.', 'Data copy refreshed from your sheets: every 10 minutes.'];
   lines.push(status().firstRun ? 'Now open the dashboard: the first email and password you sign in with becomes the admin.' : 'The admin account already exists.');
   lines.forEach((l) => Logger.log(l));
   return lines.join('\n');
@@ -97,3 +99,10 @@ export function setup() {
 export function authorize() { return authorizeUpdater(); }
 export function autoUpdate() { runUpdate('automatic hourly update'); }
 export function updateBackend() { const r = runUpdate('editor'); Logger.log(r.message + (r.help ? ' ' + r.help : '')); return r.message; }
+/** 10-minute trigger: refresh the copy of the sheets that the pages read. */
+export function refreshDataTrigger() {
+  if (!props().getProperty('DATA_SPREADSHEET_ID') || !sheetsSetting().orders.url) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) return;
+  try { refreshSnapshot(); bumpCache(); } finally { lock.releaseLock(); }
+}

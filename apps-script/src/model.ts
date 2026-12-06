@@ -1,7 +1,7 @@
 // Reads the master, call and warehouse sheets and works out each order's state.
 // Same rules as before: only COD orders are called; the latest COD call decides the call stage.
 import { mapCalls, mapOrders, mapWarehouse, titleCase, type CallRec, type ItemRec, type OrderRec, type WarehouseRec } from '../../shared/normalize.ts';
-import { cachedBig, getSetting, openTab, readRows } from './gas.ts';
+import { cachedBig, dataBook, getSetting, openTab, props, readRows } from './gas.ts';
 
 export type SheetLink = { url: string; tab: string };
 export type SheetsSetting = { orders: SheetLink; calls: SheetLink; warehouse: SheetLink };
@@ -68,7 +68,85 @@ export function buildStatus(orders: OrderRec[], calls: CallRec[], warehouse: War
 }
 
 /** Reads all three sheets (about 2 seconds for ~8,000 orders). */
-export function loadModel(): Model { return cachedBig('model', 120, readModel); }
+// ------------------------------------------------------------------ the data copy in the dashboard's own sheet
+// Reading the big master sheet (about 10,000 rows) takes many seconds, so a time trigger reads it every
+// 10 minutes and keeps a ready-made copy in the dashboard's data sheet: a hidden "_snapshot" tab the pages
+// read in about a second, plus a readable "Orders (live copy)" tab. Calls and warehouse updates made in the
+// dashboard are added to the copy at once, so pages never show stale entries of our own.
+
+const SNAP_TAB = '_snapshot';
+const ORDERS_TAB = 'Orders (live copy)';
+const CHUNK = 45000; // a cell holds up to 50,000 characters
+const STALE_MS = 30 * 60000; // if the trigger stops, pages read the sheets directly after 30 minutes
+
+export const dataAt = () => props().getProperty('SNAPSHOT_AT') ?? '';
+
+/** Everything the pages need. Order of tries: memory cache, the copy in the data sheet, the sheets themselves. */
+export function loadModel(): Model {
+  return cachedBig('model', 300, () => readSnapshot() ?? refreshSnapshot());
+}
+
+function readSnapshot(): Model | null {
+  const at = dataAt();
+  const n = Number(props().getProperty('SNAPSHOT_N') ?? 0);
+  if (!at || !n || Date.now() - Date.parse(at) > STALE_MS) return null;
+  const sh = dataBook().getSheetByName(SNAP_TAB);
+  if (!sh || sh.getLastRow() < n) return null;
+  try {
+    const text = sh.getRange(1, 1, n, 1).getValues().map((r) => String(r[0]).slice(1)).join('');
+    return JSON.parse(text) as Model;
+  } catch { return null; }
+}
+
+function writeSnapshot(m: Model) {
+  const book = dataBook();
+  const sh = book.getSheetByName(SNAP_TAB) ?? book.insertSheet(SNAP_TAB);
+  const text = JSON.stringify(m);
+  const rows: string[][] = [];
+  // 'x' in front keeps a piece that happens to start with = + or - from being read as a formula.
+  for (let i = 0; i < text.length; i += CHUNK) rows.push(['x' + text.slice(i, i + CHUNK)]);
+  const old = sh.getLastRow();
+  if (old > rows.length) sh.getRange(rows.length + 1, 1, old - rows.length, 1).clearContent();
+  if (rows.length) sh.getRange(1, 1, rows.length, 1).setValues(rows);
+  try { sh.hideSheet(); } catch { /* the only visible tab can't be hidden */ }
+  props().setProperties({ SNAPSHOT_AT: new Date().toISOString(), SNAPSHOT_N: String(rows.length) });
+}
+
+const ORDER_TAB_COLS: [string, keyof OrderStatus][] = [
+  ['Order', 'order_no'], ['Date', 'order_date'], ['Customer', 'customer_name'], ['Phone', 'phone'], ['City', 'city'], ['State', 'state'],
+  ['Pincode', 'pincode'], ['Payment', 'payment_type'], ['Total', 'total'], ['Stage', 'stage'], ['Call stage', 'call_stage'],
+  ['Calls', 'call_count'], ['Last call by', 'last_call_agent'], ['Last call result', 'last_call_action'], ['Warehouse', 'warehouse_status'],
+  ['Courier', 'courier'], ['Packed by', 'packed_by'], ['Pack date', 'pack_date'], ['Cancelled at', 'cancelled_at'],
+];
+
+/** The readable copy: one clean row per order, newest first. */
+function writeOrdersTab(m: Model) {
+  const book = dataBook();
+  const sh = book.getSheetByName(ORDERS_TAB) ?? book.insertSheet(ORDERS_TAB);
+  const rows = [...m.status].sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((o) => ORDER_TAB_COLS.map(([, k]) => (o[k] ?? '') as string | number));
+  sh.clearContents();
+  sh.getRange(1, 1, 1, ORDER_TAB_COLS.length).setValues([ORDER_TAB_COLS.map(([h]) => h)]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  if (rows.length) sh.getRange(2, 1, rows.length, ORDER_TAB_COLS.length).setValues(rows);
+}
+
+/** Reads the sheets and rewrites the copy. Run by the 10-minute trigger and by "Refresh now". */
+export function refreshSnapshot(): Model {
+  const m = readModel();
+  writeSnapshot(m);
+  try { writeOrdersTab(m); } catch (e) { console.error(e); }
+  return m;
+}
+
+/** After a save from the dashboard: change the copy in place instead of re-reading every sheet. */
+export function patchModel(change: (m: Model) => void) {
+  const m = loadModel();
+  change(m);
+  m.status = buildStatus(m.orders, m.calls, m.warehouse);
+  writeSnapshot(m);
+}
+
 
 function readModel(): Model {
   const sh = sheetsSetting();

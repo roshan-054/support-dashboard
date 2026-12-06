@@ -30,6 +30,7 @@ var App = (() => {
     doGet: () => doGet,
     doPost: () => doPost,
     handle: () => handle,
+    refreshDataTrigger: () => refreshDataTrigger,
     setup: () => setup,
     updateBackend: () => updateBackend2
   });
@@ -737,8 +738,99 @@ var App = (() => {
       };
     });
   }
+  var SNAP_TAB = "_snapshot";
+  var ORDERS_TAB = "Orders (live copy)";
+  var CHUNK = 45e3;
+  var STALE_MS = 30 * 6e4;
+  var dataAt = () => {
+    var _a;
+    return (_a = props().getProperty("SNAPSHOT_AT")) != null ? _a : "";
+  };
   function loadModel() {
-    return cachedBig("model", 120, readModel);
+    return cachedBig("model", 300, () => {
+      var _a;
+      return (_a = readSnapshot()) != null ? _a : refreshSnapshot();
+    });
+  }
+  function readSnapshot() {
+    var _a;
+    const at = dataAt();
+    const n = Number((_a = props().getProperty("SNAPSHOT_N")) != null ? _a : 0);
+    if (!at || !n || Date.now() - Date.parse(at) > STALE_MS) return null;
+    const sh = dataBook().getSheetByName(SNAP_TAB);
+    if (!sh || sh.getLastRow() < n) return null;
+    try {
+      const text = sh.getRange(1, 1, n, 1).getValues().map((r) => String(r[0]).slice(1)).join("");
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  function writeSnapshot(m) {
+    var _a;
+    const book = dataBook();
+    const sh = (_a = book.getSheetByName(SNAP_TAB)) != null ? _a : book.insertSheet(SNAP_TAB);
+    const text = JSON.stringify(m);
+    const rows = [];
+    for (let i = 0; i < text.length; i += CHUNK) rows.push(["x" + text.slice(i, i + CHUNK)]);
+    const old = sh.getLastRow();
+    if (old > rows.length) sh.getRange(rows.length + 1, 1, old - rows.length, 1).clearContent();
+    if (rows.length) sh.getRange(1, 1, rows.length, 1).setValues(rows);
+    try {
+      sh.hideSheet();
+    } catch {
+    }
+    props().setProperties({ SNAPSHOT_AT: (/* @__PURE__ */ new Date()).toISOString(), SNAPSHOT_N: String(rows.length) });
+  }
+  var ORDER_TAB_COLS = [
+    ["Order", "order_no"],
+    ["Date", "order_date"],
+    ["Customer", "customer_name"],
+    ["Phone", "phone"],
+    ["City", "city"],
+    ["State", "state"],
+    ["Pincode", "pincode"],
+    ["Payment", "payment_type"],
+    ["Total", "total"],
+    ["Stage", "stage"],
+    ["Call stage", "call_stage"],
+    ["Calls", "call_count"],
+    ["Last call by", "last_call_agent"],
+    ["Last call result", "last_call_action"],
+    ["Warehouse", "warehouse_status"],
+    ["Courier", "courier"],
+    ["Packed by", "packed_by"],
+    ["Pack date", "pack_date"],
+    ["Cancelled at", "cancelled_at"]
+  ];
+  function writeOrdersTab(m) {
+    var _a;
+    const book = dataBook();
+    const sh = (_a = book.getSheetByName(ORDERS_TAB)) != null ? _a : book.insertSheet(ORDERS_TAB);
+    const rows = [...m.status].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((o) => ORDER_TAB_COLS.map(([, k]) => {
+      var _a2;
+      return (_a2 = o[k]) != null ? _a2 : "";
+    }));
+    sh.clearContents();
+    sh.getRange(1, 1, 1, ORDER_TAB_COLS.length).setValues([ORDER_TAB_COLS.map(([h]) => h)]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+    if (rows.length) sh.getRange(2, 1, rows.length, ORDER_TAB_COLS.length).setValues(rows);
+  }
+  function refreshSnapshot() {
+    const m = readModel();
+    writeSnapshot(m);
+    try {
+      writeOrdersTab(m);
+    } catch (e) {
+      console.error(e);
+    }
+    return m;
+  }
+  function patchModel(change) {
+    const m = loadModel();
+    change(m);
+    m.status = buildStatus(m.orders, m.calls, m.warehouse);
+    writeSnapshot(m);
   }
   function readModel() {
     const sh = sheetsSetting();
@@ -928,7 +1020,7 @@ var App = (() => {
   function overview(u, b) {
     need(u, "overview");
     const r = readRange(params(b));
-    return cached(`overview:${r.from}:${r.to}:${r.payment}`, 60, () => ({ range: r, summary: summary(loadModel(), r.from, r.to, r.payment) }));
+    return { ...cached(`overview:${r.from}:${r.to}:${r.payment}`, 60, () => ({ range: r, summary: summary(loadModel(), r.from, r.to, r.payment) })), dataAt: dataAt() };
   }
   var REPORT_COLS = [
     ["order_no", "Order"],
@@ -1062,6 +1154,10 @@ var App = (() => {
       const row = Math.max(sheet.getLastRow(), hm.row) + 1;
       sheet.getRange(row, 1, 1, width).setValues([out2]);
       logActivity(orderNo, "call", (_i = (_h = prev[0]) == null ? void 0 : _h.action) != null ? _i : null, action, u.display_name);
+      const added = mapCalls([{ ...values, _row: row }]);
+      patchModel((m) => {
+        m.calls.push(...added);
+      });
       bumpCache();
       return { message: `Saved call for ${orderNo} in the call sheet (row ${row}).` };
     });
@@ -1139,6 +1235,18 @@ var App = (() => {
       });
       sheet.getRange(row, 1, 1, width).setValues([cur]);
       logActivity(orderNo, "warehouse", (_d = prev == null ? void 0 : prev.status) != null ? _d : null, status2, u.display_name);
+      const rec = { _row: row };
+      hm.headers.forEach((h, c) => {
+        if (h && !(h in rec)) {
+          let x = cur[c];
+          if (x instanceof Date) x = x.toISOString();
+          rec[h] = x;
+        }
+      });
+      const fresh = mapWarehouse([rec]);
+      patchModel((m) => {
+        m.warehouse = m.warehouse.filter((w) => w.order_no !== orderNo).concat(fresh);
+      });
       bumpCache();
       return { message: `${orderNo} set to ${status2} in the warehouse sheet (row ${row}).` };
     });
@@ -1166,6 +1274,12 @@ var App = (() => {
       calls: m.calls.filter((c) => c.order_no === no).map((c) => ({ id: c.sheet_row, ...c })),
       log
     };
+  }
+  function refreshData(u) {
+    need(u, "overview");
+    locked(() => refreshSnapshot());
+    bumpCache();
+    return { message: "Data refreshed from the sheets." };
   }
 
   // shared/linked.ts
@@ -1840,7 +1954,8 @@ var App = (() => {
       updatedBy: (_d = p.getProperty(P.BY)) != null ? _d : "",
       checkedAt: (_e = p.getProperty(P.CHECKED)) != null ? _e : "",
       error: (_f = p.getProperty(P.ERROR)) != null ? _f : "",
-      autoUpdate: ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === "autoUpdate")
+      autoUpdate: ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === "autoUpdate"),
+      dataRefresh: ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === "refreshData")
     };
   }
   function authorize() {
@@ -1850,17 +1965,19 @@ var App = (() => {
     Logger.log(msg);
     return msg;
   }
-  function ensureAutoUpdateTrigger() {
-    if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === "autoUpdate")) {
-      ScriptApp.newTrigger("autoUpdate").timeBased().everyHours(1).create();
-    }
+  function ensureTriggers() {
+    const have = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
+    if (!have.includes("autoUpdate")) ScriptApp.newTrigger("autoUpdate").timeBased().everyHours(1).create();
+    if (!have.includes("refreshData")) ScriptApp.newTrigger("refreshData").timeBased().everyMinutes(10).create();
   }
 
   // apps-script/src/main.ts
   var SUPPORT_DASHBOARD_BACKEND = "1";
   function settings(u) {
     need(u, "settings");
+    ensureTriggers();
     return {
+      dataAt: dataAt(),
       sheets: sheetsSetting(),
       users: allUsers(),
       roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.label])),
@@ -1878,8 +1995,9 @@ var App = (() => {
       next[k] = { url, tab: s(b, `${k}_tab`) || DEFAULT_SHEETS[k].tab };
     }
     setSetting("sheets", next, u.display_name);
+    props().deleteProperty("SNAPSHOT_AT");
     bumpCache();
-    return { message: "Sheet links saved." };
+    return { message: "Sheet links saved. The first page load reads the sheets, which can take up to a minute." };
   }
   function updateNow(u) {
     need(u, "settings");
@@ -1896,6 +2014,7 @@ var App = (() => {
     updateBackend: updateNow,
     overview,
     exportOverview,
+    refreshData,
     calls: callQueue,
     logCall,
     warehouse: warehouseQueue,
@@ -1953,8 +2072,8 @@ var App = (() => {
     const book = dataBook();
     const first = book.getSheets()[0];
     if (first && first.getName() === "Sheet1" && first.getLastRow() === 0) first.setName("About");
-    ensureAutoUpdateTrigger();
-    const lines = [`Data spreadsheet: ${book.getUrl()}`, "Automatic updates from GitHub: every hour."];
+    ensureTriggers();
+    const lines = [`Data spreadsheet: ${book.getUrl()}`, "Automatic updates from GitHub: every hour.", "Data copy refreshed from your sheets: every 10 minutes."];
     lines.push(status().firstRun ? "Now open the dashboard: the first email and password you sign in with becomes the admin." : "The admin account already exists.");
     lines.forEach((l) => Logger.log(l));
     return lines.join("\n");
@@ -1970,6 +2089,17 @@ var App = (() => {
     Logger.log(r.message + (r.help ? " " + r.help : ""));
     return r.message;
   }
+  function refreshDataTrigger() {
+    if (!props().getProperty("DATA_SPREADSHEET_ID") || !sheetsSetting().orders.url) return;
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(6e4)) return;
+    try {
+      refreshSnapshot();
+      bumpCache();
+    } finally {
+      lock.releaseLock();
+    }
+  }
   return __toCommonJS(main_exports);
 })();
 
@@ -1980,3 +2110,4 @@ function setup(e) { return App.setup(e); }
 function authorize(e) { return App.authorize(e); }
 function autoUpdate(e) { return App.autoUpdate(e); }
 function updateBackend(e) { return App.updateBackend(e); }
+function refreshData(e) { return App.refreshDataTrigger(e); }

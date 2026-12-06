@@ -1,6 +1,6 @@
 import DailyChart from '../components/DailyChart';
 import Progress from '../components/Progress';
-import { DownloadButton, Loading, n, pct, RangeFilter, rs, useCan, useData, useParams, type Range } from '../lib';
+import { ActionForm, ago, DownloadButton, Loading, n, pct, RangeFilter, rs, useCan, useData, useParams, type Range } from '../lib';
 
 type Summary = {
   kpis: Record<string, number>;
@@ -17,7 +17,7 @@ type Summary = {
 export default function Overview() {
   const can = useCan();
   const [params] = useParams();
-  const { data, error, loading } = useData<{ range: Range; summary: Summary }>('overview', { params }, 60);
+  const { data, error, loading, reload } = useData<{ range: Range; summary: Summary; dataAt?: string }>('overview', { params }, 60);
   if (!data) return <><h1>Overview</h1><Loading error={error} loading={loading} /></>;
   const { range: r, summary: s } = data;
   const k = s.kpis;
@@ -26,7 +26,10 @@ export default function Overview() {
   return (
     <>
       <h1>Overview</h1>
-      <p className="sub">{r.from === r.to ? r.from : `${r.from} to ${r.to}`} · updates every minute</p>
+      <div className="sub" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span>{r.from === r.to ? r.from : `${r.from} to ${r.to}`} · data from your sheets {ago(data.dataAt)}, refreshed every 10 minutes</span>
+        <ActionForm action="refreshData" onDone={reload}><button type="submit" className="ghost">Refresh now</button></ActionForm>
+      </div>
       <RangeFilter r={r}>{can('export') && <DownloadButton action="exportOverview" body={{ params }} label="Download report (CSV)" />}</RangeFilter>
       {error && <div className="err">{error}</div>}
 

@@ -44,9 +44,9 @@ test('setup makes the data sheet and the hourly update trigger; first sign-in be
   const w = signedIn();
   assert.ok(w.props.get('DATA_SPREADSHEET_ID'));
   assert.ok(w.props.get('SESSION_SECRET'));
-  assert.equal(w.triggers.length, 1);
+  assert.equal(w.triggers.length, 2);
   w.ctx.setup();
-  assert.equal(w.triggers.length, 1, 'setup can be run again safely');
+  assert.equal(w.triggers.length, 2, 'setup can be run again safely');
   assert.match(w.post({ action: 'setup', email: 'x@y.in', password: 'longpassword' }).error, /already exists/);
   assert.match(w.post({ action: 'login', email: 'x@y.in', password: 'longpassword' }).error, /Wrong email/);
 });
@@ -152,7 +152,22 @@ test('big order sheets: model is cached in pieces and cleared on save', () => {
   assert.ok([...w.cache.keys()].some((k) => k.includes(':big:model:1')), 'stored in several pieces');
   assert.equal(w.call('calls', { params: { range: 'today' } }).count > 3000, true);
   assert.equal(reads, first, 'second page reused the cached sheets');
-  w.call('logCall', { order_no: '#OD-5000', outcome: 'Under Review', response_type: 'Not answering', attempt: 1 });
-  w.call('calls');
-  assert.ok(reads > first, 'a save makes the next page read the sheets again');
+  w.call('logCall', { order_no: '#OD-5000', outcome: 'Under Review', response_type: 'Other', response: 'busy', attempt: 1 });
+  const q = w.call('calls', { params: { range: 'today', tab: 'Under Review' } });
+  assert.deepEqual(q.rows.map((r) => r.order_no), ['#OD-5000'], 'the new call shows at once');
+  assert.equal(reads, first, '...without reading the master sheet again');
+  w.cache.clear();
+  assert.equal(w.call('calls', { params: { range: 'today', tab: 'Under Review' } }).count, 1, 'read back from the copy in the data sheet');
+  assert.equal(reads, first);
+  const data = w.books.get(w.props.get('DATA_SPREADSHEET_ID'));
+  assert.ok(data.getSheetByName('_snapshot').hidden);
+  assert.equal(data.getSheetByName('Orders (live copy)').getLastRow(), 3004);
+  // a new Shopify order appears after the 10-minute refresh (or Refresh now)
+  sh.data.push(['#OD-9999', 'n@x.in', 'paid', `${today} 15:00:00 +0530`, 100, 'Item', 1, '9811111111', 'New Person', 'Razorpay', '', 'Delhi']);
+  assert.equal(w.call('overview').summary.kpis.total_orders, 3003);
+  w.ctx.refreshData();
+  assert.equal(w.call('overview').summary.kpis.total_orders, 3004);
+  assert.ok(w.call('overview').dataAt);
+  assert.match(w.call('refreshData').message, /refreshed/);
+  assert.deepEqual(w.triggers.map((x) => x.getHandlerFunction()).sort(), ['autoUpdate', 'refreshData']);
 });

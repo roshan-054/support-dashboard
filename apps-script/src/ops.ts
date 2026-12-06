@@ -5,7 +5,7 @@ import { readRange } from '../../shared/range.ts';
 import { need, type User } from './auth.ts';
 import { csv } from './csv.ts';
 import { bumpCache, cached, fail, locked, on, openTab, readRows, readTab, s, tab, writeRow, type Body } from './gas.ts';
-import { CALL_COLS, loadModel, sheetsSetting, summary, WH_COLS, type OrderStatus } from './model.ts';
+import { CALL_COLS, dataAt, loadModel, patchModel, refreshSnapshot, sheetsSetting, summary, WH_COLS, type OrderStatus } from './model.ts';
 
 type Q = Record<string, string>;
 const params = (b: Body): Q => Object.fromEntries(Object.entries((b.params as Q) ?? {}).map(([k, v]) => [k, String(v)]));
@@ -16,7 +16,7 @@ const statusRows = () => loadModel().status;
 export function overview(u: User, b: Body) {
   need(u, 'overview');
   const r = readRange(params(b));
-  return cached(`overview:${r.from}:${r.to}:${r.payment}`, 60, () => ({ range: r, summary: summary(loadModel(), r.from, r.to, r.payment) }));
+  return { ...cached(`overview:${r.from}:${r.to}:${r.payment}`, 60, () => ({ range: r, summary: summary(loadModel(), r.from, r.to, r.payment) })), dataAt: dataAt() };
 }
 
 const REPORT_COLS: [keyof OrderStatus, string][] = [
@@ -107,6 +107,8 @@ export function logCall(u: User, b: Body) {
     const row = Math.max(sheet.getLastRow(), hm.row) + 1;
     sheet.getRange(row, 1, 1, width).setValues([out]);
     logActivity(orderNo!, 'call', prev[0]?.action ?? null, action, u.display_name);
+    const added = mapCalls([{ ...values, _row: row }]);
+    patchModel((m) => { m.calls.push(...added); });
     bumpCache();
     return { message: `Saved call for ${orderNo} in the call sheet (row ${row}).` };
   });
@@ -166,6 +168,10 @@ export function updateWarehouse(u: User, b: Body) {
     Object.keys(values).forEach((h) => { if (h in hm.cols) cur[hm.cols[h]] = values[h]; });
     sheet.getRange(row, 1, 1, width).setValues([cur]);
     logActivity(orderNo!, 'warehouse', prev?.status ?? null, status, u.display_name);
+    const rec: Record<string, unknown> = { _row: row };
+    hm.headers.forEach((h, c) => { if (h && !(h in rec)) { let x = cur[c] as unknown; if (x instanceof Date) x = x.toISOString(); rec[h] = x; } });
+    const fresh = mapWarehouse([rec]);
+    patchModel((m) => { m.warehouse = m.warehouse.filter((w) => w.order_no !== orderNo).concat(fresh); });
     bumpCache();
     return { message: `${orderNo} set to ${status} in the warehouse sheet (row ${row}).` };
   });
@@ -194,4 +200,12 @@ export function findOrder(u: User, b: Body) {
     calls: m.calls.filter((c) => c.order_no === no).map((c) => ({ id: c.sheet_row, ...c })),
     log,
   };
+}
+
+/** "Refresh now": read the sheets again right away (new Shopify orders, edits made in the sheets). */
+export function refreshData(u: User) {
+  need(u, 'overview');
+  locked(() => refreshSnapshot());
+  bumpCache();
+  return { message: 'Data refreshed from the sheets.' };
 }

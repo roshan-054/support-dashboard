@@ -12,6 +12,7 @@ class Range {
   getDisplayValues() { return this.getValues().map((r) => r.map((v) => (v instanceof Date ? v.toISOString() : String(v)))); }
   setValues(v) { v.forEach((row, i) => row.forEach((x, j) => { const rr = this.r - 1 + i; (this.sh.data[rr] ??= [])[this.c - 1 + j] = x; })); return this; }
   setFontWeight() { return this; }
+  clearContent() { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) if (this.sh.data[this.r - 1 + i]) this.sh.data[this.r - 1 + i][this.c - 1 + j] = ''; return this; }
 }
 export class Sheet {
   constructor(name, data = []) { this.name = name; this.data = data.map((r) => [...r]); }
@@ -22,6 +23,8 @@ export class Sheet {
   getRange(r, c, nr = 1, nc = 1) { if (r < 1 || c < 1 || nr < 1 || nc < 1) throw new Error(`bad range ${r},${c},${nr},${nc}`); return new Range(this, r, c, nr, nc); }
   getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
   setFrozenRows() { return this; }
+  clearContents() { this.data = []; return this; }
+  hideSheet() { this.hidden = true; return this; }
   deleteRow(r) { this.data.splice(r - 1, 1); }
 }
 export class Book {
@@ -59,7 +62,7 @@ export function load() {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     ScriptApp: {
       getProjectTriggers: () => triggers, getScriptId: () => 'script', getOAuthToken: () => 't',
-      newTrigger: (fn) => ({ timeBased: () => ({ everyHours: () => ({ create: () => triggers.push({ getHandlerFunction: () => fn }) }) }) }),
+      newTrigger: (fn) => ({ timeBased: () => { const c = { create: () => triggers.push({ getHandlerFunction: () => fn }) }; return { everyHours: () => c, everyMinutes: () => c }; } }),
     },
     UrlFetchApp: { fetch: () => { throw new Error('no network in tests'); } },
     Utilities: {

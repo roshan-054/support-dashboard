@@ -125,4 +125,6 @@ If a page says it **can't open** a sheet, share that sheet with the Google accou
 | Found 2 web app deployments | **Deploy > Manage deployments**: archive every deployment except the one whose link the dashboard uses. |
 | Locked out of the admin account | Open the "Support Dashboard data" sheet, tab **Users**, delete all rows below the header, then sign in on the dashboard again: the first account becomes admin. |
 
-Pages take about 2 to 4 seconds the first time (the server reads the sheets), then about a minute of faster loads, since numbers are kept for one minute and cleared whenever someone saves.
+## Speed
+
+Every 10 minutes the server reads your sheets and keeps a ready-made copy in the "Support Dashboard data" sheet (the readable **Orders (live copy)** tab, plus a hidden **_snapshot** tab the pages read). Pages open from that copy in about a second instead of reading 10,000 rows each time. Calls and warehouse updates made in the dashboard show at once; new Shopify orders and edits made directly in the sheets show within 10 minutes, or right away with **Refresh now** on the Overview. Only the very first load after saving the sheet links reads the sheets directly and can take up to a minute.

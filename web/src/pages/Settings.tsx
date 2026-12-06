@@ -5,7 +5,8 @@ type SheetLink = { url: string; tab: string };
 type Data = {
   sheets: Record<'orders' | 'calls' | 'warehouse', SheetLink>;
   users: User[]; roles: Record<string, string>; permissions: [string, string][]; dataSheetUrl: string;
-  backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean };
+  backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean; dataRefresh?: boolean };
+  dataAt?: string;
 };
 
 const SHEETS: ['orders' | 'calls' | 'warehouse', string, string][] = [
@@ -33,6 +34,7 @@ export default function Settings() {
         <table><tbody>
           <tr><th>Running version</th><td>{be.version ? `Version ${be.version}` : 'Installed by hand'}{be.sha && <span className="sub"> · {be.sha}</span>}{be.updatedAt && <span className="sub"> · updated {ago(be.updatedAt)}{be.updatedBy && ` by ${be.updatedBy}`}</span>}</td></tr>
           <tr><th>Automatic updates</th><td>{be.autoUpdate ? 'On, every hour' : 'Off: run setup again in the Apps Script editor'}{be.checkedAt && <span className="sub"> · last check {ago(be.checkedAt)}</span>}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>{be.error}</div>}</td></tr>
+          <tr><th>Copy of your sheets</th><td>Last read {ago(data.dataAt)} · {be.dataRefresh ? 'refreshed every 10 minutes' : 'automatic refresh is being switched on'}<div className="sub" style={{ margin: 0 }}>Pages read this copy, kept in the dashboard data sheet ("Orders (live copy)" tab), so they open fast. Calls and warehouse updates made here show at once.</div></td></tr>
           <tr><th>Dashboard data sheet</th><td><a href={data.dataSheetUrl} target="_blank" rel="noreferrer">Open</a> <span className="sub">(users, settings, change history, connected sheets)</span></td></tr>
           <tr><th>Link for your team</th><td><input readOnly value={teamLink} onFocus={(e) => e.currentTarget.select()} style={{ width: '100%' }} /><span className="sub">Opening this once connects their browser to the server. They still need their own login.</span></td></tr>
         </tbody></table>

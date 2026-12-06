@@ -12,7 +12,7 @@ Order operations dashboard for the store: Shopify orders, COD confirmation calls
 |---|---|---|
 | Dashboard pages (`web/`) | GitHub Pages | Everything you see. Holds no keys: only the signed-in person's own login token. |
 | Server (`apps-script/Code.gs`) | Google Apps Script web app, as your Google account | Logins, reading the sheets, writing entries into the sheets, numbers, CSV downloads. Updates itself from this repo every hour. |
-| Data | Your Google Sheets | The master, call and warehouse sheets, any connected sheets, and one "Support Dashboard data" sheet the server makes for users, settings and change history. |
+| Data | Your Google Sheets | The master, call and warehouse sheets, any connected sheets, and one "Support Dashboard data" sheet the server makes for users, settings, change history and a fast copy of all orders (refreshed every 10 minutes). |
 
 Entries made in the dashboard are written straight into the Google Sheet, under a lock, after checking for duplicates (same call attempt twice, an order already confirmed or cancelled, packing a cancelled order, repeated order IDs or phones in connected sheets).
 
