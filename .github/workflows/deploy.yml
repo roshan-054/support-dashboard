@@ -27,10 +27,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: Check that apps-script/Code.gs was rebuilt after the last change
+      - name: Check that apps-script/app.js was rebuilt after the last change
         run: |
           npm run build:gas
-          git diff --exit-code apps-script/Code.gs || (echo "::error::apps-script/Code.gs is out of date. Run npm run build:gas and commit it." && exit 1)
+          git diff --exit-code apps-script/app.js || (echo "::error::apps-script/app.js is out of date. Run npm run build:gas and commit it." && exit 1)
       - name: Build
         run: npm run build
         env:

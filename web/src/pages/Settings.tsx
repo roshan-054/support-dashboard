@@ -9,7 +9,7 @@ type SheetLink = { url: string; tab: string };
 type Data = {
   sheets: Record<'orders' | 'calls' | 'warehouse', SheetLink>;
   users: User[]; roles: Record<string, string>; permissions: [string, string][]; dataSheetUrl: string;
-  backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean; dataRefresh?: boolean };
+  backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean; loader?: boolean };
   dataAt?: string; syncRun?: { startedAt: string; finishedAt: string; running: boolean }; sync: { on: boolean; minutes: number }; syncMinutes: number[];
   syncStatus: Record<string, { at: string; rows: number; error: string }>;
 };
@@ -40,10 +40,10 @@ export default function Settings() {
 
       <div className="card" style={{ marginBottom: 12 }}>
         <h2 className="withicon"><Server size={18} />Server (Apps Script web app)</h2>
-        <p className="sub">The server updates itself from GitHub every hour, like VMS. Use the button to update right away.</p>
+        <p className="sub">The server loads the latest version from GitHub by itself, within about 10 minutes of a change. Use the button to load it right away.</p>
         <table><tbody>
-          <tr><th>Running version</th><td>{be.version ? `Version ${be.version}` : 'Installed by hand'}{be.sha && <span className="sub"> · {be.sha}</span>}{be.updatedAt && <span className="sub"> · updated {ago(be.updatedAt)}{be.updatedBy && ` by ${be.updatedBy}`}</span>}</td></tr>
-          <tr><th>Automatic updates</th><td>{be.autoUpdate ? 'On, every hour' : 'Off: run setup again in the Apps Script editor'}{be.checkedAt && <span className="sub"> · last check {ago(be.checkedAt)}</span>}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>{be.error}</div>}</td></tr>
+          <tr><th>Running version</th><td>{be.loader ? <>{be.sha}{be.updatedAt && <span className="sub"> · changed {ago(be.updatedAt)}</span>}{be.checkedAt && <span className="sub"> · checked GitHub {ago(be.checkedAt)}</span>}</> : 'Old version that cannot update itself'}</td></tr>
+          <tr><th>Automatic updates</th><td>{be.loader ? 'On: within about 10 minutes of a change on GitHub' : 'Off until the new Code.gs is pasted once (steps below)'}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>Last download failed, so the last good copy is running: {be.error}</div>}</td></tr>
           <tr><th>Dashboard data sheet</th><td><a href={data.dataSheetUrl} target="_blank" rel="noreferrer">Open</a> <span className="sub">(users, settings, change history, connected sheets)</span></td></tr>
           <tr><th>Web app link</th><td>
             <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => {
@@ -66,11 +66,11 @@ export default function Settings() {
         </tbody></table>
         <div style={{ marginTop: 8 }}>
           <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost"><RefreshCw size={15} />Update backend now</button></ActionForm>
-          {be.error && (
+          {!be.loader && (
             <div className="warnbox" style={{ marginTop: 10, marginBottom: 0 }}>
-              <b>Automatic updates are blocked by Google right now, so this button can't update the server.</b> Update it by hand instead (2 minutes):
+              <b>One last paste, then updates are automatic for good.</b> The new Code.gs is a small loader that fetches the latest version from GitHub by itself, so Google's Apps Script API block no longer matters.
               <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-                <li>Open <a href="https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/Code.gs" target="_blank" rel="noreferrer">the latest Code.gs</a>, select all and copy.</li>
+                <li>Open <a href="https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/Code.gs" target="_blank" rel="noreferrer">the new Code.gs</a>, select all and copy.</li>
                 <li>In the Apps Script editor, paste it over Code.gs and press Ctrl+S.</li>
                 <li>Deploy &gt; Manage deployments &gt; pencil icon &gt; Version: New version &gt; Deploy.</li>
               </ol>
@@ -194,14 +194,14 @@ export default function Settings() {
           <label>Email<input name="email" type="email" required placeholder="bhoomi@gmail.com" /></label>
           <label>Password (8+)<input name="password" type="password" required minLength={8} autoComplete="new-password" /></label>
           <label>Role
-            <select name="role" defaultValue="caller">
+            <select name="role" defaultValue="manager">
               {Object.entries(data.roles).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </label>
           <div><button type="submit">Add user</button></div>
         </ActionForm>
         <p className="sub" style={{ marginTop: 10 }}>
-          Roles: <b>Support / calling</b> logs calls and adds rows to connected sheets · <b>Warehouse</b> updates the warehouse queue · <b>Manager</b> sees and edits everything except Settings · <b>View only</b> sees the overview and sheets · <b>Admin</b> also manages Settings.
+          Roles: <b>Support / calling</b> logs calls and adds rows to connected sheets · <b>Warehouse</b> updates the warehouse queue · <b>Team member</b> sees and uses every page and filter, everything except Settings · <b>View only</b> sees the overview and sheets · <b>Admin</b> also manages Settings.
         </p>
       </div>
     </>

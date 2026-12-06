@@ -41,6 +41,7 @@ export function load() {
   const props = new Map();
   const cache = new Map();
   const triggers = [];
+  let fetches = 0;
   const ctx = {
     console,
     Logger: { log: () => {} },
@@ -53,7 +54,7 @@ export function load() {
       getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, String(v)),
       setProperties: (o) => Object.entries(o).forEach(([k, v]) => props.set(k, String(v))), deleteProperty: (k) => props.delete(k),
     }) },
-    CacheService: { getScriptCache: () => ({ remove: (k) => cache.delete(k),
+    CacheService: { getScriptCache: () => ({ remove: (k) => cache.delete(k), removeAll: (ks) => ks.forEach((k) => cache.delete(k)),
       get: (k) => cache.get(k) ?? null, put: (k, v) => { if (String(v).length > 100000) throw new Error('too big'); cache.set(k, v); },
       getAll: (ks) => Object.fromEntries(ks.filter((k) => cache.has(k)).map((k) => [k, cache.get(k)])),
       putAll: (o) => Object.entries(o).forEach(([k, v]) => { if (String(v).length > 100000) throw new Error('too big'); cache.set(k, v); }),
@@ -64,7 +65,11 @@ export function load() {
       getProjectTriggers: () => triggers, deleteTrigger: (x) => triggers.splice(triggers.indexOf(x), 1), getScriptId: () => 'script', getOAuthToken: () => 't',
       newTrigger: (fn) => ({ timeBased: () => { const mk = (every) => ({ create: () => triggers.push({ getHandlerFunction: () => fn, every }) }); return { everyHours: (h) => mk(h * 60), everyMinutes: (m) => mk(m) }; } }),
     },
-    UrlFetchApp: { fetch: () => { throw new Error('no network in tests'); } },
+    UrlFetchApp: { fetch: (url) => {
+      fetches++;
+      if (!url.startsWith('https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/app.js')) throw new Error('no network in tests');
+      return { getResponseCode: () => 200, getContentText: () => readFileSync(new URL('../app.js', import.meta.url), 'utf8') };
+    } },
     Utilities: {
       getUuid: () => randomUUID(),
       computeHmacSha256Signature: (v, k) => toBytes(createHmac('sha256', toBuf(k)).update(toBuf(v)).digest()),
@@ -79,5 +84,5 @@ export function load() {
   vm.createContext(ctx);
   vm.runInContext(readFileSync(new URL('../Code.gs', import.meta.url), 'utf8'), ctx);
   const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
-  return { ctx, books, props, cache, triggers, post };
+  return { ctx, books, props, cache, triggers, post, fetches: () => fetches };
 }

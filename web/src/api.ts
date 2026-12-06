@@ -15,7 +15,13 @@ const isExec = (u: string) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+
   }
 })();
 
-export const getServer = () => localStorage.getItem(SERVER) || ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim();
+// The shared link for everyone lives in web/public/config.json (not a secret: every request still needs a login).
+let shared = '';
+const sharedReady: Promise<void> = fetch(`${import.meta.env.BASE_URL}config.json`, { cache: 'no-store' })
+  .then((r) => (r.ok ? r.json() : {}))
+  .then((c: { server?: string }) => { if (c.server && isExec(c.server.trim())) shared = c.server.trim(); })
+  .catch(() => {});
+export const getServer = () => localStorage.getItem(SERVER) || shared || ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim();
 export function setServer(u: string) {
   const v = u.trim();
   if (!isExec(v)) throw new ApiError('That is not a web app link. It looks like https://script.google.com/macros/s/…/exec');
@@ -31,6 +37,7 @@ export class ApiError extends Error {
 type FileResult = { file: { name: string; type: string; text: string } };
 
 export async function api<T = Record<string, unknown>>(action: string, body: Record<string, unknown> = {}): Promise<T> {
+  await sharedReady;
   const server = getServer();
   if (!server) throw new ApiError('The dashboard is not connected to its server yet. Paste the web app link below.', false, true);
   let res: Response;

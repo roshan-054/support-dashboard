@@ -39,7 +39,7 @@ function saveSheets(u: User, b: Body) {
 
 function updateNow(u: User) {
   need(u, 'settings');
-  const r = runUpdate(u.display_name);
+  const r = runUpdate();
   if (!r.ok) fail([r.message, r.help].filter(Boolean).join(' '));
   return { message: r.message };
 }
@@ -95,15 +95,15 @@ export function setup() {
   if (first && first.getName() === 'Sheet1' && first.getLastRow() === 0) first.setName('About');
   ensureTriggers();
   applySyncTrigger();
-  const lines = [`Data spreadsheet: ${book.getUrl()}`, 'Automatic updates from GitHub: every hour.', `Automatic sync of all data into the dashboard sheet: ${syncSetting().on ? `every ${syncSetting().minutes} minutes` : 'off'} (change it in Settings).`];
+  const lines = [`Data spreadsheet: ${book.getUrl()}`, 'Updates from GitHub: automatic, within about 10 minutes of a change.', `Automatic sync of all data into the dashboard sheet: ${syncSetting().on ? `every ${syncSetting().minutes} minutes` : 'off'} (change it in Settings).`];
   lines.push(status().firstRun ? 'Now open the dashboard: the first email and password you sign in with becomes the admin.' : 'The admin account already exists.');
   lines.forEach((l) => Logger.log(l));
   return lines.join('\n');
 }
 
 export function authorize() { return authorizeUpdater(); }
-export function autoUpdate() { runUpdate('automatic hourly update'); }
-export function updateBackend() { const r = runUpdate('editor'); Logger.log(r.message + (r.help ? ' ' + r.help : '')); return r.message; }
+export function autoUpdate() { /* the loader refreshes the app by itself */ }
+export function updateBackend() { const r = runUpdate(); Logger.log(r.message); return r.message; }
 /** Sync trigger (every few minutes, set in Settings): copy all the data into the dashboard sheet. */
 export function refreshDataTrigger() {
   if (!props().getProperty('DATA_SPREADSHEET_ID') || !sheetsSetting().orders.url) return;

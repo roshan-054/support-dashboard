@@ -27,9 +27,7 @@ The server is its **own Apps Script project**, separate from the scripts in the 
 
 Do all of this signed in to the Google account that can open the master, call and warehouse sheets.
 
-**3. Allow scripts to update themselves (one switch)**
-1. Open https://script.google.com/home/usersettings
-2. Set **Google Apps Script API** to **On**.
+**3. (Nothing to switch on.)** The pasted Code.gs is a small loader that fetches the latest dashboard app from this repository by itself, so no Apps Script API setting is needed.
 
 **4. Create the project**
 1. Open https://script.google.com and click **New project** (top left).
@@ -57,7 +55,6 @@ Do all of this signed in to the Google account that can open the master, call an
 3. When it finishes, the **Execution log** at the bottom shows:
    - `Data spreadsheet: https://docs.google.com/...`: a new sheet named "Support Dashboard data" (users, settings, change history). Leave it alone.
    - `Automatic updates from GitHub: every hour.`
-4. Pick **authorize** in the dropdown and click **Run**. The log should say `Self-update is ready.` If it mentions the Apps Script API, redo step 3, wait 2 minutes and run it again.
 
 **9. Publish it as a web app**
 1. Click **Deploy** (top right) > **New deployment**.
@@ -105,14 +102,10 @@ If a page says it **can't open** a sheet, share that sheet with the Google accou
 
 ## Updates
 
-- **Automatic:** every hour the server checks GitHub and installs a new `Code.gs` if there is one. **Settings > Server** shows the running version and the last check.
+- **Automatic:** the Code.gs you pasted is a loader. It downloads the dashboard app (`apps-script/app.js`) from this repository, keeps it for 10 minutes, then checks again. So a change on GitHub reaches the server within about 10 minutes, with no pasting or redeploying. If GitHub can't be reached, the last good copy keeps running.
 - **Right away:** **Settings > Update backend now**.
 - **Pages:** published automatically on every push to `main`.
-
-**Updating by hand** (only if Settings says the new version needs extra Google permissions):
-1. Repeat steps 6 and 7 with the new files, and save.
-2. Run **authorize** and allow access.
-3. **Deploy > Manage deployments** > pencil icon on the existing deployment > **Version: New version** > **Deploy**. (Not "New deployment", which would change the link.)
+- **Security:** the server runs whatever `apps-script/app.js` is on the `main` branch, with access to your sheets. Only people you trust should be able to push to this repository.
 
 ## Troubleshooting
 
@@ -121,8 +114,6 @@ If a page says it **can't open** a sheet, share that sheet with the Google accou
 | Could not reach the server | Step 9: "Who has access" must be **Anyone**. Check the link ends in `/exec`. |
 | Can't open the ... sheet | Share that sheet with the Google account from Part B, or fix the link in Settings. |
 | Tab "..." not found | Fix the tab name in Settings (exactly as at the bottom of the sheet). |
-| The script does not have permission / Apps Script API | Do step 3, wait 2 minutes, run **authorize** again. |
-| Found 2 web app deployments | **Deploy > Manage deployments**: archive every deployment except the one whose link the dashboard uses. |
 | Locked out of the admin account | Open the "Support Dashboard data" sheet, tab **Users**, delete all rows below the header, then sign in on the dashboard again: the first account becomes admin. |
 
 ## Automatic sync (speed)

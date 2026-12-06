@@ -40,14 +40,14 @@ function signedIn() {
   return { ...w, call, token: r.token };
 }
 
-test('setup makes the data sheet and the hourly update trigger; first sign-in becomes admin', () => {
+test('setup makes the data sheet and the sync trigger; first sign-in becomes admin', () => {
   const w = signedIn();
   assert.ok(w.props.get('DATA_SPREADSHEET_ID'));
   assert.ok(w.props.get('SESSION_SECRET'));
-  assert.equal(w.triggers.length, 2);
+  assert.equal(w.triggers.length, 1);
   w.ctx.setup();
   w.call('settings');
-  assert.equal(w.triggers.length, 2, 'setup can be run again safely');
+  assert.equal(w.triggers.length, 1, 'setup can be run again safely');
   assert.match(w.post({ action: 'setup', email: 'x@y.in', password: 'longpassword' }).error, /already exists/);
   assert.match(w.post({ action: 'login', email: 'x@y.in', password: 'longpassword' }).error, /Wrong email/);
 });
@@ -175,7 +175,7 @@ test('big order sheets: model is cached in pieces and cleared on save', () => {
   assert.equal(w.call('overview').summary.kpis.total_orders, 3004);
   assert.ok(w.call('overview').dataAt);
   assert.match(w.call('syncNow').message, /synced/i);
-  assert.deepEqual(w.triggers.map((x) => x.getHandlerFunction()).sort(), ['autoUpdate', 'refreshData']);
+  assert.deepEqual(w.triggers.map((x) => x.getHandlerFunction()).sort(), ['refreshData']);
   assert.equal(w.triggers.find((x) => x.getHandlerFunction() === 'refreshData').every, 5, 'every 5 minutes by default');
   assert.match(w.call('saveSync', { on: 'on', minutes: '1' }).message, /every 1 minute/);
   assert.equal(w.triggers.filter((x) => x.getHandlerFunction() === 'refreshData').length, 1);
@@ -199,4 +199,15 @@ test('app name, logo and favicon', () => {
   assert.match(w.call('saveBranding', { name: 'X', favicon: 'data:text/html;base64,PHNjcmlwdD4=' }).error, /PNG/);
   w.call('saveBranding', { name: 'Paraayan Ops', clear_logo: 'on' });
   assert.equal(w.post({ action: 'branding' }).logo, '');
+});
+
+test('loader: downloads the app once, caches it, keeps a backup, updates on request', () => {
+  const w = signedIn();
+  assert.equal(w.fetches(), 1);
+  assert.ok(w.props.get('APP_SHA'));
+  assert.ok(Number(w.props.get('APP_BACKUP_N')) > 5);
+  const st = w.call('settings').backend;
+  assert.equal(st.sha, w.props.get('APP_SHA'));
+  assert.match(w.call('updateBackend').message, /next page/);
+  assert.equal(w.cache.get('app:n'), undefined);
 });

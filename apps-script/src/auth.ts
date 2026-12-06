@@ -15,7 +15,7 @@ export const PERMISSIONS: [string, string][] = [
 ];
 export const ROLES: Record<string, { label: string; perms: string[] }> = {
   admin: { label: 'Admin', perms: PERMISSIONS.map((p) => p[0]) },
-  manager: { label: 'Manager', perms: ['overview', 'calls_view', 'calls_edit', 'warehouse_view', 'warehouse_edit', 'orders', 'export', 'sheets', 'sheets_entry'] },
+  manager: { label: 'Team member (all pages, no Settings)', perms: ['overview', 'calls_view', 'calls_edit', 'warehouse_view', 'warehouse_edit', 'orders', 'export', 'sheets', 'sheets_entry'] },
   caller: { label: 'Support / calling', perms: ['calls_view', 'calls_edit', 'orders', 'sheets', 'sheets_entry'] },
   warehouse: { label: 'Warehouse', perms: ['warehouse_view', 'warehouse_edit', 'orders'] },
   viewer: { label: 'View only', perms: ['overview', 'sheets'] },
@@ -135,7 +135,7 @@ export function addUser(u: User, b: Body) {
   const name = s(b, 'name');
   const username = s(b, 'email').toLowerCase();
   const pw = String(b.password ?? '');
-  const role = ROLES[s(b, 'role')] ? s(b, 'role') : 'viewer';
+  const role = ROLES[s(b, 'role')] ? s(b, 'role') : 'manager';
   if (!name || !EMAIL.test(username)) fail('Give a name and an email address.');
   if (pw.length < 8) fail('The password needs at least 8 characters.');
   const list = stored();
