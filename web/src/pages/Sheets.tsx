@@ -20,7 +20,7 @@ export default function Sheets() {
             return (
               <div key={l.id} className="card">
                 <h2 style={{ marginBottom: 4 }}><Link to={`/sheets/${l.id}`}>{l.name}</Link>{!l.active && <span className="tag muted" style={{ marginLeft: 8 }}>Paused</span>}</h2>
-                <p className="sub" style={{ marginBottom: 8 }}>Tab “{l.tab}” · {l.row_count.toLocaleString('en-IN')} rows · synced {ago(l.last_sync_at)}</p>
+                <p className="sub" style={{ marginBottom: 8 }}>Tab “{l.tab}” · {l.row_count.toLocaleString('en-IN')} rows · read {ago(l.last_sync_at)}</p>
                 {l.last_error && <div className="err" style={{ marginBottom: 8 }}>{l.last_error}</div>}
                 <p className="sub" style={{ marginBottom: 8 }}>{mapped.length ? <>Mapped: {mapped.join(', ')}</> : 'Columns not mapped yet.'}</p>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -38,7 +38,7 @@ export default function Sheets() {
       {can('settings') && (
         <div className="card" style={{ marginTop: 12 }}>
           <h2>Connect a sheet</h2>
-          <p className="sub">Share the sheet with the Google account that runs the sync script (Viewer is enough to read it; Editor to add rows from here). No passwords or keys are needed.</p>
+          <p className="sub">Share the sheet with the Google account that owns the dashboard Apps Script (Viewer is enough to read it; Editor to add rows from here). No passwords or keys are needed.</p>
           <ActionForm action="sheetAdd" className="row-form" onDone={(r) => { nav(`/sheets/${r.id}/setup`); setTimeout(() => setFlash({ ok: String(r.message) }), 0); }}>
             <label style={{ gridColumn: 'span 2' }}>Google Sheet link<input name="url" required placeholder="https://docs.google.com/spreadsheets/d/…/edit" /></label>
             <label>Tab name<input name="tab" required placeholder="e.g. Sheet1" /></label>

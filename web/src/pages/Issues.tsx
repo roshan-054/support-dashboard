@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { DownloadButton, Loading, n, OrderLink, useCan, useData, useParams } from '../lib';
-import { fmtCell, type IssueList } from '../../../supabase/functions/_shared/issues.ts';
+import { fmtCell, type IssueList } from '../../../shared/issues.ts';
 
 type Issue = { key: string; title: string; why: string; fix: string; cols: [string, string][] };
 type Data = { issues: Issue[]; data: Record<string, IssueList>; repeats: { id: number; name: string; rule: string }[] };

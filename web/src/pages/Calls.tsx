@@ -37,7 +37,7 @@ export default function Calls() {
                   {can('calls_edit') && <details>
                     <summary>Log call</summary>
                     <ActionForm action="logCall" extra={{ order_no: o.order_no }} onDone={reload} className="grid" style={{ marginTop: 8 }}>
-                      <select name="action" required defaultValue="">
+                      <select name="outcome" required defaultValue="">
                         <option value="" disabled>Outcome…</option>
                         {data.actions.map((a) => <option key={a} value={a}>{a === 'CANCEL' ? 'Cancel' : a}</option>)}
                       </select>

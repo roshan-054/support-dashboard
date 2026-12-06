@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Book, Sheet, load } from './gas-mock.mjs';
+
+const ORDERS = 'ORD' + 'a'.repeat(30), CALLS = 'CAL' + 'b'.repeat(30), WH = 'WHS' + 'c'.repeat(30), EXTRA = 'EXT' + 'd'.repeat(30);
+const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const link = (id) => `https://docs.google.com/spreadsheets/d/${id}/edit#gid=0`;
+
+function world() {
+  const w = load();
+  w.books.set(ORDERS, new Book(ORDERS, [new Sheet('Orders', [
+    ['Name', 'Email', 'Financial Status', 'Created at', 'Total', 'Lineitem name', 'Lineitem quantity', 'Shipping Phone', 'Shipping Name', 'Payment Method', 'Cancelled at', 'Shipping City'],
+    ['#1001', 'a@x.in', 'pending', `${today} 10:00:00 +0530`, 999, 'Kurta', 1, '+91 98765 43210', 'RAVI KUMAR', 'Cash on Delivery (COD)', '', 'Delhi'],
+    ['#1001', '', '', '', '', 'Dupatta', 1, '', '', '', '', ''],
+    ['#1002', 'b@x.in', 'paid', `${today} 11:00:00 +0530`, 1499, 'Saree', 1, '9876500000', 'Meena', 'Razorpay', '', 'Pune'],
+    ['#1003', 'c@x.in', 'pending', `${today} 12:00:00 +0530`, 500, 'Shirt', 1, '9000000001', 'Asha', 'COD', `${today} 13:00:00 +0530`, 'Agra'],
+  ])]));
+  w.books.set(CALLS, new Book(CALLS, [new Sheet('Order_confirmation_call', [
+    ['Support calls'],
+    ['S.NO', 'Calling_Date', 'Order Id', 'Customer Name', 'Mobile No.', 'Email Id', 'Platform', 'Reason to call', 'Call Attempts', 'Customer Response', 'Call Done by', 'Action on Order', 'REMARKS', 'Ticked ID', 'Status'],
+  ])]));
+  w.books.set(WH, new Book(WH, [new Sheet('Website', [
+    ['F', 'ORDER ID', 'CS_Order Action_Status', 'QTY', 'Processed_By', 'Order Process Status', 'Packed By', 'Logistic Partner', 'Remark', 'Shipping Charges', 'Processed Date'],
+  ])]));
+  w.books.set(EXTRA, new Book(EXTRA, [new Sheet('Returns', [
+    ['Date', 'Order No', 'Phone', 'Reason'],
+    ['05-Dec-26', '#1001', '9876543210', 'Size'],
+  ])]));
+  return w;
+}
+
+function signedIn() {
+  const w = world();
+  const log = w.ctx.setup();
+  const code = log.match(/SETUP CODE[^:]*: (\w+)/)[1];
+  assert.equal(w.post({ action: 'setup', name: 'Deepak', username: 'deepak', password: 'longpassword', code: 'WRONG' }).error?.includes('setup code'), true);
+  const r = w.post({ action: 'setup', name: 'Deepak', username: 'Deepak', password: 'longpassword', code });
+  assert.ok(r.token, JSON.stringify(r));
+  const call = (action, b = {}) => w.post({ action, token: r.token, ...b });
+  return { ...w, call, token: r.token };
+}
+
+test('setup makes the data sheet, the hourly update trigger and a one-time admin code', () => {
+  const w = signedIn();
+  assert.ok(w.props.get('DATA_SPREADSHEET_ID'));
+  assert.ok(w.props.get('SESSION_SECRET'));
+  assert.equal(w.props.get('SETUP_CODE'), undefined, 'code is used up');
+  assert.equal(w.triggers.length, 1);
+  w.ctx.setup();
+  assert.equal(w.triggers.length, 1, 'setup can be run again safely');
+  assert.match(w.post({ action: 'setup', name: 'X', username: 'xx1', password: 'longpassword', code: 'A' }).error, /already exists/);
+});
+
+test('login, bad token, roles', () => {
+  const w = signedIn();
+  assert.match(w.post({ action: 'login', username: 'deepak', password: 'nope' }).error, /Wrong/);
+  const ok = w.post({ action: 'login', username: 'DEEPAK', password: 'longpassword' });
+  assert.equal(ok.user.role, 'admin');
+  assert.equal(w.post({ action: 'me', token: w.token + 'x' }).signIn, true);
+  assert.equal(w.post({ action: 'me' }).signIn, true);
+  assert.match(w.call('addUser', { name: 'Bhoomi', username: 'bhoomi', password: 'longpassword', role: 'caller' }).message, /Added/);
+  assert.match(w.call('addUser', { name: 'B2', username: 'bhoomi', password: 'longpassword', role: 'caller' }).error, /taken/);
+  const b = w.post({ action: 'login', username: 'bhoomi', password: 'longpassword' });
+  assert.match(w.post({ action: 'settings', token: b.token }).error, /access/);
+  const s = w.call('settings');
+  assert.equal(s.users.length, 2);
+  assert.ok(!JSON.stringify(s).includes('hmac:'), 'no password hashes leave the server');
+  // switching a user off signs them out
+  w.call('updateUser', { id: 2, name: 'Bhoomi', role: 'caller' });
+  assert.equal(w.post({ action: 'me', token: b.token }).signIn, true);
+});
+
+test('overview, call logging with duplicate checks, warehouse rules, search, export', () => {
+  const w = signedIn();
+  assert.match(w.call('overview').error, /master/);
+  assert.match(w.call('saveSheets', { orders_url: 'nope', orders_tab: 'Orders' }).error, /not a Google Sheets link/);
+  w.call('saveSheets', { orders_url: link(ORDERS), orders_tab: 'Orders', calls_url: link(CALLS), calls_tab: 'Order_confirmation_call', warehouse_url: link(WH), warehouse_tab: 'Website' });
+  const o = w.call('overview');
+  assert.equal(o.error, undefined, o.error);
+  assert.equal(o.summary.kpis.total_orders, 3);
+  assert.equal(o.summary.kpis.cod, 2);
+
+  const q = w.call('calls');
+  assert.ok(q.rows.some((r) => r.order_no === '#1001'));
+  const first = w.call('logCall', { order_no: '1001', outcome: CALLS_OK(q), response_type: 'Confirmed', attempt: 1 });
+  assert.match(first.message, /row 3/, JSON.stringify(first));
+  const callRow = w.books.get(CALLS).sheets[0].data[2];
+  assert.equal(callRow[2], '#1001');
+  assert.equal(callRow[4], '9876543210');
+  assert.equal(callRow[10], 'Deepak');
+  assert.match(w.call('logCall', { order_no: '#1001', outcome: CALLS_OK(q), response_type: 'Confirmed', attempt: 1 }).error, /already logged/);
+  assert.match(w.call('logCall', { order_no: '#1001', outcome: CALLS_OK(q), response_type: 'Confirmed' }).error, /already marked/);
+  assert.match(w.call('logCall', { order_no: '#9999', outcome: CALLS_OK(q), response_type: 'Confirmed' }).error, /not in the order list/);
+
+  assert.match(w.call('updateWarehouse', { order_no: '#1003', status: 'Packed' }).error, /cancelled/);
+  assert.match(w.call('updateWarehouse', { order_no: '#1001', status: 'Packed', courier: 'Delhivery' }).message, /row 2/);
+  assert.match(w.call('updateWarehouse', { order_no: '#1001', status: 'Packed' }).message, /row 2/, 'updates the same row, no duplicate');
+  assert.equal(w.books.get(WH).sheets[0].getLastRow(), 2);
+
+  const f = w.call('findOrder', { q: '98765 43210' });
+  assert.equal(f.matches.length, 1);
+  assert.equal(f.matches[0].customer_name, 'Ravi Kumar');
+  assert.equal(f.log.length, 3);
+  const file = w.call('exportOverview').file;
+  assert.match(file.name, /\.csv$/);
+  assert.ok(file.text.includes('#1001'));
+});
+const CALLS_OK = (q) => q.actions.find((a) => /^processed/i.test(a)) ?? q.actions[0];
+
+test('connected sheets: add by link, map columns, add rows without duplicates, download', () => {
+  const w = signedIn();
+  w.call('saveSheets', { orders_url: link(ORDERS), orders_tab: 'Orders', calls_url: link(CALLS), calls_tab: 'Order_confirmation_call', warehouse_url: link(WH), warehouse_tab: 'Website' });
+  assert.match(w.call('sheetAdd', { url: 'hello', tab: 'x' }).error, /Google Sheets link/);
+  assert.match(w.call('sheetAdd', { url: link(EXTRA), tab: 'Nope' }).error, /Returns/);
+  const a = w.call('sheetAdd', { url: link(EXTRA), tab: 'Returns', name: 'Returns' });
+  assert.equal(a.id, 1);
+  assert.match(w.call('sheetAdd', { url: link(EXTRA), tab: 'Returns' }).error, /already connected/);
+  const setup = w.call('sheetSetup', { id: 1 });
+  assert.equal(setup.error, undefined, setup.error);
+  const save = w.call('sheetSave', { id: 1, map_order_no: 'Order No', map_phone: 'Phone', map_date: 'Date', unique_by: 'order_no', entry: 'on', show_Date: 'on', 'show_Order No': 'on', show_Reason: 'on' });
+  assert.equal(save.error, undefined, save.error);
+  const v = w.call('sheet', { id: 1 });
+  assert.equal(v.error, undefined, v.error);
+  assert.match(w.call('sheetAddRow', { id: 1, 'f_Order No': '1001', f_Phone: '+91 98765 43210', f_Reason: 'Size' }).error, /already|repeat|duplicate/i);
+  const add = w.call('sheetAddRow', { id: 1, 'f_Order No': '1002', f_Phone: '98765 00000', f_Date: today, f_Reason: 'Colour' });
+  assert.equal(add.error, undefined, add.error);
+  const last = w.books.get(EXTRA).sheets[0].data[2];
+  assert.equal(last[1], '#1002');
+  assert.equal(last[2], '9876500000');
+  assert.match(last[0], /^\d{2}-[A-Z][a-z]{2}-\d{2}$/);
+  assert.ok(w.call('sheetExport', { id: 1 }).file.text.includes('#1002'));
+  const iss = w.call('issues');
+  assert.equal(iss.error, undefined, iss.error);
+});
+
+test('doGet health check and unknown action', () => {
+  const w = world();
+  assert.equal(JSON.parse(w.ctx.doGet().text).ok, true);
+  assert.match(w.post({ action: 'dropTables' }).error, /Unknown/);
+});

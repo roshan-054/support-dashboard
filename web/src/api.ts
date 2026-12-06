@@ -1,34 +1,54 @@
-// Talks to the dashboard's server (one Supabase Edge Function). The browser holds no keys:
+// Talks to the dashboard's server: a Google Apps Script web app (its /exec link). The browser holds no keys,
 // only the signed-in person's own login token, kept in this browser.
+// The /exec link comes from the build (VITE_API_URL) or is pasted once on the sign-in page (saved in this browser).
+// A link like  …/support-dashboard/?server=<exec link>  also saves it, handy for sharing with the team.
 
-const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
 const TOKEN = 'od_token';
+const SERVER = 'od_server';
+const isExec = (u: string) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
 
+(() => {
+  const q = new URLSearchParams(location.search).get('server');
+  if (q && isExec(q.trim())) {
+    localStorage.setItem(SERVER, q.trim());
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+})();
+
+export const getServer = () => localStorage.getItem(SERVER) || ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim();
+export function setServer(u: string) {
+  const v = u.trim();
+  if (!isExec(v)) throw new ApiError('That is not a web app link. It looks like https://script.google.com/macros/s/…/exec');
+  localStorage.setItem(SERVER, v);
+}
 export const getToken = () => localStorage.getItem(TOKEN) ?? '';
 export const setToken = (t: string) => (t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN));
 
 export class ApiError extends Error {
-  constructor(message: string, public signIn = false) { super(message); }
+  constructor(message: string, public signIn = false, public noServer = false) { super(message); }
 }
 
 type FileResult = { file: { name: string; type: string; text: string } };
 
 export async function api<T = Record<string, unknown>>(action: string, body: Record<string, unknown> = {}): Promise<T> {
-  if (!API) throw new ApiError('The dashboard is not connected to its server yet (VITE_API_URL is missing in the build).');
+  const server = getServer();
+  if (!server) throw new ApiError('The dashboard is not connected to its server yet. Paste the web app link below.', false, true);
   let res: Response;
   try {
-    res = await fetch(API, {
+    // text/plain keeps this a "simple" request, which Apps Script answers without a CORS preflight.
+    res = await fetch(server, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
-      body: JSON.stringify({ action, ...body }),
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...body, action, token: getToken() }),
+      redirect: 'follow',
     });
   } catch {
-    throw new ApiError('Could not reach the server. Check your internet connection and try again.');
+    throw new ApiError('Could not reach the server. Check your internet connection, and that the web app is deployed with access "Anyone".', false, action === 'status');
   }
-  const data = await res.json().catch(() => ({ error: `Server error (${res.status}).` }));
-  if (!res.ok) {
+  const data = await res.json().catch(() => ({ error: `The server did not answer properly (${res.status}). Check the web app link.` }));
+  if (data.error) {
     if (data.signIn) setToken('');
-    throw new ApiError(data.error ?? `Server error (${res.status}).`, !!data.signIn);
+    throw new ApiError(data.error, !!data.signIn);
   }
   return data as T;
 }

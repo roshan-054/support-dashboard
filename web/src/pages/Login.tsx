@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type FormEvent } from 'react';
-import { api, formObject, setToken } from '../api';
+import { api, ApiError, formObject, getServer, setServer, setToken } from '../api';
 import { AuthCtx, FlashCtx, type User } from '../lib';
 
 export default function Login() {
@@ -8,10 +8,21 @@ export default function Login() {
   const [first, setFirst] = useState<boolean | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const [needServer, setNeedServer] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
-    api<{ firstRun: boolean }>('status').then((r) => setFirst(r.firstRun)).catch((e) => setProblem(e.message));
-  }, []);
+    setProblem('');
+    api<{ firstRun: boolean }>('status')
+      .then((r) => { setFirst(r.firstRun); setNeedServer(false); })
+      .catch((e) => { setProblem(e.message); setNeedServer(e instanceof ApiError && e.noServer); });
+  }, [tries]);
+
+  function connect(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    try { setServer(String(new FormData(e.currentTarget).get('server') ?? '')); setTries((n) => n + 1); }
+    catch (err) { setProblem((err as Error).message); }
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>, action: 'login' | 'setup') {
     e.preventDefault();
@@ -32,7 +43,16 @@ export default function Login() {
   return (
     <div style={{ maxWidth: 380, margin: '8vh auto' }} className="card">
       <h1>Order Dashboard</h1>
-      {problem && <div className="err"><b>Setup problem:</b> {problem}</div>}
+      {problem && <div className="err">{problem}</div>}
+      {needServer && (
+        <form onSubmit={connect} className="grid">
+          <label>Web app link (from Apps Script: Deploy &gt; Manage deployments)<br />
+            <input name="server" required defaultValue={getServer()} placeholder="https://script.google.com/macros/s/…/exec" style={field} />
+          </label>
+          <button type="submit">Connect</button>
+          <p className="sub">This is saved in this browser only. It is not a password.</p>
+        </form>
+      )}
       {first === true && (
         <>
           <p className="sub">First time here: create the admin account. You'll add your team from Settings afterwards.</p>
@@ -40,7 +60,7 @@ export default function Login() {
             <label>Your name<br /><input name="name" required style={field} /></label>
             <label>Username (for logging in)<br /><input name="username" required pattern="[a-zA-Z0-9._\-]{3,30}" style={field} /></label>
             <label>Password (8+ characters)<br /><input name="password" type="password" required minLength={8} style={field} /></label>
-            <label>Setup password (the DASHBOARD_PASSWORD secret)<br /><input name="setup" type="password" required style={field} /></label>
+            <label>Setup code (shown in the Apps Script log after running setup)<br /><input name="code" required autoComplete="off" style={field} /></label>
             <button type="submit" disabled={busy}>Create admin account</button>
           </form>
         </>

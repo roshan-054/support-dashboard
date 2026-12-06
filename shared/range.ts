@@ -37,8 +37,8 @@ export function readRange(sp: Record<string, string | string[] | undefined>): Ra
 }
 
 export function rangeQuery(r: Range): string {
-  const q = new URLSearchParams({ range: r.preset });
-  if (r.preset === 'custom') { q.set('from', r.from); q.set('to', r.to); }
-  if (r.payment) q.set('payment', r.payment);
-  return q.toString();
+  const q: [string, string][] = [['range', r.preset]];
+  if (r.preset === 'custom') q.push(['from', r.from], ['to', r.to]);
+  if (r.payment) q.push(['payment', r.payment]);
+  return q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 }

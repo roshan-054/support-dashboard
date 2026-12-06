@@ -1,10 +1,11 @@
+import { getServer } from '../api';
 import { ActionForm, ago, Loading, useAuth, useData, type User } from '../lib';
 
 type SheetLink = { url: string; tab: string };
 type Data = {
-  sheets: Record<'orders' | 'calls' | 'warehouse', SheetLink>; syncStatus: Record<string, { at: string; detail: string }>;
-  users: User[]; syncKey: string; dashboardUrl: string; roles: Record<string, string>; permissions: [string, string][];
-  script: { version?: string; at?: string; error?: string; updated?: boolean; message?: string };
+  sheets: Record<'orders' | 'calls' | 'warehouse', SheetLink>;
+  users: User[]; roles: Record<string, string>; permissions: [string, string][]; dataSheetUrl: string;
+  backend: { sha: string; version: string; updatedAt: string; updatedBy: string; checkedAt: string; error: string; autoUpdate: boolean };
 };
 
 const SHEETS: ['orders' | 'calls' | 'warehouse', string, string][] = [
@@ -18,8 +19,8 @@ export default function Settings() {
   const { user: me } = useAuth();
   const { data, error, loading, reload } = useData<Data>('settings', {});
   if (!data) return <><h1>Settings</h1><Loading error={error} loading={loading} /></>;
-  const st = data.syncStatus;
-  const lastPush = Object.entries(st).filter(([k]) => k.startsWith('push_')).map(([, v]) => v.at).sort().pop();
+  const be = data.backend;
+  const teamLink = `${location.origin}${location.pathname}?server=${encodeURIComponent(getServer())}`;
 
   return (
     <>
@@ -27,28 +28,22 @@ export default function Settings() {
       <p className="sub">Only admins can see this page.</p>
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <h2>Google Sheets sync (Apps Script)</h2>
-        <p className="sub">The first time only: in the sync script run <b>setDashboardUrl</b> and <b>setSyncKey</b> with these two values (see the README). After that the script updates itself.</p>
-        <div className="row-form">
-          <label style={{ gridColumn: 'span 2' }}>Dashboard URL<input readOnly value={data.dashboardUrl} /></label>
-          <label style={{ gridColumn: 'span 2' }}>Sync key (keep private)<input readOnly value={data.syncKey || 'Click "Create sync key"'} style={{ fontFamily: 'monospace' }} /></label>
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <ActionForm action="createSyncKey" onDone={reload}>
-            <button type="submit" className={data.syncKey ? 'ghost' : ''}>{data.syncKey ? 'Replace sync key' : 'Create sync key'}</button>
-          </ActionForm>
-          <ActionForm action="requestScriptUpdate" onDone={reload}><button type="submit" className="ghost">Update sync script now</button></ActionForm>
-        </div>
-        <table style={{ marginTop: 12 }}><tbody>
-          <tr><th>Sync script version</th><td>{data.script.version ?? 'not reported yet'} {data.script.at && <span className="sub">· checked {ago(data.script.at)}</span>}{data.script.error && <div className="err" style={{ margin: '6px 0 0' }}>{data.script.error}</div>}{data.script.message && !data.script.error && <div className="sub" style={{ margin: 0 }}>{data.script.message}</div>}</td></tr>
-          <tr><th>Sheet rows sent to the dashboard</th><td>{ago(lastPush)}</td></tr>
-          <tr><th>Dashboard changes written to the sheets</th><td>{ago(st.pull?.at)} {st.pull?.detail && `(${st.pull.detail})`}</td></tr>
+        <h2>Server (Apps Script web app)</h2>
+        <p className="sub">The server updates itself from GitHub every hour, like VMS. Use the button to update right away.</p>
+        <table><tbody>
+          <tr><th>Running version</th><td>{be.version ? `Version ${be.version}` : 'Installed by hand'}{be.sha && <span className="sub"> · {be.sha}</span>}{be.updatedAt && <span className="sub"> · updated {ago(be.updatedAt)}{be.updatedBy && ` by ${be.updatedBy}`}</span>}</td></tr>
+          <tr><th>Automatic updates</th><td>{be.autoUpdate ? 'On, every hour' : 'Off: run setup again in the Apps Script editor'}{be.checkedAt && <span className="sub"> · last check {ago(be.checkedAt)}</span>}{be.error && <div className="err" style={{ margin: '6px 0 0' }}>{be.error}</div>}</td></tr>
+          <tr><th>Dashboard data sheet</th><td><a href={data.dataSheetUrl} target="_blank" rel="noreferrer">Open</a> <span className="sub">(users, settings, change history, connected sheets)</span></td></tr>
+          <tr><th>Link for your team</th><td><input readOnly value={teamLink} onFocus={(e) => e.currentTarget.select()} style={{ width: '100%' }} /><span className="sub">Opening this once connects their browser to the server. They still need their own login.</span></td></tr>
         </tbody></table>
+        <div style={{ marginTop: 8 }}>
+          <ActionForm action="updateBackend" onDone={reload}><button type="submit" className="ghost">Update backend now</button></ActionForm>
+        </div>
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <h2>Main Google Sheets</h2>
-        <p className="sub">Paste the link of each sheet. The sync reads these links, so you can change them here any time. To add any other sheet and choose how it is shown, use <a href="#/sheets">Sheets</a>.</p>
+        <p className="sub">Paste the link of each sheet and share each sheet with the Google account that owns the Apps Script. You can change these any time. To add any other sheet and choose how it is shown, use <a href="#/sheets">Sheets</a>.</p>
         <ActionForm action="saveSheets" onDone={reload} className="grid">
           {SHEETS.map(([k, label, tabLabel]) => {
             const s = data.sheets[k];
@@ -56,7 +51,7 @@ export default function Settings() {
               <div key={k} className="row-form">
                 <label style={{ gridColumn: 'span 2' }}>{label}
                   <input name={`${k}_url`} defaultValue={s.url} placeholder="https://docs.google.com/spreadsheets/d/…/edit" />
-                  <span>{s.url ? (isSheetLink(s.url) ? <>✓ Sheet found · last sync {ago(st[`push_${k}`]?.at)} {st[`push_${k}`]?.detail && `(${st[`push_${k}`].detail})`}</> : '✗ Not a Google Sheets link') : 'Not set'}</span>
+                  <span>{s.url ? (isSheetLink(s.url) ? '✓ Google Sheets link' : '✗ Not a Google Sheets link') : 'Not set'}</span>
                 </label>
                 <label>{tabLabel}<input name={`${k}_tab`} defaultValue={s.tab} placeholder="Tab name at the bottom of the sheet" /></label>
               </div>

@@ -30,10 +30,10 @@ export default function SheetView() {
       <p className="sub" style={{ marginBottom: 4 }}><Link to="/sheets">Sheets</Link> › {sheet.name}</p>
       <h1>{sheet.name}</h1>
       <p className="sub">
-        Tab “{sheet.tab}” · synced {ago(sheet.last_sync_at)} · <a href={sheet.url} target="_blank" rel="noreferrer">open Google Sheet ↗</a>
+        Tab “{sheet.tab}” · read {ago(sheet.last_sync_at)} · <a href={sheet.url} target="_blank" rel="noreferrer">open Google Sheet ↗</a>
         {can('settings') && <> · <Link to={`/sheets/${sheet.id}/setup`}>set up columns and view</Link></>}
       </p>
-      {sheet.last_error && <div className="err">Last sync problem: {sheet.last_error}</div>}
+      {sheet.last_error && <div className="err">Problem reading the sheet: {sheet.last_error}</div>}
       {!Object.keys(m).length && <div className="warnbox">The columns of this sheet are not mapped yet, so filters, charts and duplicate checks are limited.{can('settings') && <> <Link to={`/sheets/${sheet.id}/setup`}>Map them now</Link>.</>}</div>}
 
       <form className="filters" onSubmit={(e) => { e.preventDefault(); const f = formObject(e.currentTarget); set({ from: f.from ?? null, to: f.to ?? null, q: f.q ?? null, status: f.status ?? null, category: f.category ?? null, page: null }); }}>

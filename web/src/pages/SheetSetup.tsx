@@ -22,8 +22,8 @@ export default function SheetSetup() {
     <>
       <p className="sub" style={{ marginBottom: 4 }}><Link to="/sheets">Sheets</Link> › <Link to={`/sheets/${sheet.id}`}>{sheet.name}</Link></p>
       <h1>Set up “{sheet.name}”</h1>
-      <p className="sub">Synced {ago(sheet.last_sync_at)} · {sheet.row_count.toLocaleString('en-IN')} rows · {h.length} columns</p>
-      {sheet.last_error && <div className="err">Last sync problem: {sheet.last_error}</div>}
+      <p className="sub">Read {ago(sheet.last_sync_at)} · {sheet.row_count.toLocaleString('en-IN')} rows · {h.length} columns</p>
+      {sheet.last_error && <div className="err">Problem reading the sheet: {sheet.last_error}</div>}
 
       <ActionForm action="sheetSave" extra={{ id: sheet.id }} onDone={after(`/sheets/${sheet.id}`)} className="grid">
         <div className="card">
@@ -38,7 +38,7 @@ export default function SheetSetup() {
         </div>
 
         {!h.length ? (
-          <div className="card"><p className="sub" style={{ margin: 0 }}>No columns yet. The sync script reads this sheet within 5 minutes of adding it; reload this page then. If it stays empty, check that the Google account running the script can open the sheet and that the tab name is right.</p></div>
+          <div className="card"><p className="sub" style={{ margin: 0 }}>No columns found. Check that the Google account running the script can open the sheet and that the tab name is right.</p></div>
         ) : (
           <>
             <div className="card">
