@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { admin, connection, db, setWebAppUrl, type Role, type Staff } from '../api';
-import { saveConnection, teamLink } from '../config';
+import { isWebAppUrl, saveConnection, teamLink } from '../config';
 import { fmtWhen } from '../lib';
 
 type Status = {
@@ -45,7 +45,9 @@ function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
   return <p className={msg.ok ? 'okmsg' : 'error'}>{msg.text}</p>;
 }
 
-export function Settings({ sync, onChanged }: { sync: SyncInfo; onChanged: () => void }) {
+export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database';
+
+export function Settings({ section, sync, onChanged }: { section: SettingsSection; sync: SyncInfo; onChanged: () => void }) {
   const conn = connection();
   const [webApp, setWebApp] = useState(conn.webAppUrl);
   const [status, setStatus] = useState<Status | null>(null);
@@ -61,24 +63,32 @@ export function Settings({ sync, onChanged }: { sync: SyncInfo; onChanged: () =>
     }
   }, []);
 
+  const needsStatus = section !== 'connection' && section !== 'users';
   useEffect(() => {
-    if (conn.webAppUrl) loadStatus();
-  }, [conn.webAppUrl, loadStatus]);
+    if (conn.webAppUrl && needsStatus) loadStatus();
+  }, [conn.webAppUrl, loadStatus, needsStatus]);
 
   function saveWebApp() {
     const url = webApp.trim();
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) {
-      setStatusError('Paste the Web app URL from Apps Script (Deploy > Manage deployments). It ends with /exec.');
+    if (!isWebAppUrl(url)) {
+      setStatusError(
+        url.endsWith('/dev')
+          ? 'That is the /dev test link, which only works inside the Apps Script editor. Use Deploy > Manage deployments > Web app URL (ends with /exec).'
+          : 'Paste the Web app URL from Apps Script (Deploy > Manage deployments). It ends with /exec.',
+      );
       return;
     }
     const next = { ...conn, webAppUrl: url };
     saveConnection(next);
     setWebAppUrl(url);
+    // let the Apps Script remember it too, so showDashboardLink gives the full team link
+    admin('setWebAppUrl', { url }).catch(() => undefined);
     loadStatus();
   }
 
   return (
     <div className="settings">
+      {section === 'sync' ? (
       <section className="card">
         <header className="card-head"><h2>Data sync</h2></header>
         <table className="plain">
@@ -111,8 +121,15 @@ export function Settings({ sync, onChanged }: { sync: SyncInfo; onChanged: () =>
           </button>
         </div>
         <Msg msg={top.msg} />
+        {status ? (
+          <p className="sub">
+            Apps Script code version {status.script.version || '?'}, loaded {fmtWhen(status.script.loadedAt)}. Last run {fmtWhen(status.lastRun?.at)}.
+          </p>
+        ) : null}
       </section>
+      ) : null}
 
+      {section === 'connection' || !conn.webAppUrl ? (
       <section className="card">
         <header className="card-head"><h2>Team link</h2></header>
         <p className="sub">Share this link with your team once. It holds no passwords or secret keys; everyone still signs in.</p>
@@ -128,19 +145,17 @@ export function Settings({ sync, onChanged }: { sync: SyncInfo; onChanged: () =>
           </div>
         </label>
       </section>
+      ) : null}
 
       {statusError ? <p className="error">{statusError}</p> : null}
+      {section === 'users' ? <Users /> : null}
       {status ? (
         <>
-          <Sheets status={status} onSaved={setStatus} />
-          <Shopify status={status} onSaved={setStatus} />
-          <Users />
-          <Database status={status} reload={loadStatus} />
-          <p className="sub">
-            Apps Script code version {status.script.version || '?'}, loaded {fmtWhen(status.script.loadedAt)}. Last run {fmtWhen(status.lastRun?.at)}.
-          </p>
+          {section === 'sheets' ? <Sheets status={status} onSaved={setStatus} /> : null}
+          {section === 'shopify' ? <Shopify status={status} onSaved={setStatus} /> : null}
+          {section === 'database' ? <Database status={status} reload={loadStatus} /> : null}
         </>
-      ) : conn.webAppUrl && !statusError ? (
+      ) : needsStatus && conn.webAppUrl && !statusError ? (
         <p className="sub">Loading settings…</p>
       ) : null}
     </div>

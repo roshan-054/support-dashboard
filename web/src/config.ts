@@ -11,11 +11,16 @@ function decode(s: string): Connection | null {
     const bytes = Uint8Array.from(json, (c) => c.charCodeAt(0));
     const o = JSON.parse(new TextDecoder().decode(bytes));
     if (typeof o.u !== 'string' || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(o.u) || typeof o.k !== 'string') return null;
-    const a = typeof o.a === 'string' && /^https:\/\/script\.google\.com\//.test(o.a) ? o.a : '';
+    const a = typeof o.a === 'string' && isWebAppUrl(o.a) ? o.a : '';
     return { supabaseUrl: o.u, publishableKey: o.k, webAppUrl: a };
   } catch {
     return null;
   }
+}
+
+/** The published web app link (…/exec). The …/dev test link only works inside the Apps Script editor. */
+export function isWebAppUrl(url: string): boolean {
+  return /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url.trim());
 }
 
 export function encodeConnection(c: Connection): string {
@@ -41,7 +46,9 @@ export function loadConnection(): Connection | null {
   }
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (saved && saved.supabaseUrl && saved.publishableKey) return saved;
+    if (saved && saved.supabaseUrl && saved.publishableKey) {
+      return { ...saved, webAppUrl: isWebAppUrl(saved.webAppUrl || '') ? saved.webAppUrl : '' };
+    }
   } catch { /* ignore */ }
   return null;
 }

@@ -1,10 +1,13 @@
 import type { DashboardData, OrderLine } from '../api';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
-import { fmtDate } from '../lib';
+import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
 
 export function Calls({ data }: { data: DashboardData }) {
   const k = data.kpis;
+  const last = data.range.to < todayIso() ? data.range.to : todayIso();
+  const dates = daysBetween(data.range.from, last);
+  const byAction = (a: string) => dailySeries(data.cod_daily, dates, (r) => (r.cs_action === a ? r.total : 0));
   const orders = data.orders_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const calls = data.calls_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
@@ -12,17 +15,19 @@ export function Calls({ data }: { data: DashboardData }) {
   return (
     <>
       <KpiRow>
-        <Kpi label="Order count" value={k.orders} />
-        <Kpi label="COD orders" value={k.cod} tone="cod" />
-        <Kpi label="Prepaid orders" value={k.prepaid} tone="prepaid" />
-        <Kpi label="Under review" value={k.under_review} tone="warn" />
-        <Kpi label="Order processed (CS)" value={k.cs_processed} tone="good" />
-        <Kpi label="Order cancel (CS)" value={k.cs_cancel} tone="bad" />
-        <Kpi label="Call done on order date" value={k.called_orders} hint="Orders in this range that have a call" />
-        <Kpi label="Call done on calling date" value={k.calls_on_date} hint="Calls made in this range" />
+        <Kpi label="Order count" value={k.orders} series={dailySeries(data.orders_daily, dates, (r) => r.total)} />
+        <Kpi label="COD orders" value={k.cod} tone="cod" series={dailySeries(data.orders_daily, dates, (r) => r.cod)} />
+        <Kpi label="Prepaid orders" value={k.prepaid} tone="prepaid" series={dailySeries(data.orders_daily, dates, (r) => r.prepaid)} />
+        <Kpi label="Calls made" value={k.calls_on_date} series={dailySeries(data.calls_daily, dates, (r) => r.calls)} note="by calling date" />
+      </KpiRow>
+      <KpiRow>
+        <Kpi label="Order processed (CS)" value={k.cs_processed} tone="good" series={byAction('Processed')} note={`${pct(k.cs_processed, k.cod)} of COD`} />
+        <Kpi label="Order cancel (CS)" value={k.cs_cancel} tone="bad" series={byAction('Cancel')} note={`${pct(k.cs_cancel, k.cod)} of COD`} />
+        <Kpi label="Under review" value={k.under_review} tone="warn" series={byAction('Under Review')} note={`${pct(k.under_review, k.cod)} of COD`} />
+        <Kpi label="Orders called" value={k.called_orders} note={`${pct(k.called_orders, k.cod)} of COD · by order date`} />
       </KpiRow>
 
-      <div className="grid-3">
+      <div className="grid-2">
         <DataTable
           title="Daily orders count"
           rows={orders}
@@ -46,7 +51,9 @@ export function Calls({ data }: { data: DashboardData }) {
             { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
           ]}
         />
-        <DataTable
+      </div>
+
+      <DataTable
           title="Call record with status"
           rows={status}
           totals
@@ -55,12 +62,11 @@ export function Calls({ data }: { data: DashboardData }) {
           csvName="call-status.csv"
           cols={[
             { key: 'day', label: 'Calling date', csv: (r) => r.date },
-            { key: 'reason', label: 'Reason to call', width: '150px' },
+            { key: 'reason', label: 'Reason to call' },
             { key: 'action', label: 'Call status', render: (r) => <Tag value={r.action === '(blank)' ? null : r.action} /> },
             { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
           ]}
         />
-      </div>
 
       <DataTable
         title="Under review orders"

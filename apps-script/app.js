@@ -477,8 +477,18 @@ var DashboardApp = function (config) {
     ScriptApp.newTrigger('tick').timeBased().everyMinutes(10).create();
   }
 
+  // The /exec link of the web app. ScriptApp.getService().getUrl() can give the /dev test link, which only
+  // works inside the editor, so a /dev link is never used; the dashboard saves the real one (setWebAppUrl).
+  function webAppUrl() {
+    var saved = props.getProperty('WEB_APP_URL');
+    if (saved) return saved;
+    var url = '';
+    try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { /* not deployed */ }
+    return /\/exec$/.test(url) ? url : '';
+  }
+
   function connectLink() {
-    var webApp = ScriptApp.getService().getUrl() || '';
+    var webApp = webAppUrl();
     var data = JSON.stringify({ u: supabaseUrl, k: keys().publishable, a: webApp });
     var enc = Utilities.base64EncodeWebSafe(data, Utilities.Charset.UTF_8).replace(/=+$/, '');
     return String(config.dashboardUrl).replace(/\/?$/, '/') + '#connect=' + enc;
@@ -532,10 +542,9 @@ var DashboardApp = function (config) {
     installTriggers();
     console.log('3/4 Automatic sync every 10 minutes: on.');
     console.log('4/4 First sync: ' + JSON.stringify(tick()));
-    if (!ScriptApp.getService().getUrl()) {
-      console.log('Next: Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone), then run setup again to get your dashboard link.');
-    } else {
-      console.log('Open your dashboard with this link (share it with your team, it holds no secrets):\n' + connectLink());
+    console.log('Open your dashboard with this link (share it with your team, it holds no secrets):\n' + connectLink());
+    if (!webAppUrl()) {
+      console.log('Then: in Apps Script open Deploy > Manage deployments, copy the Web app URL (it ends with /exec) and paste it in the dashboard under Settings > Apps Script web app URL.');
     }
   }
 
@@ -574,6 +583,13 @@ var DashboardApp = function (config) {
 
   var ACTIONS = {
     status: function () { return status(); },
+
+    setWebAppUrl: function (p) {
+      var url = String(p.url || '').trim();
+      if (!/^https:\/\/script\.google\.com\/(a\/[^\/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url)) throw new Error('The web app link must end with /exec');
+      props.setProperty('WEB_APP_URL', url);
+      return { link: connectLink() };
+    },
 
     saveSheets: function (p) {
       ['calls', 'warehouse'].forEach(function (k) {

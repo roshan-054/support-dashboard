@@ -1,13 +1,33 @@
 import { fmtNum } from '../lib';
 
-export type Tone = 'neutral' | 'muted' | 'prepaid' | 'cod' | 'good' | 'warn' | 'bad';
+export type Tone = 'neutral' | 'prepaid' | 'cod' | 'good' | 'warn' | 'bad';
 
-export function Kpi({ label, value, tone = 'neutral', hint }: { label: string; value: number; tone?: Tone; hint?: string }) {
+/** Mini bar chart of a daily series (last 14 points), coloured by the tile's tone. */
+function Sparkbars({ series }: { series: number[] }) {
+  const pts = series.slice(-14);
+  if (pts.length < 2) return null;
+  const max = Math.max(1, ...pts);
+  const w = 5, gap = 3, h = 34;
   return (
-    <div className={`kpi kpi-${tone}`} title={hint}>
+    <svg className="spark" width={pts.length * (w + gap) - gap} height={h} aria-hidden="true">
+      {pts.map((v, i) => {
+        const bh = Math.max(2, Math.round((v / max) * h));
+        return <rect key={i} x={i * (w + gap)} y={h - bh} width={w} height={bh} rx={1.5} />;
+      })}
+    </svg>
+  );
+}
+
+export function Kpi(props: { label: string; value: number; tone?: Tone; note?: string; series?: number[]; title?: string }) {
+  const { label, value, tone = 'neutral', note, series } = props;
+  return (
+    <div className={`kpi kpi-${tone}`} title={props.title}>
       <div className="kpi-label">{label}</div>
-      <div className="kpi-value">{fmtNum(value)}</div>
-      {hint ? <div className="kpi-hint">{hint}</div> : null}
+      <div className="kpi-main">
+        <div className="kpi-value">{fmtNum(value)}</div>
+        {series ? <Sparkbars series={series} /> : null}
+      </div>
+      {note ? <div className="kpi-note">{note}</div> : null}
     </div>
   );
 }
