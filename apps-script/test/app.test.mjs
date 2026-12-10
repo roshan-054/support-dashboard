@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const ctx = vm.createContext({ Intl, Date, Object, String, Number, JSON, Math, isFinite, isNaN, Array });
 vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), ctx);
-const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink } = ctx;
+const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink, buildExtraRows, sourceSlug, orderKeyOf } = ctx;
 const TZ = 'Asia/Kolkata';
 const today = new Date('2026-12-10T10:00:00Z');
 
@@ -96,4 +96,25 @@ test('loader and app agree', () => {
   assert.ok(app.includes('order-dashboard-app') && app.includes('var DashboardApp'));
   for (const fn of ['setup', 'tick', 'doPost', 'connectLink']) assert.ok(new RegExp(fn + ':').test(app), fn);
   for (const k of ['SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN']) assert.match(loader, new RegExp(k + ": ''"));
+});
+
+test('extra sheets: any header, order key, empty rows skipped, customer details left out', () => {
+  const values = [
+    ['Order ID', 'Customer Name', 'Mobile No.', 'Template', 'Status', ''],
+    ['#OD-11409', 'Harish', '99841 34481', 'cod_confirm', 'Confirmed', 'x'],
+    ['', '', '', '', '', ''],
+    [' OD-11410 ', 'Asha', '9000000000', 'cod_confirm', 'No reply', ''],
+  ];
+  const out = buildExtraRows(values, 1, TZ, false);
+  assert.deepEqual(Array.from(out.header), ['Order ID', 'Template', 'Status']);
+  assert.equal(out.rows.length, 2);
+  assert.equal(out.rows[0].row_num, 2);
+  assert.equal(out.rows[0].order_key, '11409');
+  assert.equal(out.rows[1].row_num, 4);
+  assert.equal(out.rows[1].order_key, '11410');
+  assert.deepEqual(JSON.parse(JSON.stringify(out.rows[0].data)), { 'Order ID': '#OD-11409', Template: 'cod_confirm', Status: 'Confirmed' });
+  const withPersonal = buildExtraRows(values, 1, TZ, true);
+  assert.equal(withPersonal.rows[0].data['Customer Name'], 'Harish');
+  assert.equal(sourceSlug(' My AiSensy log! '), 'my_aisensy_log');
+  assert.equal(orderKeyOf(11409), '11409');
 });

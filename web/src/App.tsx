@@ -34,6 +34,26 @@ function pageFromHash(): Page {
   return PAGES.find((p) => p.id === id) ?? PAGES[0];
 }
 
+// Last dashboard answer, so a reload shows numbers at once while fresh ones load.
+const DATA_KEY = 'dashboard.lastData';
+function cachedData(r: Range): DashboardData | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+    return c && c.from === r.from && c.to === r.to ? c.data : null;
+  } catch { return null; }
+}
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', on);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', on); };
+  }, []);
+  return online;
+}
+
 function initialRange(): Range {
   try {
     const r = JSON.parse(sessionStorage.getItem('dashboard.range') || 'null');
@@ -61,7 +81,8 @@ export function App() {
 function Dashboard({ session }: { session: Session }) {
   const [page, setPage] = useState<Page>(pageFromHash());
   const [range, setRange] = useState<Range>(initialRange);
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [data, setData] = useState<DashboardData | null>(() => cachedData(initialRange()));
+  const online = useOnline();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [me, setMe] = useState<Staff | null>(null);
@@ -84,7 +105,9 @@ function Dashboard({ session }: { session: Session }) {
     setLoading(true);
     setError('');
     try {
-      setData(await loadDashboard(range.from, range.to));
+      const d = await loadDashboard(range.from, range.to);
+      setData(d);
+      try { localStorage.setItem(DATA_KEY, JSON.stringify({ from: range.from, to: range.to, data: d })); } catch { /* too big or blocked */ }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -94,6 +117,8 @@ function Dashboard({ session }: { session: Session }) {
 
   useEffect(() => {
     sessionStorage.setItem('dashboard.range', JSON.stringify(range));
+    const c = cachedData(range);
+    if (c) setData(c);
     load();
   }, [range, load]);
 
@@ -101,13 +126,26 @@ function Dashboard({ session }: { session: Session }) {
   const lastSync = data ? Object.values(data.sync).map((s) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
   const name = me?.name || session.user.email || '';
+  const syncList = data ? Object.values(data.sync) : [];
+  const syncError = syncList.some((x) => x.message?.startsWith('Error'));
+  const minsAgo = lastSync ? (Date.now() - new Date(lastSync).getTime()) / 60000 : Infinity;
+  const syncTone = !online || syncError ? 'bad' : minsAgo <= 30 ? 'good' : 'warn';
+  const syncText = !online ? 'Offline' : syncError ? 'Sync error' : minsAgo <= 30 ? 'Cloud synced' : lastSync ? 'Sync delayed' : 'Not synced yet';
 
   return (
     <div className={menuOpen ? 'layout menu-open' : 'layout'}>
       <aside className="sidebar">
         <div className="brand">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} />
-          <span>Order Status</span>
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={34} height={34} />
+          <div>
+            <div className="brand-name">Order Status</div>
+            <div className="brand-sub">Support Dashboard</div>
+          </div>
+        </div>
+        <div className="sync-line">
+          <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
+          <span>{syncText}</span>
+          <span className="sync-online">{online ? 'Online' : 'Offline'}</span>
         </div>
         <nav>
           <div className="nav-group">
@@ -116,6 +154,7 @@ function Dashboard({ session }: { session: Session }) {
               <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
                 <Icon name={p.icon} />
                 {p.label}
+                {page.id === p.id ? <span className="nav-chev"><Icon name="chevron" size={15} /></span> : null}
               </a>
             ))}
           </div>
@@ -144,14 +183,27 @@ function Dashboard({ session }: { session: Session }) {
           ) : null}
         </nav>
         <div className="sidebar-foot">
-          <div className="avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</div>
-          <div className="who">
-            <div className="who-name">{name}</div>
-            <div className="who-role">{me?.role ?? ''}</div>
+          <div className="foot-row">
+            <div className="who">
+              <div className="who-name" title={session.user.email ?? ''}>{name}</div>
+              <div className="who-role">{me?.role === 'admin' ? 'Admin' : me?.role === 'cs' ? 'Customer support' : me?.role ?? ''}</div>
+            </div>
+            {isAdmin ? (
+              <a className="icon-btn" href="#/sync" title="Settings" aria-label="Settings"><Icon name="gear" size={17} /></a>
+            ) : null}
+            <button
+              className="icon-btn theme-quick"
+              aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
+              onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
+            >
+              <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={17} />
+            </button>
+            <button className="icon-btn" title="Sign out" aria-label="Sign out" onClick={() => db().auth.signOut()}>
+              <Icon name="logout" size={17} />
+            </button>
           </div>
-          <button className="icon-btn" title="Sign out" aria-label="Sign out" onClick={() => db().auth.signOut()}>
-            <Icon name="logout" />
-          </button>
+          <div className="version">Version {__APP_VERSION__}</div>
         </div>
       </aside>
       <div className="scrim" onClick={() => setMenuOpen(false)} />
@@ -161,21 +213,21 @@ function Dashboard({ session }: { session: Session }) {
           <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
             <Icon name="menu" />
           </button>
-          <div>
-            <h1>{page.title ?? page.label}</h1>
-            <p className="sub">
-              {loading ? 'Loading…' : `Data synced ${fmtWhen(lastSync)}`}
-              {isReport ? <button className="link-btn" onClick={load} disabled={loading}>Refresh</button> : null}
-            </p>
+          <div className="page-title">
+            <h1><span className="title-icon"><Icon name={page.icon} size={20} /></span>{page.title ?? page.label}</h1>
           </div>
-          <button
-            className="icon-btn theme-quick"
-            aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
-            onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
-          >
-            <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={20} />
-          </button>
+          <div className="top-right">
+            {isReport ? (
+              <button className="ghost refresh-btn" onClick={load} disabled={loading} title="Load the latest numbers">
+                <span className={loading ? 'spin' : ''}><Icon name="refresh" size={15} /></span>
+                {loading ? 'Updating…' : 'Refresh'}
+              </button>
+            ) : null}
+            <span className={`pill pill-${syncTone}`} title={lastSync ? `Last sync ${new Date(lastSync).toLocaleString('en-IN')}` : undefined}>
+              <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
+              {!online ? 'Offline' : `Synced ${fmtWhen(lastSync)}`}
+            </span>
+          </div>
         </header>
 
         {isReport ? (
@@ -195,7 +247,9 @@ function Dashboard({ session }: { session: Session }) {
               {page.id === 'logistics' && <Logistics data={data} />}
             </div>
           ) : !error ? (
-            <p className="sub">Loading…</p>
+            <div className="skeleton" aria-label="Loading">
+              <div className="sk sk-row" /><div className="sk sk-row" /><div className="sk sk-big" />
+            </div>
           ) : null}
         </main>
       </div>
