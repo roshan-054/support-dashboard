@@ -9,7 +9,7 @@ type Status = {
   sheets: { calls: string; warehouse: string; extra?: ExtraSource[] };
   shopify: { store: string; mode: '' | 'token' | 'client'; token: string; clientId: string; includeCustomer: boolean };
   database: { index?: string[]; applied?: string[]; pending?: string[]; error?: string } | null;
-  schedule?: { everyMinutes: number; options: number[]; active: boolean };
+  schedule?: { everyMinutes: number; options: number[]; active: boolean; live?: number };
   lastRun: { at: string; result: unknown } | null;
   script: { version: string; loadedAt: string };
 };
@@ -65,7 +65,7 @@ function SyncSchedule({ status, onSaved }: { status: Status | null; onSaved: (s:
   return (
     <div className="schedule">
       <label className="inline">
-        Sync automatically
+        Catch-up sync
         <select value={pick} onChange={(e) => setPick(Number(e.target.value))} disabled={!status || !!act.busy}>
           {options.map((m) => <option key={m} value={m}>{everyLabel(m)}</option>)}
         </select>
@@ -79,7 +79,10 @@ function SyncSchedule({ status, onSaved }: { status: Status | null; onSaved: (s:
       </button>
       {status?.schedule && !status.schedule.active ? <span className="error">The automatic sync is off. Press Save to turn it on.</span> : null}
       <p className="sub">
-        Google only allows these steps. Faster syncs use more of the daily Apps Script run time that Google allows, so 5 or 10 minutes is a good balance.
+        {status?.schedule?.live
+          ? `Live sync is on for ${status.schedule.live} sheet${status.schedule.live > 1 ? 's' : ''}: an edit reaches the dashboard within seconds. This timer is only the catch-up for changes made by other tools (imports, scripts).`
+          : 'Live sync (edits reach the dashboard within seconds) switches on at the next sync run.'}{' '}
+        Google only allows these steps; 10 minutes is a good catch-up.
       </p>
       <Msg msg={act.msg} />
     </div>
@@ -128,9 +131,25 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
   }, [section, setStatus]);
 
   const needsStatus = section !== 'connection' && section !== 'users';
+  // Settings come straight from the database (Apps Script copies them there after every sync and change).
+  // Apps Script is asked only when the database has no copy yet (first run after this update).
   useEffect(() => {
-    if (conn.webAppUrl && needsStatus) loadStatus();
-  }, [conn.webAppUrl, loadStatus, needsStatus]);
+    if (!needsStatus) return;
+    let alive = true;
+    db().from('app_settings').select('data').eq('id', 1).maybeSingle().then(({ data, error }) => {
+      if (!alive) return;
+      if (!error && data?.data) setStatus(data.data as Status);
+      else if (conn.webAppUrl) loadStatus();
+    });
+    const ch = db()
+      .channel('app-settings')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, (msg) => {
+        const row = msg.new as { data?: Status } | undefined;
+        if (row?.data) setStatus(row.data);
+      })
+      .subscribe();
+    return () => { alive = false; db().removeChannel(ch); };
+  }, [conn.webAppUrl, loadStatus, needsStatus, setStatus]);
 
   function saveWebApp() {
     const url = webApp.trim();
@@ -216,7 +235,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
 
       {needsStatus && conn.webAppUrl && (refreshing || statusError) ? (
         <p className={statusError ? 'error status-line' : 'sub status-line'}>
-          {statusError ? <>{statusError} <button className="link-btn" onClick={loadStatus}>Try again</button></> : status ? 'Checking Apps Script for the latest settings…' : 'Fetching settings from Apps Script (first time only)…'}
+          {statusError ? <>{statusError} <button className="link-btn" onClick={loadStatus}>Try again</button></> : status ? 'Checking for the latest settings…' : 'Fetching settings (first time only)…'}
         </p>
       ) : null}
       {section === 'users' ? <Users /> : null}

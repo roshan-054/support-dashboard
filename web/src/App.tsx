@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
 import { loadConnection } from './config';
@@ -105,8 +105,8 @@ function Dashboard({ session }: { session: Session }) {
     return () => window.removeEventListener('staff-changed', loadMe);
   }, [session.user.id]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet?: boolean) => {
+    if (!quiet) setLoading(true);
     setError('');
     try {
       const d = await loadDashboard(range.from, range.to);
@@ -118,6 +118,29 @@ function Dashboard({ session }: { session: Session }) {
       setLoading(false);
     }
   }, [range]);
+
+  // Live: Apps Script writes sync_state when new data lands; reload the numbers (quietly) when it does.
+  const [live, setLive] = useState(false);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ch = db()
+      .channel('sync-state')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sync_state' }, (msg) => {
+        const row = msg.new as { source?: string; synced_at?: string; rows?: number | null; message?: string | null } | undefined;
+        if (!row?.source) return;
+        if (row.source === 'heartbeat') {
+          // nothing new, only "still syncing": update the time shown, no reload
+          setData((d) => (d ? { ...d, sync: { ...d.sync, heartbeat: { at: row.synced_at ?? new Date().toISOString(), rows: null, message: 'ok' } } } : d));
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => loadRef.current(true), 1500);
+      })
+      .subscribe((st) => setLive(st === 'SUBSCRIBED'));
+    return () => { clearTimeout(timer); db().removeChannel(ch); };
+  }, []);
 
   useEffect(() => {
     sessionStorage.setItem('dashboard.range', JSON.stringify(range));
@@ -219,14 +242,14 @@ function Dashboard({ session }: { session: Session }) {
           </div>
           <div className="top-right">
             {isReport ? (
-              <button className="ghost refresh-btn" onClick={load} disabled={loading} title="Load the latest numbers">
+              <button className="ghost refresh-btn" onClick={() => load()} disabled={loading} title="Load the latest numbers">
                 <span className={loading ? 'spin' : ''}><Icon name="refresh" size={15} /></span>
                 {loading ? 'Updating…' : 'Refresh'}
               </button>
             ) : null}
             <span className={`pill pill-${syncTone}`} title={lastSync ? `Last sync ${new Date(lastSync).toLocaleString('en-IN')}` : undefined}>
               <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
-              {!online ? 'Offline' : `Synced ${fmtWhen(lastSync)}`}
+              {!online ? 'Offline' : `${live ? 'Live · ' : ''}Synced ${fmtWhen(lastSync)}`}
             </span>
           </div>
         </header>

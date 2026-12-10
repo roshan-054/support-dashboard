@@ -516,7 +516,9 @@ var DashboardApp = function (config) {
         page.nodes.forEach(function (n) { if (n.updatedAt > newest) newest = n.updatedAt; });
         total += rows.length;
         // save progress after every page, so a long first sync continues where it stopped
-        setState('shopify:orders', { cursor: newest, rows: total, message: page.pageInfo.hasNextPage ? 'in progress' : 'ok' });
+        if (rows.length || page.pageInfo.hasNextPage) {
+          setState('shopify:orders', { cursor: newest, rows: total, message: page.pageInfo.hasNextPage ? 'in progress' : 'ok' });
+        }
         more = page.pageInfo.hasNextPage;
         after = page.pageInfo.endCursor;
         var t = json.extensions && json.extensions.cost && json.extensions.cost.throttleStatus;
@@ -531,18 +533,54 @@ var DashboardApp = function (config) {
 
   // ---- Scheduled run -------------------------------------------------------------------------
 
+  // Runs on the timer (catch-up) and, within seconds, whenever someone edits a synced sheet
+  // (the sheets get an "on change" trigger that calls tick). Edits that arrive while a sync is
+  // running are queued and picked up by the same run.
+  var TRIGGERS_VERSION = '2';
+
   function tick() {
     var lock = LockService.getScriptLock();
-    if (!lock.tryLock(1000)) return 'already running';
-    var out = {};
+    if (!lock.tryLock(1000)) { props.setProperty('SYNC_PENDING', '1'); return 'queued (a sync is running)'; }
+    var out = {}, started = Date.now();
     try {
-      try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
-      out.sheets = syncSheets();
-      try { out.shopify = syncShopify(); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
+      if (props.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {
+        try { installTriggers(); } catch (e) { out.triggers = 'Error: ' + e.message; console.error(e); }
+      }
+      var now = Date.now();
+      // database updates: at most every 5 minutes
+      if (now - Number(props.getProperty('LAST_MIGRATION_CHECK') || 0) > 5 * 60000) {
+        try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
+        props.setProperty('LAST_MIGRATION_CHECK', String(now));
+      }
+      do {
+        props.deleteProperty('SYNC_PENDING');
+        out.sheets = syncSheets();
+      } while (props.getProperty('SYNC_PENDING') && Date.now() - started < 200000);
+      // Shopify: at most once a minute (edits in the sheets can fire many runs)
+      if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > 60000) {
+        try { out.shopify = syncShopify(Math.max(30000, 280000 - (Date.now() - started))); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
+        props.setProperty('LAST_SHOPIFY_RUN', String(Date.now()));
+      }
       props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: out }));
+      try { setState('heartbeat', { message: 'ok' }); } catch (e) { /* table may be missing on the very first run */ }
+      publishSettings();
       return out;
     } finally {
       lock.releaseLock();
+    }
+  }
+
+  /** Copy the non-secret settings into Supabase, so the dashboard reads them from the database. */
+  function publishSettings(withDatabase) {
+    try {
+      var s = status(!withDatabase);
+      if (!withDatabase) {
+        var old = rest('get', 'app_settings?id=eq.1&select=data', null, 'return=representation') || [];
+        s.database = (old[0] && old[0].data && old[0].data.database) || null;
+      }
+      rest('post', 'app_settings?on_conflict=id', [{ id: 1, data: s, updated_at: new Date().toISOString() }], 'resolution=merge-duplicates,return=minimal');
+    } catch (e) {
+      console.error('publishSettings: ' + e.message);
     }
   }
 
@@ -563,6 +601,21 @@ var DashboardApp = function (config) {
     var b = ScriptApp.newTrigger('tick').timeBased();
     (m < 60 ? b.everyMinutes(m) : b.everyHours(m / 60)).create();
     props.setProperty('SYNC_EVERY_MIN', String(m));
+    // near real time: every synced sheet calls tick when someone changes it
+    var ids = {};
+    ['CALLS_SHEET_ID', 'WAREHOUSE_SHEET_ID'].forEach(function (k) { var id = props.getProperty(k); if (id) ids[id] = true; });
+    extraSources().forEach(function (x) { if (x.sheetId) ids[x.sheetId] = true; });
+    var live = [];
+    Object.keys(ids).forEach(function (id) {
+      try {
+        ScriptApp.newTrigger('tick').forSpreadsheet(id).onChange().create();
+        live.push(id);
+      } catch (e) {
+        console.error('Live sync trigger for ' + id + ': ' + e.message);
+      }
+    });
+    props.setProperty('LIVE_SHEETS', JSON.stringify(live));
+    props.setProperty('TRIGGERS_VERSION', TRIGGERS_VERSION);
     return m;
   }
 
@@ -666,7 +719,7 @@ var DashboardApp = function (config) {
         includeCustomer: props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1'
       },
       database: mig,
-      schedule: { everyMinutes: syncEvery(), options: SYNC_STEPS, active: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tick'; }) },
+      schedule: { everyMinutes: syncEvery(), options: SYNC_STEPS, live: JSON.parse(props.getProperty('LIVE_SHEETS') || '[]').length, active: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tick'; }) },
       lastRun: lastRun ? JSON.parse(lastRun) : null,
       script: { version: config.version || '', loadedAt: config.loadedAt || '' }
     };
@@ -683,6 +736,7 @@ var DashboardApp = function (config) {
     },
 
     saveSheets: function (p) {
+      props.deleteProperty('TRIGGERS_VERSION'); // re-create the live sync triggers on the next run
       ['calls', 'warehouse'].forEach(function (k) {
         if (p[k] === undefined) return;
         var id = sheetIdFromLink(p[k]);
@@ -719,6 +773,7 @@ var DashboardApp = function (config) {
     },
 
     addSource: function (p) {
+      props.deleteProperty('TRIGGERS_VERSION'); // re-create the live sync triggers on the next run
       var name = sourceSlug(p.name);
       if (!name) throw new Error('Give the sheet a short name, e.g. aisensy');
       var id = sheetIdFromLink(p.link);
@@ -738,6 +793,7 @@ var DashboardApp = function (config) {
     },
 
     removeSource: function (p) {
+      props.deleteProperty('TRIGGERS_VERSION'); // re-create the live sync triggers on the next run
       var name = sourceSlug(p.name);
       props.setProperty('EXTRA_SOURCES', JSON.stringify(extraSources().filter(function (x) { return x.name !== name; })));
       props.deleteProperty('HASH_extra_' + name);
@@ -802,7 +858,12 @@ var DashboardApp = function (config) {
     var detail = body.action === 'runSql' ? body.sql : (body.action === 'saveShopify' ? 'store ' + (body.store || '') : JSON.stringify({ email: body.email, role: body.role, userId: body.userId, minutes: body.minutes }));
     try {
       var result = fn(body);
-      if (body.action !== 'status') log(me.email, body.action, detail, true);
+      if (body.action !== 'status') {
+        log(me.email, body.action, detail, true);
+        publishSettings(body.action === 'applyUpdates' || body.action === 'runSql');
+      } else {
+        publishSettings(!body.lite);
+      }
       return result;
     } catch (e) {
       log(me.email, body.action, detail + '\n' + e.message, false);
