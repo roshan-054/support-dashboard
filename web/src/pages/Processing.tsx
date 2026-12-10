@@ -1,19 +1,42 @@
+import { useState } from 'react';
 import type { DashboardData, OrderLine } from '../api';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
-import { DataTable, Tag, type Col } from '../components/Table';
+import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
+import { Icon } from '../components/Icon';
 import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
 
 const orderCols = (withResponse: boolean): Col<OrderLine & Record<string, unknown>>[] => [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
   { key: 'order_name', label: 'Order ID' },
-  { key: 'cs_action', label: 'CS action', render: (r) => <Tag value={r.cs_action} /> },
+  { key: 'cs_action', label: 'CS action', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
   { key: 'call_attempt', label: 'Call attempt' },
   { key: 'call_done_by', label: 'Call done by' },
   { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
   ...(withResponse ? [{ key: 'customer_response', label: 'Customer response' } as Col<OrderLine & Record<string, unknown>>] : []),
-  { key: 'wh_remark', label: 'Warehouse remark' },
+  { key: 'wh_remark', label: 'Warehouse remark', remark: true, width: '360px' },
 ];
+
+/** A pick in a status table: a date, or a date plus one CS action ('' = not attempted). */
+type Pick = { date: string; action?: string } | null;
+
+function samePick(a: Pick, b: Pick) {
+  return !!a && !!b && a.date === b.date && a.action === b.action;
+}
+
+function FilterNote({ pick, onClear }: { pick: Pick; onClear: () => void }) {
+  if (!pick) return null;
+  return (
+    <span className="filter-note">
+      Showing {fmtDate(pick.date)}{pick.action !== undefined ? ` · ${pick.action || NOT_ATTEMPTED}` : ''}
+      <button onClick={onClear} aria-label="Clear filter"><Icon name="x" size={12} /> Clear</button>
+    </span>
+  );
+}
+
+function scrollTo(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+}
 
 export function Processing({ data }: { data: DashboardData }) {
   const k = data.kpis;
@@ -27,6 +50,15 @@ export function Processing({ data }: { data: DashboardData }) {
   const chartDays = dates.map((d, i) => ({ date: d, cod: s.cod[i], prepaid: s.prepaid[i] }));
   const prepaid = data.prepaid_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const cod = data.cod_daily.map((r) => ({ ...r, day: fmtDate(r.date), action: r.cs_action ?? '' }));
+  const [codPick, setCodPick] = useState<Pick>(null);
+  const [prepPick, setPrepPick] = useState<Pick>(null);
+
+  const codRows = (data.cod_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
+    (r) => !codPick || (r.order_date === codPick.date && (codPick.action === undefined || (r.cs_action ?? '') === codPick.action)),
+  );
+  const prepRows = (data.prepaid_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
+    (r) => !prepPick || r.order_date === prepPick.date,
+  );
 
   return (
     <>
@@ -70,6 +102,13 @@ export function Processing({ data }: { data: DashboardData }) {
           subtitle="By order date. Processed = the order is in the warehouse sheet with a status or courier."
           rows={prepaid}
           totals
+          clickHint="Click a date to see its unprocessed orders below."
+          onCellClick={(r) => {
+            const next = { date: r.date };
+            setPrepPick(samePick(prepPick, next) ? null : next);
+            scrollTo('prepaid-np');
+          }}
+          selected={(r) => prepPick?.date === r.date}
           csvName="prepaid-processed-status.csv"
           cols={[
             { key: 'day', label: 'Order date', csv: (r) => r.date },
@@ -83,10 +122,19 @@ export function Processing({ data }: { data: DashboardData }) {
           rows={cod}
           totals
           groupFirst
+          clickHint="Click a date, or a CS action within a date, to filter the COD list below."
+          onCellClick={(r, col) => {
+            const next: Pick = col === 'day' ? { date: r.date } : { date: r.date, action: r.action };
+            setCodPick(samePick(codPick, next) ? null : next);
+            scrollTo('cod-np');
+          }}
+          selected={(r, col) =>
+            !!codPick && codPick.date === r.date && (col === 'day' ? codPick.action === undefined : codPick.action === r.action)
+          }
           csvName="cod-processed-status.csv"
           cols={[
             { key: 'day', label: 'Order date', csv: (r) => r.date },
-            { key: 'action', label: 'CS action', render: (r) => <Tag value={r.cs_action} /> },
+            { key: 'action', label: 'CS action', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
             { key: 'total', label: 'Total COD orders', num: true, heat: 'blue' },
             { key: 'processed', label: 'COD processed', num: true, heat: 'orange' },
           ]}
@@ -94,24 +142,30 @@ export function Processing({ data }: { data: DashboardData }) {
       </div>
 
       <div className="grid-2">
+        <div id="prepaid-np" className="anchor">
         <DataTable
           title="Prepaid orders not processed"
-          rows={data.prepaid_not_processed as (OrderLine & Record<string, unknown>)[]}
+          filterNote={prepPick ? <FilterNote pick={prepPick} onClear={() => setPrepPick(null)} /> : undefined}
+          rows={prepRows}
           cols={orderCols(false)}
           pageSize={50}
           search
           csvName="prepaid-not-processed.csv"
-          empty="Every prepaid order in this range is processed."
+          empty={prepPick ? 'No unprocessed prepaid orders for this date.' : 'Every prepaid order in this range is processed.'}
         />
+        </div>
+        <div id="cod-np" className="anchor">
         <DataTable
           title="COD orders not processed"
-          rows={data.cod_not_processed as (OrderLine & Record<string, unknown>)[]}
+          filterNote={codPick ? <FilterNote pick={codPick} onClear={() => setCodPick(null)} /> : undefined}
+          rows={codRows}
           cols={orderCols(true)}
           pageSize={50}
           search
           csvName="cod-not-processed.csv"
-          empty="Every COD order in this range is processed."
+          empty={codPick ? 'No unprocessed COD orders for this selection.' : 'Every COD order in this range is processed.'}
         />
+        </div>
       </div>
     </>
   );

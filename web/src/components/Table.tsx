@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Icon } from './Icon';
 import { downloadCsv, fmtNum } from '../lib';
 
 export type Col<T> = {
@@ -10,6 +11,7 @@ export type Col<T> = {
   csv?: (row: T) => unknown;
   width?: string;
   sum?: false;              // leave out of the totals row
+  remark?: boolean;         // show the text as a highlighted note
 };
 
 /** A table with optional heat shading, totals row, row grouping (first column), paging and CSV download. */
@@ -24,10 +26,26 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   csvName?: string;
   empty?: string;
   search?: boolean;
+  /** Click on a cell: lets a page filter other tables. */
+  onCellClick?: (row: T, col: keyof T & string) => void;
+  selected?: (row: T, col: keyof T & string) => boolean;
+  clickHint?: string;
+  filterNote?: ReactNode;
 }) {
   const { rows, cols, pageSize = 0 } = props;
   const [shown, setShown] = useState(pageSize || Infinity);
   const [q, setQ] = useState('');
+  const [full, setFull] = useState(false);
+
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', onKey);
+    document.body.classList.add('no-scroll');
+    return () => { window.removeEventListener('keydown', onKey); document.body.classList.remove('no-scroll'); };
+  }, [full]);
+
+  useEffect(() => setShown(pageSize || Infinity), [rows, pageSize]);
 
   const filtered = useMemo(() => {
     if (!q.trim()) return rows;
@@ -41,14 +59,28 @@ export function DataTable<T extends Record<string, unknown>>(props: {
     return m;
   }, [filtered, cols]);
 
-  const visible = filtered.slice(0, shown);
+  const visible = full ? filtered : filtered.slice(0, shown);
 
-  return (
-    <section className="card">
+  // Group bands: rows that share the first column alternate between two shades.
+  const bands = useMemo(() => {
+    const out: number[] = [];
+    let b = 0;
+    visible.forEach((r, i) => {
+      if (i > 0 && visible[i - 1][cols[0].key] !== r[cols[0].key]) b ^= 1;
+      out.push(b);
+    });
+    return out;
+  }, [visible, cols]);
+
+  const clickable = !!props.onCellClick;
+
+  const table = (
+    <section className={full ? 'card card-full' : 'card'} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? props.title : undefined}>
       <header className="card-head">
         <div>
           <h2>{props.title}</h2>
           {props.subtitle ? <p className="sub">{props.subtitle}</p> : null}
+          {props.filterNote ? <div className="filter-note">{props.filterNote}</div> : clickable && props.clickHint ? <p className="sub hint">{props.clickHint}</p> : null}
         </div>
         <div className="card-tools">
           {props.search ? (
@@ -68,6 +100,9 @@ export function DataTable<T extends Record<string, unknown>>(props: {
               Download CSV
             </button>
           ) : null}
+          <button className="ghost icon-btn" onClick={() => setFull((v) => !v)} title={full ? 'Close full screen (Esc)' : 'Full screen'} aria-label={full ? 'Close full screen' : 'Open full screen'}>
+            <Icon name={full ? 'shrink' : 'expand'} size={16} />
+          </button>
         </div>
       </header>
       <div className="table-wrap">
@@ -91,7 +126,14 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                 const first = cols[0].key;
                 const sameAsPrev = props.groupFirst && i > 0 && visible[i - 1][first] === r[first];
                 return (
-                  <tr key={i} className={props.groupFirst && !sameAsPrev && i > 0 ? 'group-start' : ''}>
+                  <tr
+                    key={i}
+                    className={[
+                      props.groupFirst && !sameAsPrev && i > 0 ? 'group-start' : '',
+                      props.groupFirst && bands[i] ? 'band' : '',
+                      clickable ? 'clickable' : '',
+                    ].join(' ').trim() || undefined}
+                  >
                     {cols.map((c, ci) => {
                       const v = r[c.key];
                       const hidden = ci === 0 && sameAsPrev;
@@ -99,14 +141,16 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                         ...(c.heat ? { ['--heat' as string]: `${Math.round(((Number(v) || 0) / max[c.key]) * 100)}%` } : {}),
                         ...(c.width ? { maxWidth: c.width } : {}),
                       } as React.CSSProperties;
+                      const sel = !hidden && props.selected?.(r, c.key);
                       return (
                         <td
                           key={c.key}
-                          className={[c.num ? 'num' : '', c.heat ? `heat heat-${c.heat}` : ''].join(' ').trim() || undefined}
+                          className={[c.num ? 'num' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
+                          onClick={clickable ? () => props.onCellClick!(r, c.key) : undefined}
                           style={style}
                           title={c.heat ? `${c.label}: ${fmtNum(Number(v))}` : typeof v === 'string' && v.length > 30 ? v : undefined}
                         >
-                          {hidden ? '' : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : (v as ReactNode) ?? ''}
+                          {hidden ? '' : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
                         </td>
                       );
                     })}
@@ -128,7 +172,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           ) : null}
         </table>
       </div>
-      {filtered.length > visible.length ? (
+      {!full && filtered.length > visible.length ? (
         <div className="more">
           Showing {fmtNum(visible.length)} of {fmtNum(filtered.length)}
           <button className="ghost" onClick={() => setShown((s) => s + (pageSize || 50))}>Show more</button>
@@ -137,10 +181,19 @@ export function DataTable<T extends Record<string, unknown>>(props: {
       ) : null}
     </section>
   );
+
+  return full ? (
+    <>
+      <div className="card-backdrop" onClick={() => setFull(false)} />
+      {table}
+    </>
+  ) : table;
 }
 
+export const NOT_ATTEMPTED = 'Not attempted';
+
 export function Tag({ value }: { value: string | null | undefined }) {
-  if (!value) return <span className="tag tag-none">—</span>;
+  if (!value) return <span className="tag tag-idle">{NOT_ATTEMPTED}</span>;
   const v = value.toLowerCase();
   const tone = v.includes('cancel') ? 'bad' : v.includes('review') ? 'warn' : v.includes('process') ? 'good' : 'none';
   const icon = tone === 'bad' ? '✕' : tone === 'warn' ? '!' : tone === 'good' ? '✓' : '';

@@ -2,7 +2,7 @@
 // Support dashboard: everything that runs in Google Apps Script. Downloaded and run by apps-script/Code.gs
 // (the loader pasted once into Apps Script), so changes pushed to GitHub reach the script by themselves.
 //
-//  - Every 10 minutes: database updates (supabase/migrations), sheet sync, Shopify order sync.
+//  - On a schedule (every 10 minutes unless changed in Settings > Data sync): database updates (supabase/migrations), sheet sync, Shopify order sync.
 //  - Web app (doPost): admin actions from the dashboard Settings page: Shopify token, sheet links,
 //    users, sync now, apply database updates, run SQL. Every call is checked against the signed-in
 //    person's Supabase login and their role in the staff table.
@@ -470,11 +470,24 @@ var DashboardApp = function (config) {
     }
   }
 
-  function installTriggers() {
+  // Apps Script time triggers only allow these steps: every 1/5/10/15/30 minutes or 1/2/4/6/8/12 hours.
+  var SYNC_STEPS = [1, 5, 10, 15, 30, 60, 120, 240, 360, 480, 720];
+
+  function syncEvery() {
+    var m = Number(props.getProperty('SYNC_EVERY_MIN'));
+    return SYNC_STEPS.indexOf(m) >= 0 ? m : 10;
+  }
+
+  function installTriggers(minutes) {
+    var m = minutes || syncEvery();
+    if (SYNC_STEPS.indexOf(m) < 0) throw new Error('Pick one of: ' + SYNC_STEPS.join(', ') + ' minutes');
     ScriptApp.getProjectTriggers().forEach(function (t) {
       if (t.getHandlerFunction() === 'tick') ScriptApp.deleteTrigger(t);
     });
-    ScriptApp.newTrigger('tick').timeBased().everyMinutes(10).create();
+    var b = ScriptApp.newTrigger('tick').timeBased();
+    (m < 60 ? b.everyMinutes(m) : b.everyHours(m / 60)).create();
+    props.setProperty('SYNC_EVERY_MIN', String(m));
+    return m;
   }
 
   // The /exec link of the web app. ScriptApp.getService().getUrl() can give the /dev test link, which only
@@ -539,8 +552,8 @@ var DashboardApp = function (config) {
         console.log('2/4 Admin login created. Email: ' + u.email + '   Password: ' + u.password + '   (change it in Settings > Users)');
       }
     }
-    installTriggers();
-    console.log('3/4 Automatic sync every 10 minutes: on.');
+    var every = installTriggers();
+    console.log('3/4 Automatic sync every ' + every + ' minutes: on.');
     console.log('4/4 First sync: ' + JSON.stringify(tick()));
     console.log('Open your dashboard with this link (share it with your team, it holds no secrets):\n' + connectLink());
     if (!webAppUrl()) {
@@ -576,6 +589,7 @@ var DashboardApp = function (config) {
         includeCustomer: props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1'
       },
       database: mig,
+      schedule: { everyMinutes: syncEvery(), options: SYNC_STEPS, active: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tick'; }) },
       lastRun: lastRun ? JSON.parse(lastRun) : null,
       script: { version: config.version || '', loadedAt: config.loadedAt || '' }
     };
@@ -627,6 +641,11 @@ var DashboardApp = function (config) {
 
     syncNow: function () { return { result: tick() }; },
 
+    setSyncEvery: function (p) {
+      installTriggers(Number(p.minutes));
+      return status();
+    },
+
     resyncSheets: function () {
       SOURCES.forEach(function (s) { props.deleteProperty('HASH_' + s.table); });
       return { result: syncSheets() };
@@ -668,7 +687,7 @@ var DashboardApp = function (config) {
     if (me.role !== 'admin') throw new Error('Only admins can do this');
     var fn = ACTIONS[body.action];
     if (!fn) throw new Error('Unknown action');
-    var detail = body.action === 'runSql' ? body.sql : (body.action === 'saveShopify' ? 'store ' + (body.store || '') : JSON.stringify({ email: body.email, role: body.role, userId: body.userId }));
+    var detail = body.action === 'runSql' ? body.sql : (body.action === 'saveShopify' ? 'store ' + (body.store || '') : JSON.stringify({ email: body.email, role: body.role, userId: body.userId, minutes: body.minutes }));
     try {
       var result = fn(body);
       if (body.action !== 'status') log(me.email, body.action, detail, true);
