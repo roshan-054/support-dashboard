@@ -41,6 +41,34 @@ function RemarkCount({ rows }: { rows: { wh_remark?: string | null }[] }) {
   return n ? <span className="remark-count"><span className="remark-dot" aria-hidden="true" />{n} with a warehouse remark</span> : null;
 }
 
+/** Quick filter on a not-processed list by confirmation status, with counts. */
+const CONF_CHIPS: { key: string; label: string; test: (a: string | null) => boolean }[] = [
+  { key: 'all', label: 'All', test: () => true },
+  { key: 'none', label: NOT_ATTEMPTED, test: (a) => !a },
+  { key: 'Under Review', label: 'Under review', test: (a) => a === 'Under Review' },
+  { key: 'Cancel', label: 'Cancel', test: (a) => a === 'Cancel' },
+  { key: 'Processed', label: 'Processed', test: (a) => a === 'Processed' },
+  { key: 'other', label: 'Other', test: (a) => !!a && !['Under Review', 'Cancel', 'Processed'].includes(a) },
+];
+function confTest(key: string) {
+  return (CONF_CHIPS.find((c) => c.key === key) ?? CONF_CHIPS[0]).test;
+}
+function ConfChips({ rows, value, onChange }: { rows: { cs_action: string | null }[]; value: string; onChange: (k: string) => void }) {
+  return (
+    <>
+      {CONF_CHIPS.map((c) => {
+        const n = rows.filter((r) => c.test(r.cs_action)).length;
+        if (!n && c.key !== 'all' && c.key !== value) return null;
+        return (
+          <button key={c.key} className={value === c.key ? 'chip on' : 'chip'} onClick={() => onChange(c.key)}>
+            {c.label} <span className="chip-n">{n}</span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 function scrollTo(id: string) {
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
 }
@@ -145,12 +173,16 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
   const drill = useDrill(data.range.from, data.range.to);
   const [prepPick, setPrepPick] = useState<Pick>(null);
 
-  const codRows = (data.cod_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
+  const [codConf, setCodConf] = useState('all');
+  const [prepConf, setPrepConf] = useState('all');
+  const codPicked = (data.cod_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
     (r) => !codPick || (r.order_date === codPick.date && (codPick.action === undefined || (r.cs_action ?? '') === codPick.action)),
   );
-  const prepRows = (data.prepaid_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
+  const prepPicked = (data.prepaid_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
     (r) => !prepPick || r.order_date === prepPick.date,
   );
+  const codRows = codPicked.filter((r) => confTest(codConf)(r.cs_action));
+  const prepRows = prepPicked.filter((r) => confTest(prepConf)(r.cs_action));
 
   return (
     <>
@@ -255,13 +287,14 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           title="Prepaid orders not processed"
           filterNote={prepPick ? <FilterNote pick={prepPick} onClear={() => setPrepPick(null)} /> : undefined}
           rows={prepRows}
+          chips={<ConfChips rows={prepPicked} value={prepConf} onChange={setPrepConf} />}
           rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
           footNote={<RemarkCount rows={prepRows} />}
           cols={orderCols(false)}
           pageSize={50}
           search
           csvName="prepaid-not-processed.csv"
-          empty={prepPick ? 'No unprocessed prepaid orders for this date.' : 'Every prepaid order in this range is processed.'}
+          empty={prepPick || prepConf !== 'all' ? 'No unprocessed prepaid orders for this selection.' : 'Every prepaid order in this range is processed.'}
         />
         </div>
         <div id="cod-np" className="anchor">
@@ -269,13 +302,14 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           title="COD orders not processed"
           filterNote={codPick ? <FilterNote pick={codPick} onClear={() => setCodPick(null)} /> : undefined}
           rows={codRows}
+          chips={<ConfChips rows={codPicked} value={codConf} onChange={setCodConf} />}
           rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
           footNote={<RemarkCount rows={codRows} />}
           cols={orderCols(true)}
           pageSize={50}
           search
           csvName="cod-not-processed.csv"
-          empty={codPick ? 'No unprocessed COD orders for this selection.' : 'Every COD order in this range is processed.'}
+          empty={codPick || codConf !== 'all' ? 'No unprocessed COD orders for this selection.' : 'Every COD order in this range is processed.'}
         />
         </div>
       </div>
