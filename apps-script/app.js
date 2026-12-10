@@ -63,6 +63,44 @@ function sheetIdFromLink(s) {
   return /^[a-zA-Z0-9_-]{20,}$/.test(s) ? s : '';
 }
 
+/** "My AiSensy log" -> "my_aisensy_log" (the name an extra sheet is stored under). */
+function sourceSlug(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+}
+
+/** "#OD-11409", "OD-11409", 11409 -> "11409" (same rule as SQL order_key()). */
+function orderKeyOf(v) {
+  var s = String(v == null ? '' : v).trim().toUpperCase();
+  if (!s) return null;
+  var m = s.match(/(\d+)\s*$/);
+  return m ? m[1] : s;
+}
+
+/** An extra sheet tab -> rows of {row_num, data, order_key}. Columns are kept as they are named in the sheet. */
+var PERSONAL_COLUMN = /(customer|client|buyer)?\s*(name|mobile|phone|contact|e-?mail|address|pin\s*code|pincode)/i;
+
+function buildExtraRows(values, headerRow, tz, includePersonal) {
+  var header = (values[headerRow - 1] || []).map(function (h) {
+    h = String(h == null ? '' : h).replace(/\s+/g, ' ').trim();
+    // customer details stay in the sheet unless asked for
+    return !includePersonal && PERSONAL_COLUMN.test(h) && !/order|product|sku|item|courier|logistic/i.test(h) ? '' : h;
+  });
+  var orderCol = -1;
+  header.forEach(function (h, i) { if (orderCol < 0 && /^order\s*(id|no|number|#)?$/i.test(h)) orderCol = i; });
+  var rows = [];
+  for (var r = headerRow; r < values.length; r++) {
+    var data = {}, any = false;
+    header.forEach(function (h, i) {
+      if (!h) return;
+      var t = toText(values[r][i], tz);
+      if (t !== null) { data[h] = t; any = true; }
+    });
+    if (!any) continue;
+    rows.push({ row_num: r + 1, data: data, order_key: orderCol >= 0 ? orderKeyOf(values[r][orderCol]) : null });
+  }
+  return { header: header.filter(Boolean), rows: rows };
+}
+
 /** Sheet values (2D array, as from getValues) -> rows for Supabase, keyed by sheet row number. */
 function buildRows(values, src, tz, today) {
   var header = values[src.headerRow - 1] || [];
@@ -360,8 +398,46 @@ var DashboardApp = function (config) {
     return rows.length + ' rows';
   }
 
+  // ---- Extra sheets (Settings > Google Sheets > Add a sheet) -------------------------------
+
+  function extraSources() {
+    try { return JSON.parse(props.getProperty('EXTRA_SOURCES') || '[]'); } catch (e) { return []; }
+  }
+
+  function readExtra(src) {
+    var ss = SpreadsheetApp.openById(src.sheetId);
+    var sheet = ss.getSheetByName(src.tab);
+    if (!sheet) throw new Error('Tab "' + src.tab + '" not found in that sheet');
+    return buildExtraRows(sheet.getDataRange().getValues(), src.headerRow || 1, ss.getSpreadsheetTimeZone() || TIME_ZONE, !!src.includePersonal);
+  }
+
+  function syncExtra(src) {
+    var built = readExtra(src);
+    var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(built.rows)));
+    if (props.getProperty('HASH_extra_' + src.name) === hash) return 'no changes';
+    var syncId = String(Date.now());
+    for (var i = 0; i < built.rows.length; i += CHUNK) {
+      var chunk = built.rows.slice(i, i + CHUNK).map(function (r) {
+        return { source: src.name, row_num: r.row_num, data: r.data, order_key: r.order_key, sync_id: syncId };
+      });
+      rest('post', 'sheet_rows?on_conflict=source,row_num', chunk, 'resolution=merge-duplicates,return=minimal');
+    }
+    rest('delete', 'sheet_rows?source=eq.' + encodeURIComponent(src.name) + '&sync_id=neq.' + syncId);
+    setState('extra:' + src.name, { rows: built.rows.length, message: 'ok' });
+    props.setProperty('HASH_extra_' + src.name, hash);
+    return built.rows.length + ' rows';
+  }
+
   function syncSheets() {
     var out = {};
+    extraSources().forEach(function (src) {
+      try {
+        out['extra:' + src.name] = syncExtra(src);
+      } catch (e) {
+        out['extra:' + src.name] = 'Error: ' + e.message;
+        try { setState('extra:' + src.name, { message: 'Error: ' + String(e.message).slice(0, 300) }); } catch (x) {}
+      }
+    });
     SOURCES.forEach(function (src) {
       try {
         out[src.table] = syncSource(src);
@@ -572,14 +648,15 @@ var DashboardApp = function (config) {
     return staff[0];
   }
 
-  function status() {
+  function status(lite) {
     var lastRun = props.getProperty('LAST_RUN');
-    var mig;
-    try { mig = migrationStatus(); } catch (e) { mig = { error: e.message }; }
+    var mig = null;
+    if (!lite) { try { mig = migrationStatus(); } catch (e) { mig = { error: e.message }; } }
     return {
       sheets: {
         calls: props.getProperty('CALLS_SHEET_ID') || '',
-        warehouse: props.getProperty('WAREHOUSE_SHEET_ID') || ''
+        warehouse: props.getProperty('WAREHOUSE_SHEET_ID') || '',
+        extra: extraSources()
       },
       shopify: {
         store: shopifyStore(),
@@ -596,7 +673,7 @@ var DashboardApp = function (config) {
   }
 
   var ACTIONS = {
-    status: function () { return status(); },
+    status: function (p) { return status(!!p.lite); },
 
     setWebAppUrl: function (p) {
       var url = String(p.url || '').trim();
@@ -632,6 +709,41 @@ var DashboardApp = function (config) {
       // check it works right away
       shopifyQuery(shopifyToken(), '{ shop { name } }', {});
       return status();
+    },
+
+    listTabs: function (p) {
+      var id = sheetIdFromLink(p.link);
+      if (!id) throw new Error('That does not look like a Google Sheet link');
+      var ss = SpreadsheetApp.openById(id);
+      return { title: ss.getName(), tabs: ss.getSheets().map(function (sh) { return sh.getName(); }) };
+    },
+
+    addSource: function (p) {
+      var name = sourceSlug(p.name);
+      if (!name) throw new Error('Give the sheet a short name, e.g. aisensy');
+      var id = sheetIdFromLink(p.link);
+      if (!id) throw new Error('That does not look like a Google Sheet link');
+      var src = { name: name, label: String(p.name).trim(), sheetId: id, tab: String(p.tab || '').trim(), headerRow: Math.max(1, Number(p.headerRow) || 1), includePersonal: !!p.includePersonal };
+      if (!src.tab) throw new Error('Pick the tab to sync');
+      try { applyMigrations(); } catch (e) { /* the table may already exist */ }
+      var built = readExtra(src); // fails early if the sheet or tab cannot be opened
+      if (!built.header.length) throw new Error('Row ' + src.headerRow + ' of "' + src.tab + '" has no column names');
+      src.columns = built.header.slice(0, 60);
+      var list = extraSources().filter(function (x) { return x.name !== name; });
+      list.push(src);
+      props.setProperty('EXTRA_SOURCES', JSON.stringify(list));
+      props.deleteProperty('HASH_extra_' + name);
+      var result = syncExtra(src);
+      return { result: result, status: status(true) };
+    },
+
+    removeSource: function (p) {
+      var name = sourceSlug(p.name);
+      props.setProperty('EXTRA_SOURCES', JSON.stringify(extraSources().filter(function (x) { return x.name !== name; })));
+      props.deleteProperty('HASH_extra_' + name);
+      rest('delete', 'sheet_rows?source=eq.' + encodeURIComponent(name));
+      rest('delete', 'sync_state?source=eq.' + encodeURIComponent('extra:' + name));
+      return status(true);
     },
 
     resetShopifySync: function () {

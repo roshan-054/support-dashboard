@@ -68,23 +68,30 @@ export async function loadDashboard(from: string, to: string): Promise<Dashboard
 }
 
 /** Admin actions run by the Apps Script web app (it holds the secrets). */
-export async function admin<T = unknown>(action: string, params: Record<string, unknown> = {}): Promise<T> {
+export async function admin<T = unknown>(action: string, params: Record<string, unknown> = {}, timeoutMs = 300000): Promise<T> {
   const url = connection().webAppUrl;
   if (!url) throw new Error('The Apps Script web app link is not set (see SETUP.md, step 5).');
   const { data } = await db().auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error('Please sign in again');
   let res: Response;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, token, ...params }),
+      signal: ctl.signal,
     });
   } catch {
+    if (ctl.signal.aborted) throw new Error('Apps Script took too long to answer. Try again in a minute.');
     throw new Error(
       'Could not reach the Apps Script web app. Check that the link in Settings ends with /exec and that the deployment has "Who has access: Anyone".',
     );
+  }
+  finally {
+    clearTimeout(timer);
   }
   if (!res.ok) throw new Error(`Apps Script answered ${res.status}`);
   const out = await res.json();

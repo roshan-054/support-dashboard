@@ -3,10 +3,12 @@ import { admin, connection, db, setWebAppUrl, type Role, type Staff } from '../a
 import { isWebAppUrl, saveConnection, teamLink } from '../config';
 import { fmtWhen } from '../lib';
 
+type ExtraSource = { name: string; label: string; sheetId: string; tab: string; headerRow: number; includePersonal?: boolean; columns?: string[] };
+
 type Status = {
-  sheets: { calls: string; warehouse: string };
+  sheets: { calls: string; warehouse: string; extra?: ExtraSource[] };
   shopify: { store: string; mode: '' | 'token' | 'client'; token: string; clientId: string; includeCustomer: boolean };
-  database: { index?: string[]; applied?: string[]; pending?: string[]; error?: string };
+  database: { index?: string[]; applied?: string[]; pending?: string[]; error?: string } | null;
   schedule?: { everyMinutes: number; options: number[]; active: boolean };
   lastRun: { at: string; result: unknown } | null;
   script: { version: string; loadedAt: string };
@@ -84,23 +86,46 @@ function SyncSchedule({ status, onSaved }: { status: Status | null; onSaved: (s:
   );
 }
 
+// Settings show the last answer from Apps Script straight away and refresh it in the background,
+// so the page never sits on a loading screen. Only masked tokens are in it.
+const STATUS_KEY = 'dashboard.settingsStatus';
+function cachedStatus(): Status | null {
+  try { return JSON.parse(localStorage.getItem(STATUS_KEY) || 'null'); } catch { return null; }
+}
+function cacheStatus(s: Status) {
+  try { localStorage.setItem(STATUS_KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
+}
+
 export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database';
 
 export function Settings({ section, sync, onChanged }: { section: SettingsSection; sync: SyncInfo; onChanged: () => void }) {
   const conn = connection();
   const [webApp, setWebApp] = useState(conn.webAppUrl);
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatusRaw] = useState<Status | null>(cachedStatus);
   const [statusError, setStatusError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const top = useAction();
+
+  const setStatus = useCallback((s: Status) => {
+    setStatusRaw((prev) => {
+      // a quick ("lite") answer has no database part: keep the one we had
+      const next = { ...s, database: s.database ?? prev?.database ?? null };
+      cacheStatus(next);
+      return next;
+    });
+  }, []);
 
   const loadStatus = useCallback(async () => {
     setStatusError('');
+    setRefreshing(true);
     try {
-      setStatus(await admin<Status>('status'));
+      setStatus(await admin<Status>('status', { lite: section !== 'database' }, 60000));
     } catch (e) {
       setStatusError((e as Error).message);
+    } finally {
+      setRefreshing(false);
     }
-  }, []);
+  }, [section, setStatus]);
 
   const needsStatus = section !== 'connection' && section !== 'users';
   useEffect(() => {
@@ -132,9 +157,12 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
         <header className="card-head"><h2>Data sync</h2></header>
         <table className="plain">
           <tbody>
-            {Object.keys(SOURCE_NAMES).map((k) => (
+            {[
+              ...Object.entries(SOURCE_NAMES),
+              ...(status?.sheets.extra ?? []).map((x) => [`extra:${x.name}`, `${x.label} (${x.tab})`] as [string, string]),
+            ].map(([k, label]) => (
               <tr key={k}>
-                <td>{SOURCE_NAMES[k]}</td>
+                <td>{label}</td>
                 <td>{sync[k] ? fmtWhen(sync[k].at) : 'not synced yet'}</td>
                 <td className="num">{sync[k]?.rows != null ? `${sync[k].rows} rows` : ''}</td>
                 <td className={sync[k]?.message?.startsWith('Error') ? 'error' : 'sub'}>{sync[k]?.message ?? ''}</td>
@@ -186,49 +214,153 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
       </section>
       ) : null}
 
-      {statusError ? <p className="error">{statusError}</p> : null}
+      {needsStatus && conn.webAppUrl && (refreshing || statusError) ? (
+        <p className={statusError ? 'error status-line' : 'sub status-line'}>
+          {statusError ? <>{statusError} <button className="link-btn" onClick={loadStatus}>Try again</button></> : status ? 'Checking Apps Script for the latest settings…' : 'Fetching settings from Apps Script (first time only)…'}
+        </p>
+      ) : null}
       {section === 'users' ? <Users /> : null}
+      {section === 'sheets' ? <Sheets status={status} onSaved={setStatus} sync={sync} /> : null}
       {status ? (
         <>
-          {section === 'sheets' ? <Sheets status={status} onSaved={setStatus} /> : null}
           {section === 'shopify' ? <Shopify status={status} onSaved={setStatus} /> : null}
           {section === 'database' ? <Database status={status} reload={loadStatus} /> : null}
         </>
-      ) : needsStatus && conn.webAppUrl && !statusError ? (
-        <p className="sub">Loading settings…</p>
       ) : null}
     </div>
   );
 }
 
-function Sheets({ status, onSaved }: { status: Status; onSaved: (s: Status) => void }) {
+function Sheets({ status, onSaved, sync }: { status: Status | null; onSaved: (s: Status) => void; sync: SyncInfo }) {
   const [calls, setCalls] = useState('');
   const [warehouse, setWarehouse] = useState('');
   const a = useAction();
   const link = (id: string) => (id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '');
   return (
+    <>
+      <section className="card">
+        <header className="card-head"><h2>Main sheets</h2></header>
+        <p className="sub">The Google account that runs the Apps Script must be able to open both sheets.</p>
+        <label>
+          Customer support sheet (tabs Order_confirmation_call and RTO Calls)
+          <input value={calls} onChange={(e) => setCalls(e.target.value)} placeholder={status ? link(status.sheets.calls) || 'Paste the sheet link' : 'Paste the sheet link'} />
+        </label>
+        <label>
+          Warehouse sheet (tab Website)
+          <input value={warehouse} onChange={(e) => setWarehouse(e.target.value)} placeholder={status ? link(status.sheets.warehouse) || 'Paste the sheet link' : 'Paste the sheet link'} />
+        </label>
+        <button
+          className="primary"
+          disabled={!!a.busy || (!calls && !warehouse)}
+          onClick={() =>
+            a.run('save', () => admin<Status>('saveSheets', { ...(calls ? { calls } : {}), ...(warehouse ? { warehouse } : {}) }), () => 'Saved. They sync on the next run.').then((s) => {
+              if (s) { onSaved(s); setCalls(''); setWarehouse(''); }
+            })
+          }
+        >
+          Save sheet links
+        </button>
+        <Msg msg={a.msg} />
+      </section>
+      <ExtraSheets status={status} onSaved={onSaved} sync={sync} />
+    </>
+  );
+}
+
+function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved: (s: Status) => void; sync: SyncInfo }) {
+  const list = status?.sheets.extra;
+  const [name, setName] = useState('');
+  const [sheetLink, setSheetLink] = useState('');
+  const [tabs, setTabs] = useState<string[] | null>(null);
+  const [title, setTitle] = useState('');
+  const [tab, setTab] = useState('');
+  const [headerRow, setHeaderRow] = useState(1);
+  const [personal, setPersonal] = useState(false);
+  const a = useAction();
+  const old = status && !status.sheets.extra; // Apps Script still runs the previous code
+
+  const findTabs = () =>
+    a.run('tabs', () => admin<{ title: string; tabs: string[] }>('listTabs', { link: sheetLink }, 90000)).then((r) => {
+      if (r) { setTabs(r.tabs); setTitle(r.title); setTab(r.tabs[0] ?? ''); if (!name) setName(r.title); }
+    });
+
+  const add = () =>
+    a.run(
+      'add',
+      () => admin<{ result: string; status: Status }>('addSource', { name, link: sheetLink, tab, headerRow, includePersonal: personal }),
+      (r) => `Added and synced: ${r.result}.`,
+    ).then((r) => {
+      if (r) { onSaved(r.status); setName(''); setSheetLink(''); setTabs(null); setTab(''); setHeaderRow(1); setPersonal(false); }
+    });
+
+  const remove = (x: ExtraSource) => {
+    if (!window.confirm(`Stop syncing "${x.label}" and delete its copied rows from the database? The Google Sheet itself is not touched.`)) return;
+    a.run('remove', () => admin<Status>('removeSource', { name: x.name }), () => `Removed ${x.label}.`).then((s) => s && onSaved(s));
+  };
+
+  return (
     <section className="card">
-      <header className="card-head"><h2>Google Sheets</h2></header>
-      <p className="sub">The Google account that runs the Apps Script must be able to open both sheets.</p>
-      <label>
-        Customer support sheet (tabs Order_confirmation_call and RTO Calls)
-        <input value={calls} onChange={(e) => setCalls(e.target.value)} placeholder={link(status.sheets.calls) || 'Paste the sheet link'} />
-      </label>
-      <label>
-        Warehouse sheet (tab Website)
-        <input value={warehouse} onChange={(e) => setWarehouse(e.target.value)} placeholder={link(status.sheets.warehouse) || 'Paste the sheet link'} />
-      </label>
-      <button
-        className="primary"
-        disabled={!!a.busy || (!calls && !warehouse)}
-        onClick={() =>
-          a.run('save', () => admin<Status>('saveSheets', { ...(calls ? { calls } : {}), ...(warehouse ? { warehouse } : {}) }), () => 'Saved. They sync on the next run.').then((s) => {
-            if (s) { onSaved(s); setCalls(''); setWarehouse(''); }
-          })
-        }
-      >
-        Save sheet links
-      </button>
+      <header className="card-head">
+        <div>
+          <h2>More sheets for analysis</h2>
+          <p className="sub">Add any Google Sheet tab. It syncs with the others, and each row is kept with its own column names, so new reports can be built on it later.</p>
+        </div>
+      </header>
+      {old ? <p className="sub">This option appears once Apps Script picks up the latest code (within about 10 minutes).</p> : null}
+      {list && list.length ? (
+        <table className="plain">
+          <thead><tr><th>Name</th><th>Sheet and tab</th><th>Columns</th><th>Last sync</th><th /></tr></thead>
+          <tbody>
+            {list.map((x) => {
+              const st = sync[`extra:${x.name}`];
+              return (
+                <tr key={x.name}>
+                  <td><b>{x.label}</b><div className="sub mono">{x.name}</div></td>
+                  <td><a href={`https://docs.google.com/spreadsheets/d/${x.sheetId}/edit`} target="_blank" rel="noreferrer">Open sheet</a> · {x.tab}{x.headerRow > 1 ? ` (header row ${x.headerRow})` : ''}</td>
+                  <td className="cols" title={(x.columns ?? []).join(', ')}>{(x.columns ?? []).slice(0, 6).join(', ')}{(x.columns?.length ?? 0) > 6 ? ` +${(x.columns?.length ?? 0) - 6}` : ''}</td>
+                  <td>{st ? `${fmtWhen(st.at)}${st.rows != null ? ` · ${st.rows} rows` : ''}` : 'not synced yet'}{st?.message?.startsWith('Error') ? <div className="error">{st.message}</div> : null}</td>
+                  <td className="num"><button className="ghost" disabled={!!a.busy} onClick={() => remove(x)}>Remove</button></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : list ? <p className="sub">No extra sheets yet.</p> : null}
+
+      {!old ? (
+        <div className="add-source">
+          <h3>Add a sheet</h3>
+          <div className="row">
+            <input className="grow" value={sheetLink} onChange={(e) => { setSheetLink(e.target.value); setTabs(null); }} placeholder="Paste the Google Sheet link" />
+            <button className="ghost" disabled={!sheetLink || !!a.busy} onClick={findTabs}>{a.busy === 'tabs' ? 'Opening…' : 'Find tabs'}</button>
+          </div>
+          {tabs ? (
+            <>
+              <p className="sub">{title}</p>
+              <div className="row">
+                <label className="inline">Tab
+                  <select value={tab} onChange={(e) => setTab(e.target.value)}>{tabs.map((t) => <option key={t}>{t}</option>)}</select>
+                </label>
+                <label className="inline">Column names are in row
+                  <input type="number" min={1} max={20} value={headerRow} onChange={(e) => setHeaderRow(Math.max(1, Number(e.target.value) || 1))} style={{ width: 70 }} />
+                </label>
+                <label className="inline">Name
+                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. AiSensy" />
+                </label>
+              </div>
+              <label className="check">
+                <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />
+                Also copy customer names, phone numbers, emails and addresses (left out by default)
+              </label>
+              <button className="primary" disabled={!tab || !name.trim() || !!a.busy} onClick={add}>
+                {a.busy === 'add' ? 'Adding and syncing…' : 'Add and sync'}
+              </button>
+            </>
+          ) : (
+            <p className="sub">Share the sheet with the Google account that runs the Apps Script first.</p>
+          )}
+        </div>
+      ) : null}
       <Msg msg={a.msg} />
     </section>
   );
@@ -377,7 +509,7 @@ function Users() {
 type LogRow = { at: string; email: string; action: string; detail: string; ok: boolean };
 
 function Database({ status, reload }: { status: Status; reload: () => void }) {
-  const d = status.database;
+  const d = status.database ?? {};
   const [sql, setSql] = useState('');
   const [result, setResult] = useState<{ rows: Record<string, unknown>[] | unknown; count: number | null } | null>(null);
   const [log, setLog] = useState<LogRow[]>([]);
