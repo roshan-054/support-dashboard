@@ -48,6 +48,24 @@ export type DashboardData = {
   sync: Record<string, { at: string; rows: number | null; message: string | null }>;
   /** From dashboard_extra(); missing until Apps Script has applied the database update. */
   extra?: DashboardExtra | null;
+  /** From returns_report(); null until Apps Script has applied the database update. */
+  returns?: ReturnsReport | null;
+};
+
+export type ReturnLine = {
+  row_num: number; source: string; return_date: string | null; order_date: string | null; order_id: string | null; order_key: string | null;
+  partner: string; payment_type: string | null; processed_date: string | null; tracking_id: string | null; sku: string | null;
+  product: string | null; qty: number | null; status: string | null; return_status: string | null; damage: string | null;
+  return_type: string | null; remark: string | null; platform: string | null;
+};
+export type ReturnsReport = {
+  source: boolean;
+  last_return_date: string | null;
+  kpis: { returns: number; matched: number; cod: number; prepaid: number; damaged: number; wrong: number; lost: number; avg_days: number | null };
+  partners: { partner: string; processed: number; returned: number; returns_in_range: number }[];
+  daily: { date: string; returns: number; cod: number; prepaid: number; received: number; wrong: number; damaged: number; lost: number }[];
+  products: { product: string; sku: string | null; returns: number; units: number }[];
+  list: ReturnLine[];
 };
 
 export type OrderCallsDay = {
@@ -90,13 +108,18 @@ export type OrderLine = {
 };
 
 export async function loadDashboard(from: string, to: string): Promise<DashboardData> {
-  const [main, extra] = await Promise.all([
+  const [main, extra, returns] = await Promise.all([
     db().rpc('dashboard', { p_from: from, p_to: to }),
     db().rpc('dashboard_extra', { p_from: from, p_to: to }),
+    db().rpc('returns_report', { p_from: from, p_to: to }),
   ]);
   const { data, error } = main;
   if (error) throw new Error(error.message === 'not allowed' ? 'Your login is not on the staff list. Ask an admin.' : error.message);
-  return { ...(data as DashboardData), extra: extra.error ? null : (extra.data as DashboardExtra) };
+  return {
+    ...(data as DashboardData),
+    extra: extra.error ? null : (extra.data as DashboardExtra),
+    returns: returns.error ? null : (returns.data as ReturnsReport),
+  };
 }
 
 /** Admin actions run by the Apps Script web app (it holds the secrets). */
