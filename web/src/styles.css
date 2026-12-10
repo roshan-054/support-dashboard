@@ -213,6 +213,7 @@ main { padding: 14px 28px 40px; }
 .line-cod { stroke: var(--cod); }
 .line-prepaid { stroke: var(--prepaid); }
 .marker { stroke: var(--surface); stroke-width: 2; }
+.marker.point { stroke-width: 1.5; pointer-events: none; }
 .marker-cod { fill: var(--cod); }
 .marker-prepaid { fill: var(--prepaid); }
 .crosshair { stroke: var(--line-strong); stroke-width: 1; }
@@ -431,3 +432,10 @@ td.cols { max-width: 320px; color: var(--text-2); font-size: 12.5px; }
 @media (max-width: 560px) {
   .pill { display: none; }
 }
+
+.name-input { padding: 6px 8px; min-width: 160px; background: transparent; border: 1px dashed var(--line-strong); }
+.name-input:hover { border-color: var(--line-strong); }
+.name-input:focus { background: var(--surface); border-color: var(--accent); }
+.name-input::placeholder { color: var(--accent-ink); opacity: 0.8; }
+td.num.clickcell, tr.clickable td.num { text-decoration: underline dotted color-mix(in oklab, var(--text) 30%, transparent); text-underline-offset: 3px; }
+.drill-wait { inset: 120px auto auto 50%; width: min(520px, 90vw); transform: translateX(-50%); }

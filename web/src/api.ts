@@ -46,7 +46,30 @@ export type DashboardData = {
   under_review: OrderLine[];
   logistics: { partner: string; processed: number; rto: number }[];
   sync: Record<string, { at: string; rows: number | null; message: string | null }>;
+  /** From dashboard_extra(); missing until Apps Script has applied the database update. */
+  extra?: DashboardExtra | null;
 };
+
+export type OrderCallsDay = { date: string; orders: number; cod: number; aisensy: number; need_call: number; called: number; remaining: number };
+export type DashboardExtra = { aisensy_source: boolean; calls_by_order_date: OrderCallsDay[] };
+
+export type DrillOrder = OrderLine & {
+  payment_type: string; cs_remark: string | null; wh_processed: boolean; wh_status: string | null;
+  logistic_partner: string | null; processed_date: string | null; aisensy: boolean; calls: number;
+};
+export type DrillCall = {
+  row_num: number; calling_date: string; order_key: string | null; order_name: string | null; order_date: string | null;
+  payment_type: string | null; reason: string; action: string; call_attempt: string | null; call_done_by: string | null;
+  customer_response: string | null; cs_remark: string | null; wh_remark: string | null;
+};
+export type DrillData = { orders: DrillOrder[]; calls: DrillCall[] };
+
+/** The rows behind the counts, loaded on the first click. */
+export async function loadDrill(from: string, to: string): Promise<DrillData> {
+  const { data, error } = await db().rpc('drill', { p_from: from, p_to: to });
+  if (error) throw new Error(/drill/.test(error.message) ? 'The database update for this is still being applied (within about 10 minutes). Try again shortly.' : error.message);
+  return data as DrillData;
+}
 
 export type OrderLine = {
   order_date: string;
@@ -62,9 +85,13 @@ export type OrderLine = {
 };
 
 export async function loadDashboard(from: string, to: string): Promise<DashboardData> {
-  const { data, error } = await db().rpc('dashboard', { p_from: from, p_to: to });
+  const [main, extra] = await Promise.all([
+    db().rpc('dashboard', { p_from: from, p_to: to }),
+    db().rpc('dashboard_extra', { p_from: from, p_to: to }),
+  ]);
+  const { data, error } = main;
   if (error) throw new Error(error.message === 'not allowed' ? 'Your login is not on the staff list. Ask an admin.' : error.message);
-  return data as DashboardData;
+  return { ...(data as DashboardData), extra: extra.error ? null : (extra.data as DashboardExtra) };
 }
 
 /** Admin actions run by the Apps Script web app (it holds the secrets). */
