@@ -3,27 +3,34 @@ import type { Session } from '@supabase/supabase-js';
 import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
 import { loadConnection } from './config';
 import { DateRange, presets, type Range } from './components/DateRange';
+import { Icon } from './components/Icon';
 import { Login, NotConnected } from './pages/Login';
 import { Processing } from './pages/Processing';
 import { Calls } from './pages/Calls';
 import { Logistics } from './pages/Logistics';
-import { Settings } from './pages/Settings';
+import { Settings, type SettingsSection } from './pages/Settings';
 import { fmtWhen } from './lib';
 
 const conn = loadConnection();
 if (conn) connect(conn);
 
-const PAGES = [
-  { id: 'processing', label: 'Order processing' },
-  { id: 'calls', label: 'Calls' },
-  { id: 'logistics', label: 'Logistics' },
-  { id: 'settings', label: 'Settings', admin: true },
-] as const;
-type PageId = (typeof PAGES)[number]['id'];
+type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Settings'; section?: SettingsSection; title?: string };
 
-function pageFromHash(): PageId {
-  const id = location.hash.replace(/^#\/?/, '');
-  return (PAGES.find((p) => p.id === id)?.id ?? 'processing') as PageId;
+const PAGES: Page[] = [
+  { id: 'processing', label: 'Order processing', icon: 'box', group: 'Reports' },
+  { id: 'calls', label: 'Calls', icon: 'phone', group: 'Reports', title: 'Customer support calls' },
+  { id: 'logistics', label: 'Logistics', icon: 'truck', group: 'Reports', title: 'Logistic partners' },
+  { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
+  { id: 'shopify', label: 'Shopify', icon: 'bag', group: 'Settings', section: 'shopify' },
+  { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
+  { id: 'users', label: 'Users', icon: 'users', group: 'Settings', section: 'users' },
+  { id: 'database', label: 'Database', icon: 'db', group: 'Settings', section: 'database' },
+  { id: 'connection', label: 'Team link', icon: 'link', group: 'Settings', section: 'connection' },
+];
+
+function pageFromHash(): Page {
+  const id = location.hash.replace(/^#\/?/, '').replace(/^settings$/, 'sync');
+  return PAGES.find((p) => p.id === id) ?? PAGES[0];
 }
 
 function initialRange(): Range {
@@ -51,15 +58,16 @@ export function App() {
 }
 
 function Dashboard({ session }: { session: Session }) {
-  const [page, setPage] = useState<PageId>(pageFromHash());
+  const [page, setPage] = useState<Page>(pageFromHash());
   const [range, setRange] = useState<Range>(initialRange);
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [me, setMe] = useState<Staff | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    const on = () => setPage(pageFromHash());
+    const on = () => { setPage(pageFromHash()); setMenuOpen(false); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -87,52 +95,79 @@ function Dashboard({ session }: { session: Session }) {
   }, [range, load]);
 
   const isAdmin = me?.role === 'admin';
-  const lastSync = data
-    ? Object.values(data.sync).map((s) => s.at).sort().pop()
-    : undefined;
+  const lastSync = data ? Object.values(data.sync).map((s) => s.at).sort().pop() : undefined;
+  const isReport = page.group === 'Reports';
+  const name = me?.name || session.user.email || '';
+  const groups = (['Reports', 'Settings'] as const).filter((g) => g === 'Reports' || isAdmin);
 
   return (
-    <div className="app">
-      <header className="top">
+    <div className={menuOpen ? 'layout menu-open' : 'layout'}>
+      <aside className="sidebar">
         <div className="brand">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={24} height={24} />
-          <span>Order Status Dashboard</span>
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} />
+          <span>Order Status</span>
         </div>
         <nav>
-          {PAGES.filter((p) => !('admin' in p) || isAdmin).map((p) => (
-            <a key={p.id} href={`#/${p.id}`} className={page === p.id ? 'on' : ''}>{p.label}</a>
+          {groups.map((g) => (
+            <div key={g} className="nav-group">
+              <div className="nav-title">{g}</div>
+              {PAGES.filter((p) => p.group === g).map((p) => (
+                <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
+                  <Icon name={p.icon} />
+                  {p.label}
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
-        <div className="me">
-          <span className="sub">{session.user.email}</span>
-          <button className="ghost small" onClick={() => db().auth.signOut()}>Sign out</button>
-        </div>
-      </header>
-
-      {page !== 'settings' ? (
-        <div className="filterbar">
-          <DateRange value={range} onChange={setRange} />
-          <div className="sync-note">
-            {loading ? 'Loading…' : `Data synced ${fmtWhen(lastSync)}`}
-            <button className="ghost small" onClick={load} disabled={loading}>Refresh</button>
+        <div className="sidebar-foot">
+          <div className="avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</div>
+          <div className="who">
+            <div className="who-name">{name}</div>
+            <div className="who-role">{me?.role ?? ''}</div>
           </div>
+          <button className="icon-btn" title="Sign out" aria-label="Sign out" onClick={() => db().auth.signOut()}>
+            <Icon name="logout" />
+          </button>
         </div>
-      ) : null}
+      </aside>
+      <div className="scrim" onClick={() => setMenuOpen(false)} />
 
-      <main>
-        {error ? <p className="error">{error}</p> : null}
-        {page === 'settings' ? (
-          isAdmin ? <Settings sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
-        ) : data ? (
-          <div className={loading ? 'dim' : ''}>
-            {page === 'processing' && <Processing data={data} />}
-            {page === 'calls' && <Calls data={data} />}
-            {page === 'logistics' && <Logistics data={data} />}
+      <div className="content">
+        <header className="topbar">
+          <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
+            <Icon name="menu" />
+          </button>
+          <div>
+            <h1>{page.title ?? page.label}</h1>
+            <p className="sub">
+              {loading ? 'Loading…' : `Data synced ${fmtWhen(lastSync)}`}
+              {isReport ? <button className="link-btn" onClick={load} disabled={loading}>Refresh</button> : null}
+            </p>
           </div>
-        ) : !error ? (
-          <p className="sub">Loading…</p>
+        </header>
+
+        {isReport ? (
+          <div className="filterbar">
+            <DateRange value={range} onChange={setRange} />
+          </div>
         ) : null}
-      </main>
+
+        <main>
+          {error ? <p className="error">{error}</p> : null}
+          {page.section ? (
+            isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
+          ) : data ? (
+            <div className={loading ? 'dim' : ''}>
+              {page.id === 'processing' && <Processing data={data} />}
+              {page.id === 'calls' && <Calls data={data} />}
+              {page.id === 'logistics' && <Logistics data={data} />}
+            </div>
+          ) : !error ? (
+            <p className="sub">Loading…</p>
+          ) : null}
+        </main>
+      </div>
     </div>
   );
 }

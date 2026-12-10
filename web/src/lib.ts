@@ -51,3 +51,17 @@ export function downloadCsv(name: string, rows: Record<string, unknown>[], colum
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/** Every date from..to (inclusive), capped at 400 days. */
+export function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** Sum a value per date, then return it for each date in `dates` (0 when missing). */
+export function dailySeries<T extends { date: string }>(rows: T[], dates: string[], pick: (r: T) => number): number[] {
+  const m = new Map<string, number>();
+  for (const r of rows) m.set(r.date, (m.get(r.date) ?? 0) + pick(r));
+  return dates.map((d) => m.get(d) ?? 0);
+}
