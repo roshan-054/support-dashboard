@@ -1,0 +1,686 @@
+// order-dashboard-app
+// Support dashboard: everything that runs in Google Apps Script. Downloaded and run by apps-script/Code.gs
+// (the loader pasted once into Apps Script), so changes pushed to GitHub reach the script by themselves.
+//
+//  - Every 10 minutes: database updates (supabase/migrations), sheet sync, Shopify order sync.
+//  - Web app (doPost): admin actions from the dashboard Settings page: Shopify token, sheet links,
+//    users, sync now, apply database updates, run SQL. Every call is checked against the signed-in
+//    person's Supabase login and their role in the staff table.
+//
+// Secrets stay in this Apps Script project (Script properties): the Supabase access token and secret key,
+// and the Shopify token. None of them is in GitHub or in the website.
+
+var SOURCES = [
+  {
+    table: 'cs_calls', sheetProp: 'CALLS_SHEET_ID', tab: 'Order_confirmation_call', headerRow: 2,
+    columns: {
+      calling_date: 'Calling_Date', order_raw: 'Order Id', platform: 'Platform', reason: 'Reason to call',
+      call_attempt: 'Call Attempts', customer_response: 'Customer Response', call_done_by: 'Call Done by',
+      action: 'Action on Order', remarks: 'REMARKS', ticket_id: 'Ticked ID', status: 'Status'
+    },
+    dates: ['calling_date'], numbers: [], required: ['order_raw', 'calling_date']
+  },
+  {
+    table: 'wh_orders', sheetProp: 'WAREHOUSE_SHEET_ID', tab: 'Website', headerRow: 1,
+    columns: {
+      order_date: 'Order_Date', order_raw: 'ORDER ID', cs_action_status: 'CS_Order Action_Status', qty: 'QTY',
+      processed_by: 'Processed_By', process_status: 'Order Process Status', packed_by: 'Packed By',
+      logistic_partner: 'Logistic Partner', remark: 'Remark', shipping_charges: 'Shipping Charges',
+      processed_date: 'Processed Date'
+    },
+    dates: ['order_date', 'processed_date'], numbers: ['qty', 'shipping_charges'], required: ['order_raw']
+  },
+  {
+    table: 'rto_calls', sheetProp: 'CALLS_SHEET_ID', tab: 'RTO Calls', headerRow: 2,
+    columns: {
+      rto_date: 'Date', platform: 'Platform', calling_date: 'Calling Date', order_raw: 'Order id', reason: 'Reason',
+      rto_status: 'RTO Status', previous_calling_status: 'Previous Calling Status',
+      current_status: 'Current Status', cod_prepaid: 'COD/ Prepaid'
+    },
+    dates: ['rto_date', 'calling_date'], numbers: [], required: ['order_raw']
+  }
+];
+
+var TIME_ZONE = 'Asia/Kolkata';
+var CHUNK = 1000;
+var SHOPIFY_API_VERSION = '2026-10';
+var SHOPIFY_FIRST_SYNC_FROM = '2026-01-01T00:00:00+05:30';
+var COD_PATTERN = /cash\s*on\s*delivery|\bcod\b/i;
+
+// ---------------------------------------------------------------------------------------------
+// Pure helpers (tested in apps-script/test, no Google services)
+// ---------------------------------------------------------------------------------------------
+
+function normHeader(h) {
+  return String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** "https://docs.google.com/spreadsheets/d/<id>/edit#gid=0" or a bare id -> id */
+function sheetIdFromLink(s) {
+  s = String(s || '').trim();
+  var m = s.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+  if (m) return m[1];
+  return /^[a-zA-Z0-9_-]{20,}$/.test(s) ? s : '';
+}
+
+/** Sheet values (2D array, as from getValues) -> rows for Supabase, keyed by sheet row number. */
+function buildRows(values, src, tz, today) {
+  var header = values[src.headerRow - 1] || [];
+  var index = {};
+  header.forEach(function (h, i) {
+    var k = normHeader(h);
+    if (k && index[k] === undefined) index[k] = i;
+  });
+  var colIdx = {};
+  Object.keys(src.columns).forEach(function (field) {
+    var i = index[normHeader(src.columns[field])];
+    if (i === undefined) throw new Error('Column "' + src.columns[field] + '" not found in ' + src.tab);
+    colIdx[field] = i;
+  });
+
+  var out = [];
+  for (var r = src.headerRow; r < values.length; r++) {
+    var line = values[r];
+    var row = { row_num: r + 1 };
+    var filled = 0;
+    Object.keys(colIdx).forEach(function (field) {
+      var v = line[colIdx[field]];
+      if (src.dates.indexOf(field) >= 0) v = toIsoDate(v, tz, today);
+      else if (src.numbers.indexOf(field) >= 0) v = toNumber(v);
+      else v = toText(v, tz);
+      row[field] = v;
+      if (v !== null) filled++;
+    });
+    if (!filled) continue;
+    var ok = src.required.some(function (f) { return row[f] !== null; });
+    if (ok) out.push(row);
+  }
+  return out;
+}
+
+function toText(v, tz) {
+  if (v === null || v === undefined) return null;
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v) ? null : formatDate(v, tz);
+  var s = String(v).replace(/\s+/g, ' ').trim();
+  return s === '' ? null : s;
+}
+
+function toNumber(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  var s = String(v == null ? '' : v).replace(/[,₹\s]/g, '');
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+  return Number(s);
+}
+
+var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+
+function monthNo(word) { return MONTHS[word.slice(0, 4)] || MONTHS[word.slice(0, 3)] || 0; }
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+/**
+ * Sheet date -> "YYYY-MM-DD" or null. Handles real date cells and typed text such as
+ * 9-Dec-2026, 2-Jan-26, 29 Sept 2026, 05-10-26 / 05/10/2026 (day first), 2026-12-09, and 07-Apr (no year:
+ * this year, or last year if that would be in the future).
+ */
+function toIsoDate(v, tz, today) {
+  if (v === null || v === undefined || v === '') return null;
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v) ? null : formatDate(v, tz);
+  if (typeof v === 'number') {
+    if (v > 20000 && v < 80000) return formatDate(new Date(Math.round((v - 25569) * 86400000)), 'UTC');
+    return null;
+  }
+  var s = String(v).trim().toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1');
+  var m, d, mo, y;
+  if ((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = s.match(/^(\d{1,2})[-\/. ]+([a-z]{3,9})\.?(?:[-\/., ]+(\d{2,4}))?$/))) {
+    d = +m[1]; mo = monthNo(m[2]); y = m[3] ? +m[3] : null;
+  }
+  else if ((m = s.match(/^([a-z]{3,9})\.?[-\/ ]+(\d{1,2}),?[-\/ ]+(\d{2,4})$/))) { mo = monthNo(m[1]); d = +m[2]; y = +m[3]; }
+  else if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else return null;
+
+  if (!mo || !d) return null;
+  var todayIso = formatDate(today || new Date(), tz);
+  var thisYear = +todayIso.slice(0, 4);
+  if (y === null) {
+    y = thisYear;
+    if (y + '-' + pad2(mo) + '-' + pad2(d) > todayIso) y--;
+  } else if (y < 100) {
+    y += 2000;
+  }
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 2000 || y > thisYear + 1) return null;
+  var check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCMonth() !== mo - 1) return null; // e.g. 31-Feb
+  return y + '-' + pad2(mo) + '-' + pad2(d);
+}
+
+function formatDate(date, tz) {
+  if (typeof Utilities !== 'undefined') return Utilities.formatDate(date, tz, 'yyyy-MM-dd');
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
+/** Shopify GraphQL order -> orders row. Only Shopify-owned columns, so Phase 2 workflow columns are kept. */
+function mapOrder(n, includeCustomer) {
+  if (!n || !n.name) return null;
+  var digits = String(n.name).match(/(\d+)\s*$/);
+  var gateways = n.paymentGatewayNames || [];
+  var tags = n.tags || [];
+  var cod = gateways.some(function (g) { return COD_PATTERN.test(g); }) ||
+    tags.some(function (t) { return /^cod$/i.test(String(t).trim()); });
+  var row = {
+    order_key: digits ? digits[1] : String(n.name).trim().toUpperCase(),
+    order_name: n.name,
+    shopify_id: Number(String(n.id).split('/').pop()) || null,
+    created_at: n.createdAt,
+    order_date: formatDate(new Date(n.createdAt), TIME_ZONE),
+    payment_type: cod ? 'COD' : 'Prepaid',
+    payment_gateways: gateways,
+    financial_status: n.displayFinancialStatus || null,
+    fulfillment_status: n.displayFulfillmentStatus || null,
+    cancelled_at: n.cancelledAt || null,
+    total: n.totalPriceSet && n.totalPriceSet.shopMoney ? Number(n.totalPriceSet.shopMoney.amount) : null,
+    tags: tags,
+    shopify_updated_at: n.updatedAt,
+    synced_at: new Date().toISOString()
+  };
+  if (includeCustomer) {
+    var a = n.shippingAddress || {};
+    var c = n.customer || {};
+    row.customer_name = a.name || c.displayName || null;
+    row.phone = a.phone || c.phone || null;
+    row.city = a.city || null;
+    row.state = a.province || null;
+  }
+  return row;
+}
+
+/** Migration files listed in index.json that have not run yet, in order. */
+function pendingMigrations(index, applied) {
+  var done = {};
+  (applied || []).forEach(function (v) { done[v] = true; });
+  return (index || []).slice().sort().filter(function (f) { return !done[f.replace(/\.sql$/, '')]; });
+}
+
+function mask(s) {
+  s = String(s || '');
+  return s ? (s.length > 8 ? s.slice(0, 4) + '…' + s.slice(-4) : '••••') : '';
+}
+
+// ---------------------------------------------------------------------------------------------
+// The app (needs Google services). config comes from the loader.
+// ---------------------------------------------------------------------------------------------
+
+var DashboardApp = function (config) {
+  var props = PropertiesService.getScriptProperties();
+  var ref = String(config.projectRef || '').trim();
+  var supabaseUrl = 'https://' + ref + '.supabase.co';
+
+  function need(v, what) {
+    if (!v) throw new Error(what + ' is not set. See SETUP.md.');
+    return v;
+  }
+
+  function http(url, options) {
+    options = options || {};
+    options.muteHttpExceptions = true;
+    var res = UrlFetchApp.fetch(url, options);
+    var code = res.getResponseCode();
+    var text = res.getContentText();
+    var json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+    return { code: code, text: text, json: json };
+  }
+
+  // Supabase Management API (personal access token): database updates, SQL runs, reading the API keys
+  function mgmt(method, path, body) {
+    var r = http('https://api.supabase.com' + path, {
+      method: method,
+      headers: { Authorization: 'Bearer ' + need(config.accessToken, 'SUPABASE_ACCESS_TOKEN in Code.gs') },
+      contentType: 'application/json',
+      payload: body ? JSON.stringify(body) : undefined
+    });
+    if (r.code >= 300) throw new Error('Supabase Management API ' + r.code + ': ' + r.text.slice(0, 500));
+    return r.json;
+  }
+
+  function runSql(sql) {
+    return mgmt('post', '/v1/projects/' + ref + '/database/query', { query: sql });
+  }
+
+  function keys() {
+    var secret = props.getProperty('SUPABASE_SECRET_KEY');
+    var pub = props.getProperty('SUPABASE_PUBLISHABLE_KEY');
+    if (secret && pub) return { secret: secret, publishable: pub };
+    var list = mgmt('get', '/v1/projects/' + need(ref, 'SUPABASE_PROJECT_REF in Code.gs') + '/api-keys?reveal=true') || [];
+    function pick(type, legacyName) {
+      var k = list.filter(function (x) { return x.type === type && x.api_key; })[0] ||
+        list.filter(function (x) { return x.name === legacyName && x.api_key; })[0];
+      return k ? k.api_key : null;
+    }
+    secret = need(pick('secret', 'service_role'), 'A Supabase secret key');
+    pub = need(pick('publishable', 'anon'), 'A Supabase publishable key');
+    props.setProperties({ SUPABASE_SECRET_KEY: secret, SUPABASE_PUBLISHABLE_KEY: pub });
+    return { secret: secret, publishable: pub };
+  }
+
+  function keyHeaders(extra) {
+    var k = keys().secret;
+    var h = { apikey: k };
+    if (k.indexOf('eyJ') === 0) h.Authorization = 'Bearer ' + k; // older service_role key
+    Object.keys(extra || {}).forEach(function (x) { h[x] = extra[x]; });
+    return h;
+  }
+
+  // Supabase REST (tables), as the sync: bypasses row level security
+  function rest(method, path, body, prefer) {
+    var r = http(supabaseUrl + '/rest/v1/' + path, {
+      method: method,
+      headers: keyHeaders({ Prefer: prefer || 'return=minimal' }),
+      contentType: 'application/json',
+      payload: body ? JSON.stringify(body) : undefined
+    });
+    if (r.code >= 300) throw new Error('Supabase ' + r.code + ': ' + r.text.slice(0, 500));
+    return r.json;
+  }
+
+  function authAdmin(method, path, body) {
+    var r = http(supabaseUrl + '/auth/v1/admin/' + path, {
+      method: method, headers: keyHeaders(), contentType: 'application/json',
+      payload: body ? JSON.stringify(body) : undefined
+    });
+    if (r.code >= 300) throw new Error((r.json && (r.json.msg || r.json.message || r.json.error_description)) || ('Supabase Auth ' + r.code));
+    return r.json;
+  }
+
+  function setState(source, fields) {
+    var row = { source: source, synced_at: new Date().toISOString() };
+    Object.keys(fields).forEach(function (k) { row[k] = fields[k]; });
+    rest('post', 'sync_state?on_conflict=source', [row], 'resolution=merge-duplicates,return=minimal');
+  }
+
+  function log(email, action, detail, ok) {
+    try {
+      rest('post', 'admin_log', [{ email: email, action: action, detail: String(detail || '').slice(0, 4000), ok: ok }]);
+    } catch (e) { console.error('admin_log: ' + e); }
+  }
+
+  // ---- Database updates ----------------------------------------------------------------------
+
+  function appliedMigrations() {
+    var rows = runSql("select coalesce(json_agg(version), '[]'::json) as v from public.schema_migrations") ;
+    return rows && rows[0] ? rows[0].v : [];
+  }
+
+  function migrationStatus() {
+    var index = JSON.parse(config.fetchRepoFile('supabase/migrations/index.json'));
+    var applied;
+    try { applied = appliedMigrations(); } catch (e) { applied = []; } // first run: table not made yet
+    return { index: index, applied: applied, pending: pendingMigrations(index, applied) };
+  }
+
+  function applyMigrations() {
+    var st = migrationStatus();
+    var done = [];
+    st.pending.forEach(function (file) {
+      var sql = config.fetchRepoFile('supabase/migrations/' + file);
+      var version = file.replace(/\.sql$/, '');
+      runSql('begin;\n' + sql + '\n;insert into public.schema_migrations (version) values (\'' +
+        version.replace(/'/g, "''") + '\');\ncommit;\nnotify pgrst, \'reload schema\';');
+      done.push(version);
+    });
+    if (done.length) Utilities.sleep(3000); // let the REST API pick up new tables
+    return { applied: done, total: st.index.length };
+  }
+
+  // ---- Sheet sync ----------------------------------------------------------------------------
+
+  function syncSource(src) {
+    var sheetId = props.getProperty(src.sheetProp);
+    if (!sheetId) return 'skipped (sheet link not set)';
+    var ss = SpreadsheetApp.openById(sheetId);
+    var sheet = ss.getSheetByName(src.tab);
+    if (!sheet) throw new Error('Tab "' + src.tab + '" not found');
+    var values = sheet.getDataRange().getValues();
+    var rows = buildRows(values, src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date());
+    if (!rows.length) throw new Error('No rows found in ' + src.tab + ', nothing synced (Supabase keeps the old copy)');
+
+    var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(rows)));
+    if (props.getProperty('HASH_' + src.table) === hash) return 'no changes';
+
+    var syncId = String(Date.now());
+    for (var i = 0; i < rows.length; i += CHUNK) {
+      var chunk = rows.slice(i, i + CHUNK).map(function (r) { r.sync_id = syncId; return r; });
+      rest('post', src.table + '?on_conflict=row_num', chunk, 'resolution=merge-duplicates,return=minimal');
+    }
+    // rows deleted or emptied in the sheet
+    rest('delete', src.table + '?sync_id=neq.' + syncId);
+    rest('delete', src.table + '?sync_id=is.null');
+    setState('sheet:' + src.table, { rows: rows.length, message: 'ok' });
+    props.setProperty('HASH_' + src.table, hash);
+    return rows.length + ' rows';
+  }
+
+  function syncSheets() {
+    var out = {};
+    SOURCES.forEach(function (src) {
+      try {
+        out[src.table] = syncSource(src);
+      } catch (e) {
+        out[src.table] = 'Error: ' + e.message;
+        console.error(src.table + ': ' + e.message);
+        try { setState('sheet:' + src.table, { message: 'Error: ' + String(e.message).slice(0, 300) }); } catch (x) {}
+      }
+    });
+    return out;
+  }
+
+  // ---- Shopify sync --------------------------------------------------------------------------
+
+  function shopifyStore() {
+    return String(props.getProperty('SHOPIFY_STORE') || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim();
+  }
+
+  function shopifyToken() {
+    var token = props.getProperty('SHOPIFY_ACCESS_TOKEN');
+    if (token) return token;
+    var cache = CacheService.getScriptCache();
+    var cached = cache.get('shopify_token');
+    if (cached) return cached;
+    var r = http('https://' + shopifyStore() + '/admin/oauth/access_token', {
+      method: 'post',
+      payload: {
+        grant_type: 'client_credentials',
+        client_id: need(props.getProperty('SHOPIFY_CLIENT_ID'), 'Shopify client ID'),
+        client_secret: need(props.getProperty('SHOPIFY_CLIENT_SECRET'), 'Shopify client secret')
+      }
+    });
+    if (r.code >= 300 || !r.json || !r.json.access_token) throw new Error('Shopify login failed (' + r.code + '): ' + r.text.slice(0, 300));
+    cache.put('shopify_token', r.json.access_token, 6 * 3600);
+    return r.json.access_token;
+  }
+
+  function shopifyQuery(token, query, variables) {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      var r = http('https://' + shopifyStore() + '/admin/api/' + SHOPIFY_API_VERSION + '/graphql.json', {
+        method: 'post', contentType: 'application/json',
+        headers: { 'X-Shopify-Access-Token': token },
+        payload: JSON.stringify({ query: query, variables: variables })
+      });
+      var throttled = r.code === 429 || (r.json && r.json.errors && JSON.stringify(r.json.errors).indexOf('THROTTLED') >= 0);
+      if (throttled) { Utilities.sleep(2000); continue; }
+      if (r.code >= 300) throw new Error('Shopify ' + r.code + ': ' + r.text.slice(0, 300));
+      if (r.json.errors) throw new Error('Shopify: ' + JSON.stringify(r.json.errors).slice(0, 400));
+      return r.json;
+    }
+    throw new Error('Shopify kept saying "too many requests"');
+  }
+
+  function syncShopify(maxMillis) {
+    if (!shopifyStore() || !(props.getProperty('SHOPIFY_ACCESS_TOKEN') || props.getProperty('SHOPIFY_CLIENT_ID'))) {
+      return 'skipped (Shopify not set up)';
+    }
+    var started = Date.now();
+    var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
+    var fields = 'id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus ' +
+      'paymentGatewayNames tags totalPriceSet { shopMoney { amount } }' +
+      (includeCustomer ? ' shippingAddress { name phone city province } customer { displayName phone }' : '');
+    var query = 'query($q: String!, $after: String) { orders(first: 250, after: $after, query: $q, sortKey: UPDATED_AT) {' +
+      ' pageInfo { hasNextPage endCursor } nodes { ' + fields + ' } } }';
+
+    try {
+      var state = rest('get', 'sync_state?source=eq.shopify:orders&select=cursor', null, 'return=representation') || [];
+      var since = (state[0] && state[0].cursor) || SHOPIFY_FIRST_SYNC_FROM;
+      var token = shopifyToken();
+      var after = null, total = 0, newest = since, more = true;
+      while (more && Date.now() - started < (maxMillis || 240000)) {
+        var json = shopifyQuery(token, query, { q: "updated_at:>='" + since + "'", after: after });
+        var page = json.data.orders;
+        var rows = page.nodes.map(function (n) { return mapOrder(n, includeCustomer); }).filter(Boolean);
+        if (rows.length) rest('post', 'orders?on_conflict=order_key', rows, 'resolution=merge-duplicates,return=minimal');
+        page.nodes.forEach(function (n) { if (n.updatedAt > newest) newest = n.updatedAt; });
+        total += rows.length;
+        // save progress after every page, so a long first sync continues where it stopped
+        setState('shopify:orders', { cursor: newest, rows: total, message: page.pageInfo.hasNextPage ? 'in progress' : 'ok' });
+        more = page.pageInfo.hasNextPage;
+        after = page.pageInfo.endCursor;
+        var t = json.extensions && json.extensions.cost && json.extensions.cost.throttleStatus;
+        if (more && t && t.currentlyAvailable < 600) Utilities.sleep(Math.ceil((600 - t.currentlyAvailable) / t.restoreRate) * 1000);
+      }
+      return total + ' orders' + (more ? ' (more next run)' : '');
+    } catch (e) {
+      try { setState('shopify:orders', { message: 'Error: ' + String(e.message).slice(0, 300) }); } catch (x) {}
+      throw e;
+    }
+  }
+
+  // ---- Scheduled run -------------------------------------------------------------------------
+
+  function tick() {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(1000)) return 'already running';
+    var out = {};
+    try {
+      try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
+      out.sheets = syncSheets();
+      try { out.shopify = syncShopify(); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
+      props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: out }));
+      return out;
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  function installTriggers() {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === 'tick') ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger('tick').timeBased().everyMinutes(10).create();
+  }
+
+  function connectLink() {
+    var webApp = ScriptApp.getService().getUrl() || '';
+    var data = JSON.stringify({ u: supabaseUrl, k: keys().publishable, a: webApp });
+    var enc = Utilities.base64EncodeWebSafe(data, Utilities.Charset.UTF_8).replace(/=+$/, '');
+    return String(config.dashboardUrl).replace(/\/?$/, '/') + '#connect=' + enc;
+  }
+
+  function randomPassword() {
+    var abc = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var out = '';
+    for (var i = 0; i < 14; i++) out += abc.charAt(Math.floor(Math.random() * abc.length));
+    return out;
+  }
+
+  function findUser(email) {
+    var rows = runSql("select id from auth.users where lower(email) = lower('" + String(email).replace(/'/g, "''") + "')");
+    return rows && rows[0] ? rows[0].id : null;
+  }
+
+  function addUser(email, role, name, password) {
+    email = String(email || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Enter a valid email');
+    if (['admin', 'cs', 'warehouse', 'viewer'].indexOf(role) < 0) throw new Error('Unknown role');
+    var pw = password || randomPassword();
+    if (pw.length < 8) throw new Error('Password must be at least 8 characters');
+    var id = findUser(email);
+    if (id) authAdmin('put', 'users/' + id, { password: pw, email_confirm: true });
+    else id = authAdmin('post', 'users', { email: email, password: pw, email_confirm: true }).id;
+    rest('post', 'staff?on_conflict=user_id', [{ user_id: id, email: email, role: role, name: name || null, active: true }],
+      'resolution=merge-duplicates,return=minimal');
+    return { email: email, password: pw };
+  }
+
+  /** Run once from the editor (loader: setup). */
+  function setup() {
+    need(ref, 'SUPABASE_PROJECT_REF in Code.gs');
+    need(config.accessToken, 'SUPABASE_ACCESS_TOKEN in Code.gs');
+    if (config.callsSheet) props.setProperty('CALLS_SHEET_ID', sheetIdFromLink(config.callsSheet));
+    if (config.warehouseSheet) props.setProperty('WAREHOUSE_SHEET_ID', sheetIdFromLink(config.warehouseSheet));
+    keys();
+    console.log('1/4 Database: ' + JSON.stringify(applyMigrations()));
+    if (config.adminEmail) {
+      var existing = findUser(config.adminEmail);
+      if (existing) {
+        rest('post', 'staff?on_conflict=user_id', [{ user_id: existing, email: String(config.adminEmail).toLowerCase(), role: 'admin', active: true }],
+          'resolution=merge-duplicates,return=minimal');
+        console.log('2/4 Admin ' + config.adminEmail + ' already exists (password unchanged).');
+      } else {
+        var u = addUser(config.adminEmail, 'admin', null, null);
+        console.log('2/4 Admin login created. Email: ' + u.email + '   Password: ' + u.password + '   (change it in Settings > Users)');
+      }
+    }
+    installTriggers();
+    console.log('3/4 Automatic sync every 10 minutes: on.');
+    console.log('4/4 First sync: ' + JSON.stringify(tick()));
+    if (!ScriptApp.getService().getUrl()) {
+      console.log('Next: Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone), then run setup again to get your dashboard link.');
+    } else {
+      console.log('Open your dashboard with this link (share it with your team, it holds no secrets):\n' + connectLink());
+    }
+  }
+
+  // ---- Web app (dashboard Settings) ----------------------------------------------------------
+
+  function currentStaff(accessToken) {
+    if (!accessToken) throw new Error('Please sign in again');
+    var r = http(supabaseUrl + '/auth/v1/user', { headers: { apikey: keys().publishable, Authorization: 'Bearer ' + accessToken } });
+    if (r.code !== 200 || !r.json || !r.json.id) throw new Error('Please sign in again');
+    var staff = rest('get', 'staff?user_id=eq.' + encodeURIComponent(r.json.id) + '&active=is.true&select=user_id,email,role', null, 'return=representation') || [];
+    if (!staff.length) throw new Error('Your login is not on the staff list');
+    return staff[0];
+  }
+
+  function status() {
+    var lastRun = props.getProperty('LAST_RUN');
+    var mig;
+    try { mig = migrationStatus(); } catch (e) { mig = { error: e.message }; }
+    return {
+      sheets: {
+        calls: props.getProperty('CALLS_SHEET_ID') || '',
+        warehouse: props.getProperty('WAREHOUSE_SHEET_ID') || ''
+      },
+      shopify: {
+        store: shopifyStore(),
+        mode: props.getProperty('SHOPIFY_ACCESS_TOKEN') ? 'token' : (props.getProperty('SHOPIFY_CLIENT_ID') ? 'client' : ''),
+        token: mask(props.getProperty('SHOPIFY_ACCESS_TOKEN')),
+        clientId: mask(props.getProperty('SHOPIFY_CLIENT_ID')),
+        includeCustomer: props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1'
+      },
+      database: mig,
+      lastRun: lastRun ? JSON.parse(lastRun) : null,
+      script: { version: config.version || '', loadedAt: config.loadedAt || '' }
+    };
+  }
+
+  var ACTIONS = {
+    status: function () { return status(); },
+
+    saveSheets: function (p) {
+      ['calls', 'warehouse'].forEach(function (k) {
+        if (p[k] === undefined) return;
+        var id = sheetIdFromLink(p[k]);
+        if (!id) throw new Error('That does not look like a Google Sheet link: ' + p[k]);
+        SpreadsheetApp.openById(id); // fails early if this Google account cannot open it
+        props.setProperty(k === 'calls' ? 'CALLS_SHEET_ID' : 'WAREHOUSE_SHEET_ID', id);
+        props.deleteProperty('HASH_' + (k === 'calls' ? 'cs_calls' : 'wh_orders'));
+      });
+      return status();
+    },
+
+    saveShopify: function (p) {
+      if (p.store !== undefined) props.setProperty('SHOPIFY_STORE', String(p.store).trim());
+      if (p.token) {
+        props.setProperty('SHOPIFY_ACCESS_TOKEN', String(p.token).trim());
+        props.deleteProperty('SHOPIFY_CLIENT_ID'); props.deleteProperty('SHOPIFY_CLIENT_SECRET');
+      }
+      if (p.clientId && p.clientSecret) {
+        props.setProperties({ SHOPIFY_CLIENT_ID: String(p.clientId).trim(), SHOPIFY_CLIENT_SECRET: String(p.clientSecret).trim() });
+        props.deleteProperty('SHOPIFY_ACCESS_TOKEN');
+      }
+      if (p.includeCustomer !== undefined) props.setProperty('SHOPIFY_INCLUDE_CUSTOMER', p.includeCustomer ? '1' : '0');
+      CacheService.getScriptCache().remove('shopify_token');
+      // check it works right away
+      shopifyQuery(shopifyToken(), '{ shop { name } }', {});
+      return status();
+    },
+
+    resetShopifySync: function () {
+      rest('delete', 'sync_state?source=eq.shopify:orders');
+      return status();
+    },
+
+    syncNow: function () { return { result: tick() }; },
+
+    resyncSheets: function () {
+      SOURCES.forEach(function (s) { props.deleteProperty('HASH_' + s.table); });
+      return { result: syncSheets() };
+    },
+
+    applyUpdates: function () { return applyMigrations(); },
+
+    runSql: function (p) {
+      var sql = String(p.sql || '').trim();
+      if (!sql) throw new Error('Type some SQL first');
+      var rows = runSql(sql);
+      return { rows: Array.isArray(rows) ? rows.slice(0, 500) : rows, count: Array.isArray(rows) ? rows.length : null };
+    },
+
+    addUser: function (p) { return addUser(p.email, p.role, p.name, p.password); },
+
+    updateUser: function (p) {
+      var patch = {};
+      if (p.role !== undefined) {
+        if (['admin', 'cs', 'warehouse', 'viewer'].indexOf(p.role) < 0) throw new Error('Unknown role');
+        patch.role = p.role;
+      }
+      if (p.active !== undefined) patch.active = !!p.active;
+      if (p.name !== undefined) patch.name = p.name || null;
+      rest('patch', 'staff?user_id=eq.' + encodeURIComponent(p.userId), patch);
+      return { ok: true };
+    },
+
+    resetPassword: function (p) {
+      var pw = p.password || randomPassword();
+      if (pw.length < 8) throw new Error('Password must be at least 8 characters');
+      authAdmin('put', 'users/' + encodeURIComponent(p.userId), { password: pw });
+      return { password: pw };
+    }
+  };
+
+  function handle(body) {
+    var me = currentStaff(body.token);
+    if (me.role !== 'admin') throw new Error('Only admins can do this');
+    var fn = ACTIONS[body.action];
+    if (!fn) throw new Error('Unknown action');
+    var detail = body.action === 'runSql' ? body.sql : (body.action === 'saveShopify' ? 'store ' + (body.store || '') : JSON.stringify({ email: body.email, role: body.role, userId: body.userId }));
+    try {
+      var result = fn(body);
+      if (body.action !== 'status') log(me.email, body.action, detail, true);
+      return result;
+    } catch (e) {
+      log(me.email, body.action, detail + '\n' + e.message, false);
+      throw e;
+    }
+  }
+
+  function doPost(e) {
+    var out;
+    try {
+      var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+      out = { ok: true, data: handle(body) };
+    } catch (err) {
+      out = { ok: false, error: String(err && err.message || err) };
+    }
+    return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  return {
+    setup: setup,
+    tick: tick,
+    doPost: doPost,
+    syncSheets: syncSheets,
+    syncShopify: syncShopify,
+    applyMigrations: applyMigrations,
+    connectLink: connectLink
+  };
+};

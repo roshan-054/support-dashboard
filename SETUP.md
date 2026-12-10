@@ -1,88 +1,91 @@
 # Setup, click by click
 
-How it works: **Google Sheets → Supabase database → dashboard.** A small sync script in your Google account copies the sheets into Supabase every few minutes. The dashboard reads only Supabase. Entries made in the dashboard are saved in Supabase first and then written into the sheet within a minute.
+About 20 minutes, once. You need: a Supabase account (free), the Google account that can open both sheets, and Shopify admin access.
 
-Keys are never in the code or on the website. They live only in **GitHub secrets** and **Supabase**.
-
-Time: about 20 minutes, once.
+You don't need any GitHub secrets. You don't paste anything into the Supabase SQL Editor.
 
 ---
 
-## Part 1. Create the Supabase project (5 min)
+## 1. Create the Supabase project (5 min)
 
-1. Open https://supabase.com/dashboard and sign in (GitHub sign-in is fine).
-2. Click **New project**.
-3. Fill in:
+1. Open https://supabase.com/dashboard and sign in.
+2. Click **New project**. Use a **new, empty** project. Don't reuse the one from the earlier version.
    - **Name:** `support-dashboard`
-   - **Database password:** click **Generate a password**, then **Copy**. Paste it somewhere safe for now (Notepad). This is secret no. 1.
-   - **Region:** Mumbai (ap-south-1) or the closest to you.
-4. Click **Create new project** and wait about 2 minutes until it is ready.
-5. Look at the address bar. It looks like `https://supabase.com/dashboard/project/abcdefghijklmnopqrst`. The last part (`abcdefghijklmnopqrst`, 20 letters) is your **project ref**. Copy it to Notepad. This is secret no. 2.
-   (You can also find it at **Project Settings > General > Project ID**.)
+   - **Database password:** click **Generate a password**. You won't need it again.
+   - **Region:** Mumbai (ap-south-1)
+3. Click **Create new project** and wait about 2 minutes.
+4. Copy the **project ref**: the 20 letters at the end of the address bar (`supabase.com/dashboard/project/abcdefghijklmnopqrst`).
+5. Open **Authentication > Sign In / Providers**, turn **off** "Allow new users to sign up", and click **Save**. From then on, only people you add in the dashboard can log in.
 
-## Part 2. Make a Supabase access token (1 min)
+## 2. Make a Supabase access token (1 min)
 
 1. Open https://supabase.com/dashboard/account/tokens
-2. Click **Generate new token**. Name it `github-deploy`. If it asks for access, give it access to the `support-dashboard` project (all permissions).
-3. Click **Generate token**, then **Copy**. It starts with `sbp_`. Paste it in Notepad. This is secret no. 3. Supabase shows it only once.
+2. Click **Generate new token** and name it `apps-script`.
+3. Copy the token. It starts with `sbp_`, and Supabase shows it only once.
 
-## Part 3. Put the 3 secrets into GitHub (3 min)
+This token stays inside your Apps Script. The script uses it to create and update the database tables, to read the project's keys, and to run SQL from the dashboard.
 
-1. Open https://github.com/roshan-054/support-dashboard/settings/secrets/actions
-2. Click **New repository secret** and add each one exactly with these names:
+## 3. Create the Apps Script (5 min)
 
-| Name | Value |
-|---|---|
-| `SUPABASE_ACCESS_TOKEN` | the token from Part 2 (`sbp_…`) |
-| `SUPABASE_PROJECT_REF` | the 20-letter project ref from Part 1, step 5 |
-| `SUPABASE_DB_PASSWORD` | the database password from Part 1, step 3 |
+1. Open https://script.google.com and sign in with the Google account that can open **both** sheets. Click **New project** and name it `Support dashboard sync`.
+2. Delete everything in `Code.gs`, then paste the whole file from
+   https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/Code.gs
+3. Fill in `CONFIG` at the top:
+   ```js
+   SUPABASE_PROJECT_REF: 'abcdefghijklmnopqrst',   // step 1.4
+   SUPABASE_ACCESS_TOKEN: 'sbp_…',                  // step 2
+   ADMIN_EMAIL: 'you@company.com',                  // your dashboard login
+   CALLS_SHEET: 'https://docs.google.com/spreadsheets/d/…',      // customer support sheet
+   WAREHOUSE_SHEET: 'https://docs.google.com/spreadsheets/d/…',  // warehouse sheet
+   ```
+4. Click **Save** (the disk icon).
+5. Click ⚙ **Project Settings**, set **Time zone** to `(GMT+05:30) India Standard Time`, then go back to the editor.
 
-3. Delete the Notepad copy. That's it: nothing else is secret. The login-signing secret is created automatically inside Supabase on the first deploy.
+## 4. Publish the Apps Script as a web app (2 min)
 
-## Part 4. Deploy (5 min, automatic)
+The dashboard's Settings page uses this link for admin actions.
 
-1. Open https://github.com/roshan-054/support-dashboard/actions/workflows/deploy.yml
-2. Click **Run workflow > Run workflow**.
-3. Wait for the three green ticks: **test**, **supabase** (creates the database tables and the server), **pages** (publishes the website). If **supabase** fails with "Add these GitHub secrets", a name in Part 3 is misspelled.
-4. Check that **Settings > Pages > Source** is **GitHub Actions** (it already is).
+1. Click **Deploy > New deployment**.
+2. Click the ⚙ next to "Select type" and choose **Web app**.
+3. **Execute as:** Me. **Who has access:** Anyone.
+   "Anyone" is safe here. The script only answers a signed-in dashboard admin, and it checks every request against Supabase.
+4. Click **Deploy**, then **Authorize access**, choose your Google account, then **Advanced > Go to Support dashboard sync (unsafe) > Allow**. You see "unsafe" because this is your own unpublished script.
 
-From now on every push to `main` deploys by itself.
+## 5. Run setup (3 min)
 
-## Part 5. First sign-in (1 min)
+1. In the editor, pick **setup** in the function dropdown at the top and click **Run**.
+2. Wait for **Execution completed**. The first run copies everything, so it can take a few minutes. The log shows:
+   - `1/4 Database`: the tables were created.
+   - `2/4 Admin login created. Email: … Password: …`: **copy this password**.
+   - `3/4 Automatic sync every 10 minutes: on.`
+   - `4/4 First sync: …`: the row counts for each sheet.
+   - **Open your dashboard with this link**: copy the link.
 
-1. Open https://roshan-054.github.io/support-dashboard/
-2. Enter your email and a password (8+ characters). **The first account becomes the admin.**
-3. Everyone else: add them in **Settings > Users**. They open the same link and sign in with their email and password. Non-admins see and use every page and filter; only admins see Settings.
+If the log says `Next: Deploy > New deployment > Web app…`, finish step 4, then run **setup** again.
 
-## Part 6. Tell the dashboard where your sheets are (2 min)
+## 6. Open the dashboard and connect Shopify (4 min)
 
-In **Settings > Main Google Sheets**, paste the link and tab name of:
-- Master sheet: tab `shopify_order_report`
-- Call sheet: tab `Order_confirmation_call`
-- Warehouse sheet: tab `Website`
+1. Open the link from step 5 and sign in with the email and password from the log.
+2. Click **Settings > Shopify**, enter your store address (`your-store.myshopify.com`), and choose one of these:
+   - **Admin API access token** (`shpat_…`), if you already have a custom app in Shopify admin (**Settings > Apps > Develop apps**) with the **read_orders** scope.
+   - **Dev Dashboard app (client ID + secret)**. Since 1 Jan 2026, Shopify creates new apps this way. Go to https://dev.shopify.com, create an app with the **read_orders** scope, install it on your store, and copy the **Client ID** and **Client secret**.
+3. Click **Save and test**. A green message means Shopify answered. Orders from 1 Jan 2026 then copy over the next few runs. You can click **Sync now** to start right away.
 
-Click **Save sheet links**. Any other sheet: **Settings > Connected sheets > Connect**.
+The Shopify token is stored only in your Apps Script (Script properties). It is never in GitHub, in Supabase or in the website.
 
-## Part 7. Turn on the sheet sync (3 min)
+## 7. Add your team
 
-The sync script runs as your Google account in **its own Apps Script project**, so it never touches the Shopify scripts in your master sheet.
+1. Go to **Settings > Users**, type an email, pick a role and click **Add user**. Send the password it shows to that person privately.
+2. Go to **Settings > Team link**, click **Copy** and share the link with your team. Each person opens it once, and their browser remembers it after that. The link holds no passwords or secret keys.
 
-1. In the dashboard: **Settings > Sheet sync > Create sync key**.
-2. Click **Copy sync script** (the link and key are already filled in).
-3. Open https://script.google.com/home/projects/create with the Google account that can open your sheets. Click **Untitled project** at the top and name it `Dashboard sync`.
-4. In `Code.gs`, select everything (Ctrl+A), paste (Ctrl+V), and save (Ctrl+S).
-5. In the bar at the top, choose **setupDashboardSync** in the function list and click **Run**.
-6. Google asks for permission: **Review permissions > your account > Advanced > Go to Dashboard sync (unsafe) > Allow**. (It says "unsafe" only because you wrote the script yourself and Google hasn't reviewed it.)
-7. The first run copies everything (a few minutes for ~10,000 rows). Back in **Settings**, the script version and the sync table fill in.
-
-**Settings > Automatic sync** sets how often (1, 5, 10, 15 or 30 minutes; 5 is the default). **Sync now** re-sends everything at once.
-
-The script loads its code from this repository, so fixes reach it within about 10 minutes with no re-pasting. That code runs as your Google account, so only trusted people should have push access to the repository. Paste the script again only if you click **Replace sync key**.
+Roles: **Admin** sees everything, including Settings. **Customer support**, **Warehouse** and **Viewer** see the reports. The CS and warehouse roles get their own work pages in Phase 2.
 
 ---
 
-## If something goes wrong
-- **Website says "not connected to its server yet":** Part 4 has not finished green yet.
-- **Sync table shows an error for a sheet:** the tab name is wrong, or the Google account running the script can't open that sheet.
-- **Nothing syncs:** in Apps Script, open **Executions** (left menu) to see the error, then run `setupDashboardSync` again.
-- **Forgot the admin password:** another admin can set a new one in Settings > Users.
+## Later
+
+- **Code updates** reach the dashboard and the Apps Script on their own. The website republishes when a change is merged on GitHub, and the Apps Script loads new code and new database updates within about 10 minutes. You only paste `Code.gs` again if it changes, which is rare. When it does, also open **Deploy > Manage deployments > ✏ > Version: New version > Deploy**.
+- **Check the sync:** go to **Settings > Data sync** in the dashboard, or **Executions** in Apps Script.
+- **Run SQL:** go to **Settings > Database > Run SQL**, as an admin. Every run is logged under "Recent admin actions".
+- **Lost the team link?** In Apps Script, run **showDashboardLink**.
+- **GitHub Pages:** in the repository, go to **Settings > Pages**. **Source** must be **GitHub Actions**, which is already set.

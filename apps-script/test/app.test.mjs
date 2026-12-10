@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const ctx = vm.createContext({ Intl, Date, Object, String, Number, JSON, Math, isFinite, isNaN, Array });
+vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), ctx);
+const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink } = ctx;
+const TZ = 'Asia/Kolkata';
+const today = new Date('2026-12-10T10:00:00Z');
+
+test('dates in the formats the sheets use', () => {
+  const cases = {
+    '9-Dec-2026': '2026-12-09', '27-Nov-2025': '2025-11-27', '2-Jan-26': '2026-01-02',
+    '29 Sept 2026': '2026-09-29', '06-May-26': '2026-05-06', '05-10-26': '2026-10-05',
+    '05/10/2026': '2026-10-05', '2026-12-09': '2026-12-09', '07-Apr': '2026-04-07',
+    '25-Dec': '2025-12-25', 'Dec 3, 2026': '2026-12-03', '1st Dec 2026': '2026-12-01',
+    '': null, 'kal': null, '31-Feb-2026': null, '12-13-2026': null,
+  };
+  for (const [input, want] of Object.entries(cases)) assert.equal(toIsoDate(input, TZ, today), want, input);
+  assert.equal(toIsoDate(new Date('2026-12-08T18:30:00Z'), TZ, today), '2026-12-09');
+  assert.equal(toIsoDate(46365, TZ, today), '2026-12-09');
+});
+
+test('numbers', () => {
+  assert.equal(toNumber('53.75'), 53.75);
+  assert.equal(toNumber('1,250'), 1250);
+  assert.equal(toNumber(''), null);
+  assert.equal(toNumber('NA'), null);
+  assert.equal(toNumber(2), 2);
+});
+
+test('call sheet rows: header on row 2, untidy headers, no customer details', () => {
+  const src = SOURCES[0];
+  const values = [
+    ['', '', '', 'D2C Orders confirmation call'],
+    ['S.NO', 'Calling_Date', 'Order Id', 'Customer Name', 'Mobile No.', 'Email Id', 'Platform ', 'Reason to call',
+      'Call Attempts', 'Customer Response', 'Call Done by', 'Action on Order', 'REMARKS', 'Ticked ID', 'Status'],
+    ['1', '9-Dec-2026', '#OD-11409', 'Harish', '99841 34481', 'x@y.com', 'Website', 'COD Orders Confirmation',
+      'Call Attempt 1', 'confirmed the order', 'Bhoomi', 'Processed', '', '', 'Done'],
+    ['', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+    ['3', '', '', '', '', '', '', '', '', '', '', '', 'note only', '', ''],
+  ];
+  const rows = buildRows(values, src, TZ, today);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].row_num, 3);
+  assert.equal(rows[0].calling_date, '2026-12-09');
+  assert.equal(rows[0].order_raw, '#OD-11409');
+  assert.equal(rows[0].action, 'Processed');
+  assert.ok(!('customer_name' in rows[0]) && !JSON.stringify(rows).includes('99841'));
+});
+
+test('missing column stops the sync instead of sending wrong data', () => {
+  assert.throws(() => buildRows([['Order_Date', 'ORDER ID']], SOURCES[1], TZ, today), /not found/);
+});
+
+test('Shopify order -> row: COD vs Prepaid, India date, order key', () => {
+  const base = { id: 'gid://shopify/Order/5551234', name: '#OD-11409', createdAt: '2026-12-08T19:00:00Z',
+    updatedAt: '2026-12-09T05:00:00Z', tags: [], totalPriceSet: { shopMoney: { amount: '499.00' } } };
+  const cod = mapOrder({ ...base, paymentGatewayNames: ['Cash on Delivery (COD)'] }, false);
+  assert.equal(cod.payment_type, 'COD');
+  assert.equal(cod.order_key, '11409');
+  assert.equal(cod.order_date, '2026-12-09'); // 00:30 in India
+  assert.equal(cod.shopify_id, 5551234);
+  assert.equal(cod.total, 499);
+  assert.ok(!('phone' in cod) && !('cs_status' in cod));
+  assert.equal(mapOrder({ ...base, paymentGatewayNames: ['Razorpay Secure'] }, false).payment_type, 'Prepaid');
+  assert.equal(mapOrder({ ...base, paymentGatewayNames: ['manual'], tags: ['COD'] }, false).payment_type, 'COD');
+  assert.equal(mapOrder({ ...base, paymentGatewayNames: ['Gokwik COD'] }, false).payment_type, 'COD');
+  assert.equal(mapOrder({ ...base, paymentGatewayNames: ['Cashfree Payments'] }, false).payment_type, 'Prepaid');
+});
+
+test('database updates run once, in order', () => {
+  const index = ['20261210000000_init.sql', '20270101000000_more.sql'];
+  assert.deepEqual([...pendingMigrations(index, [])], index);
+  assert.deepEqual([...pendingMigrations(index, ['20261210000000_init'])], ['20270101000000_more.sql']);
+  assert.deepEqual([...pendingMigrations(index, ['20261210000000_init', '20270101000000_more'])], []);
+});
+
+test('every migration file is listed in index.json', () => {
+  const dir = new URL('../../supabase/migrations/', import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+  const index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8'));
+  assert.deepEqual(index, files);
+});
+
+test('sheet links', () => {
+  assert.equal(sheetIdFromLink('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdE/edit?gid=1#gid=1'),
+    '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdE');
+  assert.equal(sheetIdFromLink('hello'), '');
+});
+
+test('loader and app agree', () => {
+  const loader = fs.readFileSync(new URL('../Code.gs', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('order-dashboard-app') && app.includes('var DashboardApp'));
+  for (const fn of ['setup', 'tick', 'doPost', 'connectLink']) assert.ok(new RegExp(fn + ':').test(app), fn);
+  for (const k of ['SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN']) assert.match(loader, new RegExp(k + ": ''"));
+});

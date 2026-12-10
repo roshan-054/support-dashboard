@@ -12,6 +12,6 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["web/src", "supabase/functions/_shared"],
-  "exclude": ["node_modules", "supabase/functions/_shared/*.test.ts"]
+  "include": ["web/src"],
+  "exclude": ["node_modules"]
 }
