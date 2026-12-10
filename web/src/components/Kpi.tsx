@@ -35,3 +35,36 @@ export function Kpi(props: { label: string; value: number; tone?: Tone; note?: s
 export function KpiRow({ children }: { children: React.ReactNode }) {
   return <div className="kpis">{children}</div>;
 }
+
+type Item = { label: string; value: number; tone?: Tone; note?: string };
+
+/** One compact card for a group of related numbers, with an optional share bar. */
+export function KpiGroup({ title, tone = 'neutral', items, bar }: { title: string; tone?: Tone; items: Item[]; bar?: boolean }) {
+  const parts = items.slice(1);
+  const total = items[0]?.value ?? 0;
+  return (
+    <div className={`kgroup kpi-${tone}`}>
+      <div className="kgroup-head">
+        <span className="kpi-label">{title}</span>
+      </div>
+      <div className="kgroup-items">
+        {items.map((it, i) => (
+          <div key={it.label} className={`kitem${i === 0 ? ' kitem-main' : ''} kpi-${it.tone ?? (i === 0 ? tone : 'neutral')}`}>
+            <div className="kitem-label">{it.label}</div>
+            <div className="kitem-value">{fmtNum(it.value)}</div>
+            {it.note ? <div className="kitem-note">{it.note}</div> : null}
+          </div>
+        ))}
+      </div>
+      {bar && total > 0 ? (
+        <div className="kbar" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(', ')}>
+          {parts.map((p) => (p.value > 0 ? <span key={p.label} className={`kpi-${p.tone ?? 'neutral'}`} style={{ flexGrow: p.value }} title={`${p.label}: ${fmtNum(p.value)}`} /> : null))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function KpiGroups({ children, wideMiddle }: { children: React.ReactNode; wideMiddle?: boolean }) {
+  return <div className={`kgroups${wideMiddle ? ' kgroups-mid' : ''}`}>{children}</div>;
+}

@@ -3,18 +3,36 @@ import { fmtDate, fmtNum } from '../lib';
 
 type Day = { date: string; cod: number; prepaid: number };
 
-/** Stacked daily bars: COD (bottom) + Prepaid (top), with a hover tooltip and a legend. */
+const SERIES = [
+  { key: 'cod' as const, label: 'COD', cls: 'cod' },
+  { key: 'prepaid' as const, label: 'Prepaid', cls: 'prepaid' },
+];
+
+/** Daily COD and Prepaid orders as two lines, with a crosshair tooltip. */
 export function DailyChart({ title, days }: { title: string; days: Day[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 1100, H = 240, padL = 36, padB = 24, padT = 10;
-  const max = Math.max(1, ...days.map((d) => d.cod + d.prepaid));
+  const W = 1100, H = 200, padL = 36, padR = 64, padB = 24, padT = 12;
+  const max = Math.max(1, ...days.flatMap((d) => [d.cod, d.prepaid]));
   const step = Math.pow(10, Math.floor(Math.log10(max)));
   const nice = Math.ceil(max / step) * step;
   const ticks = [0, nice / 2, nice];
-  const slot = (W - padL) / Math.max(1, days.length);
-  const bw = Math.max(3, Math.min(26, slot * 0.6));
+  const plotW = W - padL - padR;
+  const x = (i: number) => padL + (days.length <= 1 ? plotW / 2 : (i / (days.length - 1)) * plotW);
   const y = (v: number) => H - padB - (v / nice) * (H - padB - padT);
   const total = days.reduce((s, d) => s + d.cod + d.prepaid, 0);
+  const labelEvery = Math.ceil(days.length / 10);
+
+  function onMove(e: React.MouseEvent<SVGSVGElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    const i = days.length <= 1 ? 0 : Math.round(((px - padL) / plotW) * (days.length - 1));
+    setHover(Math.max(0, Math.min(days.length - 1, i)));
+  }
+
+  // keep the end labels apart when the two lines finish close together
+  const last = days.length - 1;
+  const ends = SERIES.map((s) => ({ ...s, y: last >= 0 ? y(days[last][s.key]) : 0 })).sort((a, b) => a.y - b.y);
+  if (ends.length === 2 && ends[1].y - ends[0].y < 14) ends[1].y = ends[0].y + 14;
 
   return (
     <section className="card chart-card">
@@ -24,40 +42,38 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
           <p className="sub">{fmtNum(total)} orders · {days.length} days</p>
         </div>
         <div className="legend">
-          <span><i className="dot dot-cod" />COD</span>
-          <span><i className="dot dot-prepaid" />Prepaid</span>
+          {SERIES.map((s) => (
+            <span key={s.key}><i className={`dot dot-${s.cls}`} />{s.label}</span>
+          ))}
         </div>
       </header>
       {days.length === 0 ? (
         <p className="sub empty-chart">No orders in this date range.</p>
       ) : (
         <div className="chart-wrap">
-          <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label={`${title}, ${days.length} days`} onMouseLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label={`${title}: COD and Prepaid orders per day`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <g key={t}>
-                <line x1={padL} x2={W} y1={y(t)} y2={y(t)} className="grid" />
-                <text x={padL - 6} y={y(t) + 4} className="axis" textAnchor="end">{fmtNum(t)}</text>
+                <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} className="grid" />
+                <text x={padL - 8} y={y(t) + 4} className="axis" textAnchor="end">{fmtNum(t)}</text>
               </g>
             ))}
-            {days.map((d, i) => {
-              const x = padL + i * slot + (slot - bw) / 2;
-              const codTop = y(d.cod);
-              const allTop = y(d.cod + d.prepaid);
-              const labelEvery = Math.ceil(days.length / 10);
-              return (
-                <g key={d.date} onMouseEnter={() => setHover(i)}>
-                  <rect x={padL + i * slot} y={padT} width={slot} height={H - padB - padT} className="hit" />
-                  {d.cod > 0 && <rect x={x} y={codTop} width={bw} height={y(0) - codTop} rx={3} className="bar-cod" />}
-                  {d.prepaid > 0 && <rect x={x} y={allTop} width={bw} height={Math.max(0, codTop - allTop - 2)} rx={3} className="bar-prepaid" />}
-                  {i % labelEvery === 0 && (
-                    <text x={x + bw / 2} y={H - 6} className="axis" textAnchor="middle">{fmtDate(d.date).replace(/ \d{4}$/, '')}</text>
-                  )}
-                </g>
-              );
-            })}
+            {days.map((d, i) => (i % labelEvery === 0 ? (
+              <text key={d.date} x={x(i)} y={H - 6} className="axis" textAnchor="middle">{fmtDate(d.date).replace(/ \d{4}$/, '')}</text>
+            ) : null))}
+            {hover !== null ? <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} className="crosshair" /> : null}
+            {SERIES.map((s) => (
+              <polyline key={s.key} className={`line line-${s.cls}`} points={days.map((d, i) => `${x(i)},${y(d[s.key])}`).join(' ')} />
+            ))}
+            {hover !== null
+              ? SERIES.map((s) => <circle key={s.key} cx={x(hover)} cy={y(days[hover][s.key])} r={4.5} className={`marker marker-${s.cls}`} />)
+              : null}
+            {ends.map((s) => (
+              <text key={s.key} x={x(last) + 8} y={s.y + 4} className="end-label">{s.label}</text>
+            ))}
           </svg>
           {hover !== null && days[hover] ? (
-            <div className="tip" style={{ left: `${((padL + hover * slot + slot / 2) / W) * 100}%` }}>
+            <div className="tip" style={{ left: `${(x(hover) / W) * 100}%` }}>
               <strong>{fmtDate(days[hover].date)}</strong>
               <span><i className="dot dot-cod" />COD {fmtNum(days[hover].cod)}</span>
               <span><i className="dot dot-prepaid" />Prepaid {fmtNum(days[hover].prepaid)}</span>

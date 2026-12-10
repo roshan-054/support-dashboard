@@ -67,9 +67,10 @@ function Dashboard({ session }: { session: Session }) {
   const [me, setMe] = useState<Staff | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useTheme();
+  const [settingsOpen, setSettingsOpen] = useState(pageFromHash().group === 'Settings');
 
   useEffect(() => {
-    const on = () => { setPage(pageFromHash()); setMenuOpen(false); };
+    const on = () => { const p = pageFromHash(); setPage(p); setMenuOpen(false); if (p.group === 'Settings') setSettingsOpen(true); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -100,7 +101,6 @@ function Dashboard({ session }: { session: Session }) {
   const lastSync = data ? Object.values(data.sync).map((s) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
   const name = me?.name || session.user.email || '';
-  const groups = (['Reports', 'Settings'] as const).filter((g) => g === 'Reports' || isAdmin);
 
   return (
     <div className={menuOpen ? 'layout menu-open' : 'layout'}>
@@ -110,17 +110,38 @@ function Dashboard({ session }: { session: Session }) {
           <span>Order Status</span>
         </div>
         <nav>
-          {groups.map((g) => (
-            <div key={g} className="nav-group">
-              <div className="nav-title">{g}</div>
-              {PAGES.filter((p) => p.group === g).map((p) => (
-                <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
-                  <Icon name={p.icon} />
-                  {p.label}
-                </a>
-              ))}
+          <div className="nav-group">
+            <div className="nav-title">Reports</div>
+            {PAGES.filter((p) => p.group === 'Reports').map((p) => (
+              <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
+                <Icon name={p.icon} />
+                {p.label}
+              </a>
+            ))}
+          </div>
+          {isAdmin ? (
+            <div className="nav-group">
+              <div className="nav-title">Admin</div>
+              <button
+                className={`nav-parent${page.group === 'Settings' ? ' active' : ''}`}
+                aria-expanded={settingsOpen}
+                onClick={() => setSettingsOpen((v) => !v)}
+              >
+                <Icon name="gear" />
+                Settings
+                <span className={settingsOpen ? 'chev open' : 'chev'}><Icon name="chevron" size={16} /></span>
+              </button>
+              {settingsOpen ? (
+                <div className="nav-sub">
+                  {PAGES.filter((p) => p.group === 'Settings').map((p) => (
+                    <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
+                      {p.label}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
             </div>
-          ))}
+          ) : null}
         </nav>
         <div className="theme-switch" role="radiogroup" aria-label="Theme">
           {([['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['auto', 'auto', 'Auto']] as [ThemeChoice, string, string][]).map(([v, icon, label]) => (

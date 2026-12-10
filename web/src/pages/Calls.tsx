@@ -1,31 +1,45 @@
 import type { DashboardData, OrderLine } from '../api';
-import { Kpi, KpiRow } from '../components/Kpi';
+import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
-import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
+import { fmtDate, pct } from '../lib';
 
 export function Calls({ data }: { data: DashboardData }) {
   const k = data.kpis;
-  const last = data.range.to < todayIso() ? data.range.to : todayIso();
-  const dates = daysBetween(data.range.from, last);
-  const byAction = (a: string) => dailySeries(data.cod_daily, dates, (r) => (r.cs_action === a ? r.total : 0));
   const orders = data.orders_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const calls = data.calls_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
 
   return (
     <>
-      <KpiRow>
-        <Kpi label="Order count" value={k.orders} series={dailySeries(data.orders_daily, dates, (r) => r.total)} />
-        <Kpi label="COD orders" value={k.cod} tone="cod" series={dailySeries(data.orders_daily, dates, (r) => r.cod)} />
-        <Kpi label="Prepaid orders" value={k.prepaid} tone="prepaid" series={dailySeries(data.orders_daily, dates, (r) => r.prepaid)} />
-        <Kpi label="Calls made" value={k.calls_on_date} series={dailySeries(data.calls_daily, dates, (r) => r.calls)} note="by calling date" />
-      </KpiRow>
-      <KpiRow>
-        <Kpi label="Order processed (CS)" value={k.cs_processed} tone="good" series={byAction('Processed')} note={`${pct(k.cs_processed, k.cod)} of COD`} />
-        <Kpi label="Order cancel (CS)" value={k.cs_cancel} tone="bad" series={byAction('Cancel')} note={`${pct(k.cs_cancel, k.cod)} of COD`} />
-        <Kpi label="Under review" value={k.under_review} tone="warn" series={byAction('Under Review')} note={`${pct(k.under_review, k.cod)} of COD`} />
-        <Kpi label="Orders called" value={k.called_orders} note={`${pct(k.called_orders, k.cod)} of COD · by order date`} />
-      </KpiRow>
+      <KpiGroups wideMiddle>
+        <KpiGroup
+          title="Orders"
+          bar
+          items={[
+            { label: 'Order count', value: k.orders },
+            { label: 'COD', value: k.cod, tone: 'cod', note: pct(k.cod, k.orders) },
+            { label: 'Prepaid', value: k.prepaid, tone: 'prepaid', note: pct(k.prepaid, k.orders) },
+          ]}
+        />
+        <KpiGroup
+          title="CS call outcome (latest call)"
+          tone="good"
+          bar
+          items={[
+            { label: 'Orders called', value: k.called_orders, note: `${pct(k.called_orders, k.cod)} of COD` },
+            { label: 'Processed', value: k.cs_processed, tone: 'good', note: pct(k.cs_processed, k.called_orders) },
+            { label: 'Cancel', value: k.cs_cancel, tone: 'bad', note: pct(k.cs_cancel, k.called_orders) },
+            { label: 'Under review', value: k.under_review, tone: 'warn', note: pct(k.under_review, k.called_orders) },
+          ]}
+        />
+        <KpiGroup
+          title="Calls"
+          items={[
+            { label: 'Calls made', value: k.calls_on_date, note: 'by calling date' },
+            { label: 'Calls per day', value: Math.round(k.calls_on_date / Math.max(1, data.calls_daily.length)), note: 'average' },
+          ]}
+        />
+      </KpiGroups>
 
       <div className="grid-2">
         <DataTable
