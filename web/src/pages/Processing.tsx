@@ -34,6 +34,11 @@ function FilterNote({ pick, onClear }: { pick: Pick; onClear: () => void }) {
   );
 }
 
+function RemarkCount({ rows }: { rows: { wh_remark?: string | null }[] }) {
+  const n = rows.filter((r) => r.wh_remark).length;
+  return n ? <span className="remark-count"><span className="remark-dot" aria-hidden="true" />{n} with a warehouse remark</span> : null;
+}
+
 function scrollTo(id: string) {
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
 }
@@ -147,6 +152,8 @@ export function Processing({ data }: { data: DashboardData }) {
           title="Prepaid orders not processed"
           filterNote={prepPick ? <FilterNote pick={prepPick} onClear={() => setPrepPick(null)} /> : undefined}
           rows={prepRows}
+          rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
+          footNote={<RemarkCount rows={prepRows} />}
           cols={orderCols(false)}
           pageSize={50}
           search
@@ -159,6 +166,8 @@ export function Processing({ data }: { data: DashboardData }) {
           title="COD orders not processed"
           filterNote={codPick ? <FilterNote pick={codPick} onClear={() => setCodPick(null)} /> : undefined}
           rows={codRows}
+          rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
+          footNote={<RemarkCount rows={codRows} />}
           cols={orderCols(true)}
           pageSize={50}
           search

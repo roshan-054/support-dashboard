@@ -142,7 +142,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, textarea:focus-
 .menu-btn { display: none; }
 .filterbar { padding: 6px 28px 2px; }
 main { padding: 14px 28px 40px; }
-.topbar, .filterbar, main { max-width: 1500px; box-sizing: border-box; }
+
 .scrim { display: none; }
 
 /* Date range */
@@ -261,7 +261,7 @@ td.empty { text-align: center; color: var(--text-2); padding: 32px; }
 td.heat-blue { background: color-mix(in oklab, var(--heat-total) calc(var(--heat) * 0.4), var(--row-bg, var(--surface))); }
 td.heat-orange { background: color-mix(in oklab, var(--heat-done) calc(var(--heat) * 0.4), var(--row-bg, var(--surface))); }
 tbody tr:hover td.heat { filter: brightness(0.97); }
-.more { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding-top: 30px; color: var(--text-2); font-size: 12.5px; }
+.more { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding-top: 12px; color: var(--text-2); font-size: 12.5px; }
 table.plain { margin: 0 -20px; width: calc(100% + 40px); }
 table.plain td, table.plain th { position: static; }
 table.log td { font-size: 12.5px; }
@@ -357,3 +357,16 @@ table.log td { font-size: 12.5px; }
   .cal-grid { grid-template-columns: repeat(7, 1fr); }
   .cal-day { font-family: inherit; }
 }
+
+/* Paired cards end evenly: the card is a column and its table takes the free height */
+.card { display: flex; flex-direction: column; }
+.card > .table-wrap { flex: 1 1 auto; }
+.grid-2 { align-items: stretch; }
+.more .grow { flex: 1; min-width: 0; }
+.more { min-height: 46px; }
+/* Orders with a warehouse remark: the whole row is tinted, with a marker on the left */
+tr.has-remark { --row-bg: color-mix(in oklab, var(--warn) 12%, var(--surface)); }
+tr.has-remark td { background: var(--row-bg); }
+tr.has-remark td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.remark-count { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.remark-dot { width: 10px; height: 10px; border-radius: 3px; background: color-mix(in oklab, var(--warn) 45%, var(--surface)); box-shadow: inset 2px 0 0 var(--warn); }
