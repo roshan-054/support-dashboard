@@ -4,5 +4,6 @@
   "20261210030000_drill_and_order_calls.sql",
   "20261210040000_realtime_settings.sql",
   "20261210050000_db_status.sql",
-  "20261210060000_calls_by_order_date_detail.sql"
+  "20261210060000_calls_by_order_date_detail.sql",
+  "20261210070000_returns.sql"
 ]
