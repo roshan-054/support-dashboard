@@ -466,7 +466,23 @@ function Users() {
           {staff.map((u) => (
             <tr key={u.user_id}>
               <td>{u.email}</td>
-              <td>{u.name}</td>
+              <td>
+                <input
+                  className="name-input"
+                  defaultValue={u.name ?? ''}
+                  placeholder="Add a name"
+                  aria-label={`Name for ${u.email}`}
+                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    if (v === (u.name ?? '')) return;
+                    a.run('name', () => admin('updateUser', { userId: u.user_id, name: v }), () => `Saved the name for ${u.email}.`).then(() => {
+                      load();
+                      window.dispatchEvent(new Event('staff-changed'));
+                    });
+                  }}
+                />
+              </td>
               <td>
                 <select value={u.role} onChange={(e) => a.run('role', () => admin('updateUser', { userId: u.user_id, role: e.target.value })).then(load)}>
                   <option value="admin">Admin</option>

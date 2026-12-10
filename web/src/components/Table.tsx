@@ -33,11 +33,19 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   filterNote?: ReactNode;
   rowClass?: (row: T) => string | undefined;
   footNote?: ReactNode;
+  /** Open straight in full screen (drill-down lists); onClose runs when it is closed. */
+  startFull?: boolean;
+  onClose?: () => void;
 }) {
   const { rows, cols, pageSize = 0 } = props;
   const [shown, setShown] = useState(pageSize || Infinity);
   const [q, setQ] = useState('');
-  const [full, setFull] = useState(false);
+  const [full, setFullRaw] = useState(!!props.startFull);
+  const setFull = (v: boolean | ((x: boolean) => boolean)) => {
+    const next = typeof v === 'function' ? v(full) : v;
+    if (!next && props.onClose) props.onClose();
+    setFullRaw(next);
+  };
 
   useEffect(() => {
     if (!full) return;

@@ -3,6 +3,7 @@ import type { DashboardData, OrderLine } from '../api';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
+import { useDrill } from '../components/Drill';
 import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
 
@@ -56,6 +57,7 @@ export function Processing({ data }: { data: DashboardData }) {
   const prepaid = data.prepaid_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const cod = data.cod_daily.map((r) => ({ ...r, day: fmtDate(r.date), action: r.cs_action ?? '' }));
   const [codPick, setCodPick] = useState<Pick>(null);
+  const drill = useDrill(data.range.from, data.range.to);
   const [prepPick, setPrepPick] = useState<Pick>(null);
 
   const codRows = (data.cod_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
@@ -107,13 +109,21 @@ export function Processing({ data }: { data: DashboardData }) {
           subtitle="By order date. Processed = the order is in the warehouse sheet with a status or courier."
           rows={prepaid}
           totals
-          clickHint="Click a date to see its unprocessed orders below."
-          onCellClick={(r) => {
+          clickHint="Click a date to filter the list below, or a number to see those orders."
+          onCellClick={(r, col) => {
+            if (col === 'total' || col === 'processed') {
+              drill.open({
+                kind: 'orders',
+                title: `Prepaid orders, ${fmtDate(r.date)}${col === 'processed' ? ', processed' : ''}`,
+                filter: (o) => o.payment_type === 'Prepaid' && o.order_date === r.date && (col === 'total' || o.wh_processed),
+              });
+              return;
+            }
             const next = { date: r.date };
             setPrepPick(samePick(prepPick, next) ? null : next);
             scrollTo('prepaid-np');
           }}
-          selected={(r) => prepPick?.date === r.date}
+          selected={(r, col) => col === 'day' && prepPick?.date === r.date}
           csvName="prepaid-processed-status.csv"
           cols={[
             { key: 'day', label: 'Order date', csv: (r) => r.date },
@@ -127,14 +137,22 @@ export function Processing({ data }: { data: DashboardData }) {
           rows={cod}
           totals
           groupFirst
-          clickHint="Click a date, or a CS action within a date, to filter the COD list below."
+          clickHint="Click a date or CS action to filter the list below, or a number to see those orders."
           onCellClick={(r, col) => {
+            if (col === 'total' || col === 'processed') {
+              drill.open({
+                kind: 'orders',
+                title: `COD orders, ${fmtDate(r.date)} · ${r.cs_action || NOT_ATTEMPTED}${col === 'processed' ? ', processed' : ''}`,
+                filter: (o) => o.payment_type === 'COD' && o.order_date === r.date && (o.cs_action ?? '') === r.action && (col === 'total' || o.wh_processed),
+              });
+              return;
+            }
             const next: Pick = col === 'day' ? { date: r.date } : { date: r.date, action: r.action };
             setCodPick(samePick(codPick, next) ? null : next);
             scrollTo('cod-np');
           }}
           selected={(r, col) =>
-            !!codPick && codPick.date === r.date && (col === 'day' ? codPick.action === undefined : codPick.action === r.action)
+            col !== 'total' && col !== 'processed' && !!codPick && codPick.date === r.date && (col === 'day' ? codPick.action === undefined : codPick.action === r.action)
           }
           csvName="cod-processed-status.csv"
           cols={[
@@ -176,6 +194,7 @@ export function Processing({ data }: { data: DashboardData }) {
         />
         </div>
       </div>
+      {drill.modal}
     </>
   );
 }

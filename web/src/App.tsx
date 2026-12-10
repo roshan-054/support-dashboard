@@ -97,8 +97,12 @@ function Dashboard({ session }: { session: Session }) {
   }, []);
 
   useEffect(() => {
-    db().from('staff').select('user_id,email,name,role,active').eq('user_id', session.user.id).maybeSingle()
-      .then(({ data }) => setMe((data as Staff) ?? null));
+    const loadMe = () =>
+      db().from('staff').select('user_id,email,name,role,active').eq('user_id', session.user.id).maybeSingle()
+        .then(({ data }) => setMe((data as Staff) ?? null));
+    loadMe();
+    window.addEventListener('staff-changed', loadMe);
+    return () => window.removeEventListener('staff-changed', loadMe);
   }, [session.user.id]);
 
   const load = useCallback(async () => {
