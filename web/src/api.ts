@@ -74,11 +74,18 @@ export async function admin<T = unknown>(action: string, params: Record<string, 
   const { data } = await db().auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error('Please sign in again');
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, token, ...params }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, token, ...params }),
+    });
+  } catch {
+    throw new Error(
+      'Could not reach the Apps Script web app. Check that the link in Settings ends with /exec and that the deployment has "Who has access: Anyone".',
+    );
+  }
   if (!res.ok) throw new Error(`Apps Script answered ${res.status}`);
   const out = await res.json();
   if (!out.ok) throw new Error(out.error || 'Something went wrong');

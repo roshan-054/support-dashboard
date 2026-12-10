@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { admin, connection, db, setWebAppUrl, type Role, type Staff } from '../api';
-import { saveConnection, teamLink } from '../config';
+import { isWebAppUrl, saveConnection, teamLink } from '../config';
 import { fmtWhen } from '../lib';
 
 type Status = {
@@ -67,13 +67,19 @@ export function Settings({ sync, onChanged }: { sync: SyncInfo; onChanged: () =>
 
   function saveWebApp() {
     const url = webApp.trim();
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) {
-      setStatusError('Paste the Web app URL from Apps Script (Deploy > Manage deployments). It ends with /exec.');
+    if (!isWebAppUrl(url)) {
+      setStatusError(
+        url.endsWith('/dev')
+          ? 'That is the /dev test link, which only works inside the Apps Script editor. Use Deploy > Manage deployments > Web app URL (ends with /exec).'
+          : 'Paste the Web app URL from Apps Script (Deploy > Manage deployments). It ends with /exec.',
+      );
       return;
     }
     const next = { ...conn, webAppUrl: url };
     saveConnection(next);
     setWebAppUrl(url);
+    // let the Apps Script remember it too, so showDashboardLink gives the full team link
+    admin('setWebAppUrl', { url }).catch(() => undefined);
     loadStatus();
   }
 
