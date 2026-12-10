@@ -63,7 +63,13 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
             ) : null))}
             {hover !== null ? <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} className="crosshair" /> : null}
             {SERIES.map((s) => (
-              <polyline key={s.key} className={`line line-${s.cls}`} points={days.map((d, i) => `${x(i)},${y(d[s.key])}`).join(' ')} />
+              <g key={s.key}>
+                <polyline className={`line line-${s.cls}`} points={days.map((d, i) => `${x(i)},${y(d[s.key])}`).join(' ')} />
+                {/* a dot on every date, always visible; skipped when days are too many to tell apart */}
+                {days.length <= 62
+                  ? days.map((d, i) => <circle key={i} cx={x(i)} cy={y(d[s.key])} r={days.length > 31 ? 2.5 : 3.5} className={`marker point marker-${s.cls}`} />)
+                  : null}
+              </g>
             ))}
             {hover !== null
               ? SERIES.map((s) => <circle key={s.key} cx={x(hover)} cy={y(days[hover][s.key])} r={4.5} className={`marker marker-${s.cls}`} />)

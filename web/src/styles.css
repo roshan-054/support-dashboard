@@ -213,6 +213,7 @@ main { padding: 14px 28px 40px; }
 .line-cod { stroke: var(--cod); }
 .line-prepaid { stroke: var(--prepaid); }
 .marker { stroke: var(--surface); stroke-width: 2; }
+.marker.point { stroke-width: 1.5; pointer-events: none; }
 .marker-cod { fill: var(--cod); }
 .marker-prepaid { fill: var(--prepaid); }
 .crosshair { stroke: var(--line-strong); stroke-width: 1; }

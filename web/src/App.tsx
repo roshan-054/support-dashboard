@@ -192,9 +192,6 @@ function Dashboard({ session }: { session: Session }) {
               <div className="who-name" title={session.user.email ?? ''}>{name}</div>
               <div className="who-role">{me?.role === 'admin' ? 'Admin' : me?.role === 'cs' ? 'Customer support' : me?.role ?? ''}</div>
             </div>
-            {isAdmin ? (
-              <a className="icon-btn" href="#/sync" title="Settings" aria-label="Settings"><Icon name="gear" size={17} /></a>
-            ) : null}
             <button
               className="icon-btn theme-quick"
               aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
