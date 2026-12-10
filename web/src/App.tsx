@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
 import { loadConnection } from './config';
 import { DateRange, presets, type Range } from './components/DateRange';
+import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
 import { Icon } from './components/Icon';
 import { Login, NotConnected } from './pages/Login';
 import { Processing } from './pages/Processing';
@@ -81,6 +82,7 @@ export function App() {
 function Dashboard({ session }: { session: Session }) {
   const [page, setPage] = useState<Page>(pageFromHash());
   const [range, setRange] = useState<Range>(initialRange);
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>(NO_FILTER);
   const [data, setData] = useState<DashboardData | null>(() => cachedData(initialRange()));
   const online = useOnline();
   const [error, setError] = useState('');
@@ -256,7 +258,9 @@ function Dashboard({ session }: { session: Session }) {
 
         {isReport ? (
           <div className="filterbar">
-            <DateRange value={range} onChange={setRange} />
+            <DateRange value={range} onChange={setRange}>
+              {page.id === 'processing' ? <StatusFilter value={orderFilter} onChange={setOrderFilter} /> : null}
+            </DateRange>
           </div>
         ) : null}
 
@@ -266,7 +270,7 @@ function Dashboard({ session }: { session: Session }) {
             isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
           ) : data ? (
             <div className={loading ? 'dim' : ''}>
-              {page.id === 'processing' && <Processing data={data} />}
+              {page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
               {page.id === 'calls' && <Calls data={data} />}
               {page.id === 'logistics' && <Logistics data={data} />}
             </div>

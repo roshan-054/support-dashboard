@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import type { DashboardData, OrderLine } from '../api';
+import { useEffect, useMemo, useState } from 'react';
+import { loadDrillCached, type DashboardData, type DrillOrder, type OrderLine } from '../api';
+import { NO_FILTER, describe, isFiltered, matchOrder, type OrderFilter } from '../components/StatusFilter';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
-import { useDrill } from '../components/Drill';
+import { downloadOrders, useDrill } from '../components/Drill';
 import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
 
@@ -44,8 +45,92 @@ function scrollTo(id: string) {
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
 }
 
-export function Processing({ data }: { data: DashboardData }) {
+/** Rebuild this page's numbers from the order rows, for the orders that match the status filter. */
+function derive(data: DashboardData, orders: DrillOrder[]): DashboardData {
+  const k = { ...data.kpis };
+  const n = (f: (o: DrillOrder) => boolean) => orders.filter(f).length;
+  k.orders = orders.length;
+  k.processed = n((o) => o.wh_processed);
+  k.not_processed = k.orders - k.processed;
+  k.prepaid = n((o) => o.payment_type === 'Prepaid');
+  k.pop = n((o) => o.payment_type === 'Prepaid' && o.wh_processed);
+  k.pnp = k.prepaid - k.pop;
+  k.cod = n((o) => o.payment_type === 'COD');
+  k.cod_processed = n((o) => o.payment_type === 'COD' && o.wh_processed);
+  k.codnp = k.cod - k.cod_processed;
+  const byDate = new Map<string, DrillOrder[]>();
+  for (const o of orders) byDate.set(o.order_date, [...(byDate.get(o.order_date) ?? []), o]);
+  const dates = [...byDate.keys()].sort();
+  const codDaily: DashboardData['cod_daily'] = [];
+  for (const d of dates) {
+    const cods = byDate.get(d)!.filter((o) => o.payment_type === 'COD');
+    const actions = [...new Set(cods.map((o) => o.cs_action ?? null))].sort((a, b) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b)));
+    for (const a of actions) {
+      const g = cods.filter((o) => (o.cs_action ?? null) === a);
+      codDaily.push({ date: d, cs_action: a, total: g.length, processed: g.filter((o) => o.wh_processed).length });
+    }
+  }
+  const list = (pay: string) =>
+    orders
+      .filter((o) => o.payment_type === pay && !o.wh_processed && /^\d+$/.test(o.order_key))
+      .sort((a, b) => a.order_date.localeCompare(b.order_date) || Number(a.order_key) - Number(b.order_key));
+  return {
+    ...data,
+    kpis: k,
+    orders_daily: dates.map((d) => {
+      const g = byDate.get(d)!;
+      return { date: d, total: g.length, cod: g.filter((o) => o.payment_type === 'COD').length, prepaid: g.filter((o) => o.payment_type === 'Prepaid').length };
+    }),
+    prepaid_daily: dates
+      .map((d) => byDate.get(d)!.filter((o) => o.payment_type === 'Prepaid'))
+      .filter((g) => g.length)
+      .map((g) => ({ date: g[0].order_date, total: g.length, processed: g.filter((o) => o.wh_processed).length })),
+    cod_daily: codDaily,
+    prepaid_not_processed: list('Prepaid'),
+    cod_not_processed: list('COD'),
+  };
+}
+
+export function Processing({ data, filter = NO_FILTER }: { data: DashboardData; filter?: OrderFilter }) {
+  const filtered = isFiltered(filter);
+  const [orders, setOrders] = useState<DrillOrder[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!filtered) return;
+    let alive = true;
+    setErr('');
+    loadDrillCached(data.range.from, data.range.to)
+      .then((d) => { if (alive) setOrders(d.orders); })
+      .catch((e: Error) => { if (alive) setErr(e.message); });
+    return () => { alive = false; };
+  }, [filtered, data]);
+  const matching = useMemo(() => (filtered && orders ? orders.filter((o) => matchOrder(o, filter)) : null), [filtered, orders, filter]);
+  const view = useMemo(() => (matching ? derive(data, matching) : data), [data, matching]);
+
+  if (!filtered) return <ProcessingView data={data} filter={filter} />;
+  return (
+    <>
+      <div className="filter-banner">
+        <Icon name="box" size={16} />
+        <span className="grow">
+          Showing <b>{describe(filter)}</b>{matching ? <> · <b>{matching.length.toLocaleString('en-IN')}</b> orders</> : err ? '' : ' · getting the orders…'}
+        </span>
+        {err ? <span className="error">{err}</span> : null}
+        <button className="ghost" disabled={!matching} onClick={() => matching && downloadOrders(`orders-${data.range.from}-to-${data.range.to}.csv`, matching)}>
+          Download CSV
+        </button>
+      </div>
+      <div className={matching ? '' : 'dim'}>
+        <ProcessingView data={view} filter={filter} />
+      </div>
+    </>
+  );
+}
+
+function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFilter }) {
   const k = data.kpis;
+  const show = (title: string, f: (o: DrillOrder) => boolean) => () =>
+    drill.open({ kind: 'orders', title: `${title}${isFiltered(filter) ? ` (${describe(filter)})` : ''}`, filter: (o) => matchOrder(o, filter) && f(o) });
   const last = data.range.to < todayIso() ? data.range.to : todayIso();
   const dates = daysBetween(data.range.from, last);
   const od = data.orders_daily;
@@ -74,9 +159,9 @@ export function Processing({ data }: { data: DashboardData }) {
           title="All orders"
           bar
           items={[
-            { label: 'Order count', value: k.orders, note: `${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid` },
-            { label: 'Processed', value: k.processed, tone: 'good', note: pct(k.processed, k.orders) },
-            { label: 'Not processed', value: k.not_processed, tone: 'bad', note: pct(k.not_processed, k.orders) },
+            { label: 'Order count', value: k.orders, onClick: show('All orders', () => true), note: `${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid` },
+            { label: 'Processed', value: k.processed, onClick: show('Processed orders', (o) => o.wh_processed), tone: 'good', note: pct(k.processed, k.orders) },
+            { label: 'Not processed', value: k.not_processed, onClick: show('Orders not processed', (o) => !o.wh_processed), tone: 'bad', note: pct(k.not_processed, k.orders) },
           ]}
         />
         <KpiGroup
@@ -84,9 +169,9 @@ export function Processing({ data }: { data: DashboardData }) {
           tone="prepaid"
           bar
           items={[
-            { label: 'Prepaid orders', value: k.prepaid },
-            { label: 'Processed (POP)', value: k.pop, tone: 'good', note: pct(k.pop, k.prepaid) },
-            { label: 'Not processed (PNP)', value: k.pnp, tone: 'bad', note: pct(k.pnp, k.prepaid) },
+            { label: 'Prepaid orders', value: k.prepaid, onClick: show('Prepaid orders', (o) => o.payment_type === 'Prepaid') },
+            { label: 'Processed (POP)', value: k.pop, onClick: show('Prepaid orders processed (POP)', (o) => o.payment_type === 'Prepaid' && o.wh_processed), tone: 'good', note: pct(k.pop, k.prepaid) },
+            { label: 'Not processed (PNP)', value: k.pnp, onClick: show('Prepaid orders not processed (PNP)', (o) => o.payment_type === 'Prepaid' && !o.wh_processed), tone: 'bad', note: pct(k.pnp, k.prepaid) },
           ]}
         />
         <KpiGroup
@@ -94,9 +179,9 @@ export function Processing({ data }: { data: DashboardData }) {
           tone="cod"
           bar
           items={[
-            { label: 'COD orders', value: k.cod },
-            { label: 'Processed', value: k.cod_processed, tone: 'good', note: pct(k.cod_processed, k.cod) },
-            { label: 'Not processed (CODNP)', value: k.codnp, tone: 'bad', note: pct(k.codnp, k.cod) },
+            { label: 'COD orders', value: k.cod, onClick: show('COD orders', (o) => o.payment_type === 'COD') },
+            { label: 'Processed', value: k.cod_processed, onClick: show('COD orders processed', (o) => o.payment_type === 'COD' && o.wh_processed), tone: 'good', note: pct(k.cod_processed, k.cod) },
+            { label: 'Not processed (CODNP)', value: k.codnp, onClick: show('COD orders not processed (CODNP)', (o) => o.payment_type === 'COD' && !o.wh_processed), tone: 'bad', note: pct(k.codnp, k.cod) },
           ]}
         />
       </KpiGroups>
@@ -115,7 +200,7 @@ export function Processing({ data }: { data: DashboardData }) {
               drill.open({
                 kind: 'orders',
                 title: `Prepaid orders, ${fmtDate(r.date)}${col === 'processed' ? ', processed' : ''}`,
-                filter: (o) => o.payment_type === 'Prepaid' && o.order_date === r.date && (col === 'total' || o.wh_processed),
+                filter: (o) => matchOrder(o, filter) && o.payment_type === 'Prepaid' && o.order_date === r.date && (col === 'total' || o.wh_processed),
               });
               return;
             }
@@ -143,7 +228,7 @@ export function Processing({ data }: { data: DashboardData }) {
               drill.open({
                 kind: 'orders',
                 title: `COD orders, ${fmtDate(r.date)} · ${r.cs_action || NOT_ATTEMPTED}${col === 'processed' ? ', processed' : ''}`,
-                filter: (o) => o.payment_type === 'COD' && o.order_date === r.date && (o.cs_action ?? '') === r.action && (col === 'total' || o.wh_processed),
+                filter: (o) => matchOrder(o, filter) && o.payment_type === 'COD' && o.order_date === r.date && (o.cs_action ?? '') === r.action && (col === 'total' || o.wh_processed),
               });
               return;
             }
