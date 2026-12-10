@@ -7,6 +7,7 @@ type Status = {
   sheets: { calls: string; warehouse: string };
   shopify: { store: string; mode: '' | 'token' | 'client'; token: string; clientId: string; includeCustomer: boolean };
   database: { index?: string[]; applied?: string[]; pending?: string[]; error?: string };
+  schedule?: { everyMinutes: number; options: number[]; active: boolean };
   lastRun: { at: string; result: unknown } | null;
   script: { version: string; loadedAt: string };
 };
@@ -43,6 +44,44 @@ function useAction() {
 function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
   if (!msg) return null;
   return <p className={msg.ok ? 'okmsg' : 'error'}>{msg.text}</p>;
+}
+
+function everyLabel(m: number) {
+  if (m < 60) return m === 1 ? 'Every minute' : `Every ${m} minutes`;
+  return m === 60 ? 'Every hour' : `Every ${m / 60} hours`;
+}
+
+function SyncSchedule({ status, onSaved }: { status: Status | null; onSaved: (s: Status) => void }) {
+  const act = useAction();
+  const current = status?.schedule?.everyMinutes ?? 10;
+  const [pick, setPick] = useState(current);
+  useEffect(() => setPick(current), [current]);
+  if (status && !status.schedule) {
+    return <p className="sub">Runs by itself every 10 minutes. The option to change this appears once Apps Script picks up the latest code (within about 10 minutes).</p>;
+  }
+  const options = status?.schedule?.options ?? [1, 5, 10, 15, 30, 60, 120, 240, 360, 480, 720];
+  return (
+    <div className="schedule">
+      <label className="inline">
+        Sync automatically
+        <select value={pick} onChange={(e) => setPick(Number(e.target.value))} disabled={!status || !!act.busy}>
+          {options.map((m) => <option key={m} value={m}>{everyLabel(m)}</option>)}
+        </select>
+      </label>
+      <button
+        className="ghost"
+        disabled={!status || !!act.busy || (pick === current && !!status?.schedule?.active)}
+        onClick={() => act.run('save', () => admin<Status>('setSyncEvery', { minutes: pick }), () => `Saved. ${everyLabel(pick)}.`).then((s) => s && onSaved(s))}
+      >
+        {act.busy ? 'Saving…' : 'Save'}
+      </button>
+      {status?.schedule && !status.schedule.active ? <span className="error">The automatic sync is off. Press Save to turn it on.</span> : null}
+      <p className="sub">
+        Google only allows these steps. Faster syncs use more of the daily Apps Script run time that Google allows, so 5 or 10 minutes is a good balance.
+      </p>
+      <Msg msg={act.msg} />
+    </div>
+  );
 }
 
 export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database';
@@ -103,7 +142,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
             ))}
           </tbody>
         </table>
-        <p className="sub">Runs by itself every 10 minutes from Apps Script.</p>
+        <SyncSchedule status={status} onSaved={setStatus} />
         <div className="row">
           <button
             className="primary"
