@@ -1,5 +1,5 @@
 import type { DashboardData, OrderLine } from '../api';
-import { Kpi, KpiRow } from '../components/Kpi';
+import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag, type Col } from '../components/Table';
 import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
@@ -21,34 +21,46 @@ export function Processing({ data }: { data: DashboardData }) {
   const dates = daysBetween(data.range.from, last);
   const od = data.orders_daily;
   const s = {
-    orders: dailySeries(od, dates, (r) => r.total),
     prepaid: dailySeries(od, dates, (r) => r.prepaid),
     cod: dailySeries(od, dates, (r) => r.cod),
-    pop: dailySeries(data.prepaid_daily, dates, (r) => r.processed),
-    pnp: dailySeries(data.prepaid_daily, dates, (r) => r.total - r.processed),
-    codp: dailySeries(data.cod_daily, dates, (r) => r.processed),
-    codnp: dailySeries(data.cod_daily, dates, (r) => r.total - r.processed),
   };
-  const sum = (a: number[], b: number[]) => a.map((v, i) => v + b[i]);
   const chartDays = dates.map((d, i) => ({ date: d, cod: s.cod[i], prepaid: s.prepaid[i] }));
   const prepaid = data.prepaid_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const cod = data.cod_daily.map((r) => ({ ...r, day: fmtDate(r.date), action: r.cs_action ?? '' }));
 
   return (
     <>
-      <KpiRow>
-        <Kpi label="Order count" value={k.orders} series={s.orders} note={`${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid`} />
-        <Kpi label="Total processed" value={k.processed} tone="good" series={sum(s.pop, s.codp)} note={`${pct(k.processed, k.orders)} of orders`} />
-        <Kpi label="Not processed" value={k.not_processed} tone="bad" series={sum(s.pnp, s.codnp)} note={`${pct(k.not_processed, k.orders)} of orders`} />
-      </KpiRow>
-      <KpiRow>
-        <Kpi label="Prepaid orders" value={k.prepaid} tone="prepaid" series={s.prepaid} />
-        <Kpi label="Prepaid processed (POP)" value={k.pop} tone="prepaid" series={s.pop} note={`${pct(k.pop, k.prepaid)} of prepaid`} />
-        <Kpi label="Prepaid not processed (PNP)" value={k.pnp} tone="prepaid" series={s.pnp} note={`${pct(k.pnp, k.prepaid)} of prepaid`} />
-        <Kpi label="COD orders" value={k.cod} tone="cod" series={s.cod} />
-        <Kpi label="COD processed" value={k.cod_processed} tone="cod" series={s.codp} note={`${pct(k.cod_processed, k.cod)} of COD`} />
-        <Kpi label="COD not processed (CODNP)" value={k.codnp} tone="cod" series={s.codnp} note={`${pct(k.codnp, k.cod)} of COD`} />
-      </KpiRow>
+      <KpiGroups>
+        <KpiGroup
+          title="All orders"
+          bar
+          items={[
+            { label: 'Order count', value: k.orders, note: `${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid` },
+            { label: 'Processed', value: k.processed, tone: 'good', note: pct(k.processed, k.orders) },
+            { label: 'Not processed', value: k.not_processed, tone: 'bad', note: pct(k.not_processed, k.orders) },
+          ]}
+        />
+        <KpiGroup
+          title="Prepaid"
+          tone="prepaid"
+          bar
+          items={[
+            { label: 'Prepaid orders', value: k.prepaid },
+            { label: 'Processed (POP)', value: k.pop, tone: 'good', note: pct(k.pop, k.prepaid) },
+            { label: 'Not processed (PNP)', value: k.pnp, tone: 'bad', note: pct(k.pnp, k.prepaid) },
+          ]}
+        />
+        <KpiGroup
+          title="COD"
+          tone="cod"
+          bar
+          items={[
+            { label: 'COD orders', value: k.cod },
+            { label: 'Processed', value: k.cod_processed, tone: 'good', note: pct(k.cod_processed, k.cod) },
+            { label: 'Not processed (CODNP)', value: k.codnp, tone: 'bad', note: pct(k.codnp, k.cod) },
+          ]}
+        />
+      </KpiGroups>
 
       <DailyChart title="Daily orders" days={chartDays} />
 
