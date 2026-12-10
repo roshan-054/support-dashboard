@@ -61,7 +61,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
             { key: 'returns_in_range', label: 'Returns received', num: true, heat: 'blue' },
             { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
           ]}
-          footNote={unknown ? <span className="sub">Unknown: {unknown} return{unknown > 1 ? 's' : ''} with a blank order ID in the returns sheet, or an order ID not found in the warehouse sheet.</span> : undefined}
+          footNote={unknown ? <span className="sub">Unknown: {unknown} return{unknown > 1 ? 's' : ''} whose order ID is not in the warehouse sheet. Rows with a blank order ID are left out.</span> : undefined}
         />
       </div>
 
