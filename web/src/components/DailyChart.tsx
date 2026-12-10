@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fmtDate, fmtNum } from '../lib';
 
 type Day = { date: string; cod: number; prepaid: number };
@@ -11,7 +11,18 @@ const SERIES = [
 /** Daily COD and Prepaid orders as two lines, with a crosshair tooltip. */
 export function DailyChart({ title, days }: { title: string; days: Day[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 1100, H = 200, padL = 36, padR = 64, padB = 24, padT = 12;
+  // draw at the card's real width so text and dots keep their size on a phone
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(1100);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const phone = width < 600;
+  const W = width, H = phone ? 220 : 200, padL = 36, padR = phone ? 56 : 64, padB = 24, padT = 12;
   const max = Math.max(1, ...days.flatMap((d) => [d.cod, d.prepaid]));
   const step = Math.pow(10, Math.floor(Math.log10(max)));
   const nice = Math.ceil(max / step) * step;
@@ -20,7 +31,7 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
   const x = (i: number) => padL + (days.length <= 1 ? plotW / 2 : (i / (days.length - 1)) * plotW);
   const y = (v: number) => H - padB - (v / nice) * (H - padB - padT);
   const total = days.reduce((s, d) => s + d.cod + d.prepaid, 0);
-  const labelEvery = Math.ceil(days.length / 10);
+  const labelEvery = Math.ceil(days.length / Math.max(3, Math.floor(W / 110)));
 
   function onMove(e: React.MouseEvent<SVGSVGElement>) {
     const r = e.currentTarget.getBoundingClientRect();
@@ -50,7 +61,7 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
       {days.length === 0 ? (
         <p className="sub empty-chart">No orders in this date range.</p>
       ) : (
-        <div className="chart-wrap">
+        <div className="chart-wrap" ref={wrap}>
           <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label={`${title}: COD and Prepaid orders per day`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <g key={t}>

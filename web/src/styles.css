@@ -507,3 +507,49 @@ tfoot td, tr.total td { border-top: 1px solid var(--grid-strong); }
 tr.group-start td { border-top: 2px solid var(--grid-strong); }
 table.plain td, table.plain th { border-left: 0; }
 .status-filter select { max-width: 140px; }
+
+/* Phone layout (Dec 2026) */
+.sf-toggle { display: none; }
+@media (max-width: 700px) {
+  .status-filter { width: 100%; gap: 8px; }
+  .sf-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; font-size: 13px; }
+  .status-filter > label, .status-filter > .clear-filter { display: none; }
+  .status-filter.open > label { display: flex; width: 100%; justify-content: space-between; }
+  .status-filter.open > .clear-filter { display: inline-flex; }
+  .status-filter select { max-width: none; flex: 1; margin-left: 10px; }
+  .daterange { padding: 8px; }
+  .cal-wrap { width: 100%; }
+  .cal-trigger { width: 100%; justify-content: center; }
+  .kgroup-items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .kitem-value { font-size: 22px; }
+  .kitem-label { font-size: 11.5px; }
+  .kitem-main .kitem-note { white-space: normal; }
+  /* Settings tables scroll sideways instead of pushing the page wider */
+  .settings table, .settings .table-wrap { display: block; max-width: 100%; overflow-x: auto; }
+  .settings td { white-space: normal; }
+  .card { padding: 14px; }
+  th:first-child, td:first-child { padding-left: 14px; }
+  th:last-child, td:last-child { padding-right: 14px; }
+  .card-head h2 { font-size: 15px; }
+  .filter-banner { font-size: 13px; }
+  .filter-banner button { width: 100%; justify-content: center; }
+  .card.card-full { inset: 0; border-radius: 0; }
+}
+@media (max-width: 700px) {
+  .settings table.stack, .settings table.stack tbody { display: block; overflow: visible; }
+  table.stack tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--grid-line); }
+  table.stack td { border: 0 !important; padding: 0 !important; white-space: normal; max-width: none; color: var(--text-2); font-size: 13px; }
+  table.stack td:first-child { width: 100%; color: var(--text); font-weight: 600; font-size: 13.5px; }
+}
+@media (max-width: 700px) {
+  table.plain { margin: 0 -14px; width: calc(100% + 28px); }
+  .settings table.stack { margin: 0; width: 100%; }
+  table.stack thead { display: none; }
+  table.stack td { display: flex; align-items: center; }
+  table.stack td:empty { display: none; }
+  table.stack input.name-input { width: 100%; }
+}
+@media (max-width: 700px) {
+  table.stack td, table.stack tr:hover td { background: transparent !important; gap: 6px; flex-wrap: wrap; }
+}
+.clear-all { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; white-space: nowrap; }

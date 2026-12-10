@@ -61,10 +61,8 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
       <div className="narrow">
         <DataTable
           title="Logistic partner record"
-          subtitle={`Orders processed in this range (by processed date) and returns received in this range (by return date). RTO % = returns received ÷ orders processed. The returns sheet is filled up to ${fmtDate(ret.last_return_date)}.`}
           rows={partners}
           totals
-          clickHint="Click a partner to see its returned orders."
           onCellClick={(r) => choose({ kind: 'partner', value: r.partner, label: r.partner })}
           selected={(r, col) => col === 'partner' && pick?.kind === 'partner' && pick.value === r.partner}
           csvName="logistic-partners.csv"

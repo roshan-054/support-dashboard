@@ -177,7 +177,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
       {section === 'sync' ? (
       <section className="card">
         <header className="card-head"><h2>Data sync</h2></header>
-        <table className="plain">
+        <table className="plain stack">
           <tbody>
             {[
               ...Object.entries(SOURCE_NAMES),
@@ -340,7 +340,7 @@ function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved
       </header>
       {old ? <p className="sub">This option appears once Apps Script picks up the latest code (within about 10 minutes).</p> : null}
       {list && list.length ? (
-        <table className="plain">
+        <table className="plain stack">
           <thead><tr><th>Name</th><th>Sheet and tab</th><th>Columns</th><th>Last sync</th><th /></tr></thead>
           <tbody>
             {list.map((x) => {
@@ -490,7 +490,7 @@ function Users() {
   return (
     <section className="card">
       <header className="card-head"><h2>Users</h2></header>
-      <table className="plain">
+      <table className="plain stack">
         <thead>
           <tr><th>Email</th><th>Name</th><th>Role</th><th>Active</th><th /></tr>
         </thead>
