@@ -31,6 +31,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   selected?: (row: T, col: keyof T & string) => boolean;
   clickHint?: string;
   filterNote?: ReactNode;
+  rowClass?: (row: T) => string | undefined;
+  footNote?: ReactNode;
 }) {
   const { rows, cols, pageSize = 0 } = props;
   const [shown, setShown] = useState(pageSize || Infinity);
@@ -132,6 +134,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                       props.groupFirst && !sameAsPrev && i > 0 ? 'group-start' : '',
                       props.groupFirst && bands[i] ? 'band' : '',
                       clickable ? 'clickable' : '',
+                      props.rowClass?.(r) ?? '',
                     ].join(' ').trim() || undefined}
                   >
                     {cols.map((c, ci) => {
@@ -172,11 +175,17 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           ) : null}
         </table>
       </div>
-      {!full && filtered.length > visible.length ? (
+      {!full && pageSize && filtered.length ? (
         <div className="more">
+          {props.footNote}
+          <span className="grow" />
           Showing {fmtNum(visible.length)} of {fmtNum(filtered.length)}
-          <button className="ghost" onClick={() => setShown((s) => s + (pageSize || 50))}>Show more</button>
-          <button className="ghost" onClick={() => setShown(Infinity)}>Show all</button>
+          {filtered.length > visible.length ? (
+            <>
+              <button className="ghost" onClick={() => setShown((s) => s + (pageSize || 50))}>Show more</button>
+              <button className="ghost" onClick={() => setShown(Infinity)}>Show all</button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </section>
