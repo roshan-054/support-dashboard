@@ -87,6 +87,18 @@ export type DrillCall = {
 };
 export type DrillData = { orders: DrillOrder[]; calls: DrillCall[] };
 
+let drillCache: { key: string; data: Promise<DrillData> } | null = null;
+/** The order and call rows for a range, shared by every page until the dashboard reloads. */
+export function loadDrillCached(from: string, to: string): Promise<DrillData> {
+  const key = `${from}|${to}`;
+  if (!drillCache || drillCache.key !== key) {
+    const data = loadDrill(from, to);
+    drillCache = { key, data };
+    data.catch(() => { if (drillCache?.data === data) drillCache = null; });
+  }
+  return drillCache.data;
+}
+
 /** The rows behind the counts, loaded on the first click. */
 export async function loadDrill(from: string, to: string): Promise<DrillData> {
   const { data, error } = await db().rpc('drill', { p_from: from, p_to: to });
@@ -108,6 +120,7 @@ export type OrderLine = {
 };
 
 export async function loadDashboard(from: string, to: string): Promise<DashboardData> {
+  drillCache = null; // fresh numbers: the order lists are fetched again on next use
   const [main, extra, returns] = await Promise.all([
     db().rpc('dashboard', { p_from: from, p_to: to }),
     db().rpc('dashboard_extra', { p_from: from, p_to: to }),

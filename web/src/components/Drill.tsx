@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
-import { loadDrill, type DrillCall, type DrillData, type DrillOrder } from '../api';
-import { fmtDate } from '../lib';
+import { useCallback, useState } from 'react';
+import { loadDrillCached, type DrillCall, type DrillOrder } from '../api';
+import { downloadCsv, fmtDate } from '../lib';
 import { DataTable, NOT_ATTEMPTED, Tag, type Col } from './Table';
 
 type Row = Record<string, unknown>;
@@ -10,7 +10,7 @@ export type DrillSpec =
 
 const yesNo = (v: unknown) => (v ? 'Yes' : 'No');
 
-const ORDER_COLS: Col<DrillOrder & Row>[] = [
+export const ORDER_COLS: Col<DrillOrder & Row>[] = [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
   { key: 'order_name', label: 'Order ID' },
   { key: 'payment_type', label: 'Type' },
@@ -45,21 +45,18 @@ const CALL_COLS: Col<DrillCall & Row>[] = [
 
 /** Click a count, see the orders (or calls) behind it in a full-screen list. */
 export function useDrill(from: string, to: string) {
-  const cache = useRef<{ key: string; data: Promise<DrillData> } | null>(null);
   const [spec, setSpec] = useState<DrillSpec | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState('');
 
   const open = useCallback(
     (s: DrillSpec) => {
-      const key = `${from}|${to}`;
-      if (!cache.current || cache.current.key !== key) cache.current = { key, data: loadDrill(from, to) };
       setSpec(s);
       setRows(null);
       setError('');
-      cache.current.data
+      loadDrillCached(from, to)
         .then((d) => setRows((s.kind === 'orders' ? d.orders.filter(s.filter) : d.calls.filter(s.filter)) as unknown as Row[]))
-        .catch((e: Error) => { cache.current = null; setError(e.message); });
+        .catch((e: Error) => setError(e.message));
     },
     [from, to],
   );
@@ -96,4 +93,14 @@ export function useDrill(from: string, to: string) {
   ) : null;
 
   return { open, modal };
+}
+
+/** Download orders as a CSV with the same columns as the order list. */
+export function downloadOrders(name: string, orders: DrillOrder[]) {
+  const rows = orders.map((o) => {
+    const r: Row = {};
+    for (const c of ORDER_COLS) r[c.key] = c.csv ? c.csv(o as DrillOrder & Row) : (o as unknown as Row)[c.key];
+    return r;
+  });
+  downloadCsv(name, rows, ORDER_COLS.map((c) => ({ key: c.key, label: c.label })));
 }

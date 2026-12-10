@@ -36,7 +36,7 @@ export function KpiRow({ children }: { children: React.ReactNode }) {
   return <div className="kpis">{children}</div>;
 }
 
-type Item = { label: string; value: number; tone?: Tone; note?: string };
+type Item = { label: string; value: number; tone?: Tone; note?: string; onClick?: () => void };
 
 /** One compact card for a group of related numbers, with an optional share bar. */
 export function KpiGroup({ title, tone = 'neutral', items, bar }: { title: string; tone?: Tone; items: Item[]; bar?: boolean }) {
@@ -49,7 +49,11 @@ export function KpiGroup({ title, tone = 'neutral', items, bar }: { title: strin
       </div>
       <div className="kgroup-items">
         {items.map((it, i) => (
-          <div key={it.label} className={`kitem${i === 0 ? ' kitem-main' : ''} kpi-${it.tone ?? (i === 0 ? tone : 'neutral')}`}>
+          <div
+            key={it.label}
+            className={`kitem${i === 0 ? ' kitem-main' : ''}${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? (i === 0 ? tone : 'neutral')}`}
+            {...(it.onClick ? { role: 'button', tabIndex: 0, title: 'See these orders', onClick: it.onClick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); it.onClick?.(); } } } : {})}
+          >
             <div className="kitem-label">{it.label}</div>
             <div className="kitem-value">{fmtNum(it.value)}</div>
             {it.note ? <div className="kitem-note">{it.note}</div> : null}
