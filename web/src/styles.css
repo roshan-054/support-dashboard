@@ -31,8 +31,34 @@
   color: var(--text);
   background: var(--bg);
 }
+/* Dark theme: chosen in the sidebar (data-theme), or follows the device when set to Auto. */
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --bg: #141a21;
+    --surface: #1c252e;
+    --surface-2: #232d38;
+    --line: #2b3540;
+    --line-strong: #37424e;
+    --text: #f1f3f5;
+    --text-2: #a3afbb;
+    --text-3: #7a8794;
+    --accent: #22c58b;
+    --accent-ink: #5be0ad;
+    --accent-soft: #163a2e;
+    --prepaid: #338ced;
+    --cod: #e76624;
+    --heat-total: #338ced;
+    --heat-done: #22c58b;
+    --good: #4ad08a;
+    --good-bg: #173426;
+    --warn: #f0b13f;
+    --warn-bg: #3a2c12;
+    --bad: #f07a74;
+    --bad-bg: #3b1d1c;
+    --shadow: 0 0 2px rgba(0, 0, 0, 0.3), 0 12px 24px -4px rgba(0, 0, 0, 0.25);
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
     color-scheme: dark;
     --bg: #141a21;
     --surface: #1c252e;
@@ -228,3 +254,10 @@ table.log td { font-size: 12.5px; }
   th:first-child, td:first-child { padding-left: 16px; }
 }
 .card:has(.table-wrap) { overflow: hidden; }
+
+/* Theme switch */
+.theme-switch { display: flex; gap: 2px; background: var(--surface-2); border-radius: 10px; padding: 3px; margin: 0 4px 12px; }
+.theme-switch button { flex: 1; border: 0; background: transparent; padding: 6px 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; justify-content: center; border-radius: 8px; }
+.theme-switch button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.theme-switch button:hover:not(.on) { background: transparent; color: var(--text); }
+.topbar .theme-quick { margin-left: auto; }
