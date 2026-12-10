@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { DrillOrder } from '../api';
 import { Icon } from './Icon';
 
@@ -32,8 +33,14 @@ export function describe(f: OrderFilter) {
 
 /** Order status filter shown next to the date range. */
 export function StatusFilter({ value, onChange }: { value: OrderFilter; onChange: (f: OrderFilter) => void }) {
+  const [open, setOpen] = useState(false);
+  const n = (value.pay !== 'all' ? 1 : 0) + (value.wh !== 'all' ? 1 : 0) + (value.cs !== 'all' ? 1 : 0);
   return (
-    <div className="status-filter" role="group" aria-label="Order status filter">
+    <div className={`status-filter${open ? ' open' : ''}`} role="group" aria-label="Order status filter">
+      {/* on a phone the three dropdowns fold behind this button */}
+      <button className="ghost sf-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        Filters{n ? ` (${n})` : ''} <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
       <label>
         <span>Payment</span>
         <select value={value.pay} onChange={(e) => onChange({ ...value, pay: e.target.value as OrderFilter['pay'] })}>
