@@ -26,7 +26,7 @@ export function describe(f: OrderFilter) {
   const parts: string[] = [];
   if (f.pay !== 'all') parts.push(f.pay);
   if (f.wh !== 'all') parts.push(f.wh === 'processed' ? 'Warehouse processed' : 'Warehouse not processed');
-  if (f.cs !== 'all') parts.push(`CS: ${f.cs === 'none' ? 'Not attempted' : f.cs === 'other' ? 'Other status' : f.cs}`);
+  if (f.cs !== 'all') parts.push(`Confirmation: ${f.cs === 'none' ? 'Not attempted' : f.cs === 'other' ? 'Other status' : f.cs}`);
   return parts.join(' · ') || 'All orders';
 }
 
@@ -51,7 +51,7 @@ export function StatusFilter({ value, onChange }: { value: OrderFilter; onChange
         </select>
       </label>
       <label>
-        <span>CS action</span>
+        <span>Confirmation</span>
         <select value={value.cs} onChange={(e) => onChange({ ...value, cs: e.target.value as OrderFilter['cs'] })}>
           <option value="all">All</option>
           <option value="Processed">Processed</option>

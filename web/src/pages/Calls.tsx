@@ -34,7 +34,7 @@ export function Calls({ data }: { data: DashboardData }) {
           ]}
         />
         <KpiGroup
-          title="CS call outcome (latest call)"
+          title="Customer confirmation (latest call)"
           tone="good"
           bar
           items={[
