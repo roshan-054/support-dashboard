@@ -50,7 +50,12 @@ export type DashboardData = {
   extra?: DashboardExtra | null;
 };
 
-export type OrderCallsDay = { date: string; orders: number; cod: number; aisensy: number; need_call: number; called: number; remaining: number };
+export type OrderCallsDay = {
+  date: string; orders: number; cod: number; aisensy: number; need_call: number; called: number; remaining: number;
+  // added by the 20261210060000 database update
+  prepaid?: number; cod_called?: number; cod_not_called?: number; cod_confirmed?: number; cod_cancelled?: number;
+  cod_review?: number; cod_other?: number; prepaid_called?: number;
+};
 export type DashboardExtra = { aisensy_source: boolean; calls_by_order_date: OrderCallsDay[] };
 
 export type DrillOrder = OrderLine & {

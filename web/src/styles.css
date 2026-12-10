@@ -439,3 +439,39 @@ td.cols { max-width: 320px; color: var(--text-2); font-size: 12.5px; }
 .name-input::placeholder { color: var(--accent-ink); opacity: 0.8; }
 td.num.clickcell, tr.clickable td.num { text-decoration: underline dotted color-mix(in oklab, var(--text) 30%, transparent); text-underline-offset: 3px; }
 .drill-wait { inset: 120px auto auto 50%; width: min(520px, 90vw); transform: translateX(-50%); }
+
+/* Settings > Database: Supabase panel */
+.dbp-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbp-title h2 { margin: 0; }
+.badge { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+.badge-good { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.badge-bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.badge-idle { background: var(--surface-2); color: var(--text-2); }
+.dbpanel .card-head button { display: inline-flex; align-items: center; gap: 6px; }
+.dbp-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.dbp-stat { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dbp-stat > span { font-size: 12.5px; color: var(--text-2); }
+.dbp-stat b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.dbp-stat b.small { font-size: 14px; }
+.dbp-stat small { font-size: 11.5px; color: var(--text-3); }
+.dbp-storage { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.dbp-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.dbp-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; }
+.dbp-big { font-size: 22px; }
+.meter { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--text-3) 22%, transparent); overflow: hidden; }
+.meter > div { height: 100%; border-radius: 999px; background: var(--good); }
+.meter > div.bad { background: var(--bad); }
+.dbpanel .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dbp-chip { font-size: 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 2px 8px; }
+.dbp-details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 14px 0; }
+.dbp-details summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.dbp-details table { margin-top: 8px; }
+.dbp-details td:first-child { color: var(--text-2); white-space: nowrap; padding-right: 14px; }
+.dbpanel .row button { display: inline-flex; align-items: center; gap: 6px; }
+.dbp-compare { margin-top: 12px; }
+.dbpanel .good { color: var(--good); }
+.dbpanel .warn { color: var(--warn); }
+.dbp-foot { background: var(--surface-2); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
+@media (max-width: 900px) { .dbp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dbp-details td { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; word-break: break-word; }
+.dbp-compare-wrap { overflow-x: auto; margin-top: 12px; } .dbp-compare-wrap .dbp-compare { margin-top: 0; min-width: 480px; width: 100%; }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { admin, connection, db, setWebAppUrl, type Role, type Staff } from '../api';
 import { isWebAppUrl, saveConnection, teamLink } from '../config';
 import { fmtWhen } from '../lib';
+import { DbPanel, type CompareResult } from '../components/DbPanel';
 
 type ExtraSource = { name: string; label: string; sheetId: string; tab: string; headerRow: number; includePersonal?: boolean; columns?: string[] };
 
@@ -11,6 +12,8 @@ type Status = {
   database: { index?: string[]; applied?: string[]; pending?: string[]; error?: string } | null;
   schedule?: { everyMinutes: number; options: number[]; active: boolean; live?: number };
   lastRun: { at: string; result: unknown } | null;
+  queue?: { pending: boolean };
+  compare?: CompareResult | null;
   script: { version: string; loadedAt: string };
 };
 
@@ -237,6 +240,16 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
         <p className={statusError ? 'error status-line' : 'sub status-line'}>
           {statusError ? <>{statusError} <button className="link-btn" onClick={loadStatus}>Try again</button></> : status ? 'Checking for the latest settings…' : 'Fetching settings (first time only)…'}
         </p>
+      ) : null}
+      {section === 'database' ? (
+        <DbPanel
+          sync={sync}
+          compare={status?.compare ?? null}
+          queued={!!status?.queue?.pending}
+          scriptVersion={status?.script.version}
+          onChanged={onChanged}
+          onCompared={(c) => status && setStatus({ ...status, compare: c })}
+        />
       ) : null}
       {section === 'users' ? <Users /> : null}
       {section === 'sheets' ? <Sheets status={status} onSaved={setStatus} sync={sync} /> : null}
@@ -569,7 +582,7 @@ function Database({ status, reload }: { status: Status; reload: () => void }) {
 
   return (
     <section className="card">
-      <header className="card-head"><h2>Database</h2></header>
+      <header className="card-head"><h2>Database updates and SQL</h2></header>
       {d.error ? (
         <p className="error">{d.error}</p>
       ) : (

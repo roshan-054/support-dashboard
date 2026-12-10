@@ -398,6 +398,38 @@ var DashboardApp = function (config) {
     return rows.length + ' rows';
   }
 
+  /** Rows each sheet has now against rows Supabase holds, per source. Kept for Settings > Database. */
+  function compareSheets() {
+    var counts = runSql("select 'cs_calls' as k, count(*)::int as n from public.cs_calls union all " +
+      "select 'wh_orders', count(*)::int from public.wh_orders union all select 'rto_calls', count(*)::int from public.rto_calls union all " +
+      "select 'extra:' || source, count(*)::int from public.sheet_rows group by source") || [];
+    var inDb = {};
+    counts.forEach(function (c) { inDb[c.k] = Number(c.n); });
+    var list = [];
+    SOURCES.forEach(function (src) {
+      var item = { key: 'sheet:' + src.table, label: src.tab, sheet: null, db: inDb[src.table] || 0 };
+      try {
+        var sheetId = props.getProperty(src.sheetProp);
+        if (!sheetId) { item.error = 'sheet link not set'; }
+        else {
+          var ss = SpreadsheetApp.openById(sheetId);
+          var sh = ss.getSheetByName(src.tab);
+          if (!sh) item.error = 'tab not found';
+          else item.sheet = buildRows(sh.getDataRange().getValues(), src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date()).length;
+        }
+      } catch (e) { item.error = e.message; }
+      list.push(item);
+    });
+    extraSources().forEach(function (src) {
+      var item = { key: 'extra:' + src.name, label: src.label + ' (' + src.tab + ')', sheet: null, db: inDb['extra:' + src.name] || 0 };
+      try { item.sheet = readExtra(src).rows.length; } catch (e) { item.error = e.message; }
+      list.push(item);
+    });
+    var out = { at: new Date().toISOString(), sources: list };
+    props.setProperty('LAST_COMPARE', JSON.stringify(out));
+    return out;
+  }
+
   // ---- Extra sheets (Settings > Google Sheets > Add a sheet) -------------------------------
 
   function extraSources() {
@@ -721,6 +753,8 @@ var DashboardApp = function (config) {
       database: mig,
       schedule: { everyMinutes: syncEvery(), options: SYNC_STEPS, live: JSON.parse(props.getProperty('LIVE_SHEETS') || '[]').length, active: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tick'; }) },
       lastRun: lastRun ? JSON.parse(lastRun) : null,
+      queue: { pending: !!props.getProperty('SYNC_PENDING') },
+      compare: JSON.parse(props.getProperty('LAST_COMPARE') || 'null'),
       script: { version: config.version || '', loadedAt: config.loadedAt || '' }
     };
   }
@@ -816,8 +850,12 @@ var DashboardApp = function (config) {
 
     resyncSheets: function () {
       SOURCES.forEach(function (s) { props.deleteProperty('HASH_' + s.table); });
-      return { result: syncSheets() };
+      extraSources().forEach(function (x) { props.deleteProperty('HASH_extra_' + x.name); });
+      var result = syncSheets();
+      return { result: result, compare: compareSheets() };
     },
+
+    compare: function () { return compareSheets(); },
 
     applyUpdates: function () { return applyMigrations(); },
 
