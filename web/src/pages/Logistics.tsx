@@ -33,32 +33,22 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
   };
   const k = ret.kpis;
   const processed = ret.partners.reduce((n, r) => n + r.processed, 0);
-  const returned = ret.partners.reduce((n, r) => n + r.returned, 0);
-  const partners = ret.partners.map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returned, r.processed) : '—' }));
-  const daily = ret.daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
-  const products = ret.products.map((r) => ({ ...r, share: pct(r.returns, k.returns) }));
+  const partners = ret.partners.map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
+  const unknown = ret.partners.find((p) => p.partner === 'Unknown')?.returns_in_range ?? 0;
   const list = ret.list.filter((r) => matches(r, pick));
-  const recent = data.range.to >= (ret.last_return_date ?? '');
 
   return (
     <>
       <KpiRow>
         <Kpi label="Orders processed" value={processed} tone="good" note={`${ret.partners.filter((p) => p.processed).length} logistic partners, by processed date`} />
-        <Kpi label="Returned so far" value={returned} tone="bad" note={`${pct(returned, processed)} RTO of the orders processed in this range`} />
-        <Kpi label="Returns received" value={k.returns} tone="warn" note={`by return date · ${k.cod} COD · ${k.prepaid} prepaid ${k.returns - k.cod - k.prepaid ? ` · ${k.returns - k.cod - k.prepaid} not in Shopify` : ''}`} />
+        <Kpi label="Returns received" value={k.returns} tone="bad" note={`by return date · ${k.cod} COD · ${k.prepaid} prepaid`} />
+        <Kpi label="RTO %" value={0} display={processed ? pct(k.returns, processed) : '—'} tone="warn" note="returns received ÷ orders processed, same dates" />
         <Kpi label="Damaged or wrong" value={k.damaged + k.wrong} tone="neutral" note={`${k.damaged} damaged · ${k.wrong} wrong return · ${k.lost} lost`} />
       </KpiRow>
-      {recent ? (
-        <p className="sub note-line">
-          Parcels take about {k.avg_days != null ? Math.round(k.avg_days) : 'three to four weeks'}{k.avg_days != null ? ' days' : ''} on average to come back, so the RTO % of recent days keeps rising
-          as returns arrive. The returns sheet runs to {fmtDate(ret.last_return_date)}. For a settled RTO %, pick Last month or Last 90 days.
-        </p>
-      ) : null}
-
-      <div className="grid-2">
+      <div className="narrow">
         <DataTable
           title="Logistic partner record"
-          subtitle="Orders processed in this range (by processed date), how many have come back so far, and returns received in this range (by return date)."
+          subtitle={`Orders processed in this range (by processed date) and returns received in this range (by return date). RTO % = returns received ÷ orders processed. The returns sheet is filled up to ${fmtDate(ret.last_return_date)}.`}
           rows={partners}
           totals
           clickHint="Click a partner to see its returned orders."
@@ -68,53 +58,12 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           cols={[
             { key: 'partner', label: 'Logistic partner' },
             { key: 'processed', label: 'Orders processed', num: true, heat: 'orange' },
-            { key: 'returned', label: 'Returned so far', num: true },
-            { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
             { key: 'returns_in_range', label: 'Returns received', num: true, heat: 'blue' },
+            { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
           ]}
-          footNote={k.returns - k.matched > 0 ? <span className="sub">"Unknown" = returns whose order ID is blank or not in the warehouse sheet.</span> : undefined}
-        />
-        <DataTable
-          title="Returned products"
-          subtitle="Returns received in this range, by product."
-          rows={products}
-          totals
-          pageSize={10}
-          clickHint="Click a product to see its returned orders."
-          onCellClick={(r) => choose({ kind: 'product', value: r.product, label: r.product })}
-          selected={(r, col) => col === 'product' && pick?.kind === 'product' && pick.value === r.product}
-          csvName="returned-products.csv"
-          cols={[
-            { key: 'product', label: 'Product' },
-            { key: 'sku', label: 'SKU' },
-            { key: 'returns', label: 'Returns', num: true, heat: 'blue' },
-            { key: 'units', label: 'Units', num: true },
-            { key: 'share', label: 'Share', num: true, sum: false, render: (r) => r.share },
-          ]}
+          footNote={unknown ? <span className="sub">Unknown: {unknown} return{unknown > 1 ? 's' : ''} whose order ID is not in the warehouse sheet. Rows with a blank order ID are left out.</span> : undefined}
         />
       </div>
-
-      <DataTable
-        title="Returns by return date"
-        subtitle="Parcels received back at the warehouse each day, split by payment type and condition."
-        rows={daily}
-        totals
-        clickHint="Click a date to see the orders."
-        onCellClick={(r) => choose({ kind: 'date', value: r.date, label: fmtDate(r.date) })}
-        selected={(r, col) => col === 'day' && pick?.kind === 'date' && pick.value === r.date}
-        empty="No returns received in this range."
-        csvName="returns-by-date.csv"
-        cols={[
-          { key: 'day', label: 'Return date', csv: (r) => r.date },
-          { key: 'returns', label: 'Returns', num: true, heat: 'blue' },
-          { key: 'cod', label: 'COD', num: true },
-          { key: 'prepaid', label: 'Prepaid', num: true },
-          { key: 'received', label: 'Received OK', num: true },
-          { key: 'wrong', label: 'Wrong return', num: true },
-          { key: 'damaged', label: 'Damaged', num: true },
-          { key: 'lost', label: 'Lost / not delivered', num: true },
-        ]}
-      />
 
       <div id="returned-orders">
         <DataTable

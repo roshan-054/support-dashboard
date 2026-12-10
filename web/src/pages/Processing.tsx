@@ -11,7 +11,7 @@ import { DailyChart } from '../components/DailyChart';
 const orderCols = (withResponse: boolean): Col<OrderLine & Record<string, unknown>>[] => [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
   { key: 'order_name', label: 'Order ID' },
-  { key: 'cs_action', label: 'CS action', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
+  { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
   { key: 'call_attempt', label: 'Call attempt' },
   { key: 'call_done_by', label: 'Call done by' },
   { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
@@ -218,11 +218,11 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         />
         <DataTable
           title="COD order processed status"
-          subtitle="By order date and the latest action from the CS call sheet."
+          subtitle="By order date and the confirmation status from the latest customer call."
           rows={cod}
           totals
           groupFirst
-          clickHint="Click a date or CS action to filter the list below, or a number to see those orders."
+          clickHint="Click a date or confirmation status to filter the list below, or a number to see those orders."
           onCellClick={(r, col) => {
             if (col === 'total' || col === 'processed') {
               drill.open({
@@ -242,7 +242,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           csvName="cod-processed-status.csv"
           cols={[
             { key: 'day', label: 'Order date', csv: (r) => r.date },
-            { key: 'action', label: 'CS action', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
+            { key: 'action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
             { key: 'total', label: 'Total COD orders', num: true, heat: 'blue' },
             { key: 'processed', label: 'COD processed', num: true, heat: 'orange' },
           ]}

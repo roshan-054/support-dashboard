@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
 import { loadConnection } from './config';
@@ -55,11 +55,8 @@ function useOnline() {
   return online;
 }
 
+// Every page opens on This month after a reload; each page keeps its own range while you move between them.
 function initialRange(): Range {
-  try {
-    const r = JSON.parse(sessionStorage.getItem('dashboard.range') || 'null');
-    if (r?.from && r?.to) return r;
-  } catch { /* ignore */ }
   return presets().find((p) => p.label === 'This month')!.range;
 }
 
@@ -81,7 +78,9 @@ export function App() {
 
 function Dashboard({ session }: { session: Session }) {
   const [page, setPage] = useState<Page>(pageFromHash());
-  const [range, setRange] = useState<Range>(initialRange);
+  const [ranges, setRanges] = useState<Record<string, Range>>({});
+  const range = useMemo(() => ranges[page.id] ?? initialRange(), [ranges, page.id]);
+  const setRange = useCallback((r: Range) => setRanges((m) => ({ ...m, [page.id]: r })), [page.id]);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>(NO_FILTER);
   const [data, setData] = useState<DashboardData | null>(() => cachedData(initialRange()));
   const online = useOnline();
@@ -145,7 +144,6 @@ function Dashboard({ session }: { session: Session }) {
   }, []);
 
   useEffect(() => {
-    sessionStorage.setItem('dashboard.range', JSON.stringify(range));
     const c = cachedData(range);
     if (c) setData(c);
     load();
