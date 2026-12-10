@@ -31,11 +31,24 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
     setPick((cur) => (cur && cur.kind === p.kind && cur.value === p.value ? null : p));
     scrollTo('returned-orders');
   };
-  const k = ret.kpis;
+  // Returns that can't be tied to a courier (order ID not in the warehouse sheet) are left out everywhere.
+  const known = ret.list.filter((r) => r.partner !== 'Unknown');
+  const isDamaged = (r: ReturnLine) => (r.damage ?? '').toLowerCase() === 'yes' || /damage/i.test(r.return_status ?? '');
+  const isWrong = (r: ReturnLine) => /wrong/i.test(`${r.return_status ?? ''} ${r.remark ?? ''}`);
+  const isLost = (r: ReturnLine) => /lost|not deliver/i.test(r.return_status ?? '');
+  const k = {
+    returns: known.length,
+    cod: known.filter((r) => r.payment_type === 'COD').length,
+    prepaid: known.filter((r) => r.payment_type === 'Prepaid').length,
+    damaged: known.filter(isDamaged).length,
+    wrong: known.filter(isWrong).length,
+    lost: known.filter(isLost).length,
+  };
   const processed = ret.partners.reduce((n, r) => n + r.processed, 0);
-  const partners = ret.partners.map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
-  const unknown = ret.partners.find((p) => p.partner === 'Unknown')?.returns_in_range ?? 0;
-  const list = ret.list.filter((r) => matches(r, pick));
+  const partners = ret.partners
+    .filter((r) => r.partner !== 'Unknown')
+    .map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
+  const list = known.filter((r) => matches(r, pick));
 
   return (
     <>
@@ -61,7 +74,6 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
             { key: 'returns_in_range', label: 'Returns received', num: true, heat: 'blue' },
             { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
           ]}
-          footNote={unknown ? <span className="sub">Unknown: {unknown} return{unknown > 1 ? 's' : ''} whose order ID is not in the warehouse sheet. Rows with a blank order ID are left out.</span> : undefined}
         />
       </div>
 
