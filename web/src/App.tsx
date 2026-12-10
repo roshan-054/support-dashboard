@@ -10,6 +10,7 @@ import { Calls } from './pages/Calls';
 import { Logistics } from './pages/Logistics';
 import { Settings, type SettingsSection } from './pages/Settings';
 import { fmtWhen } from './lib';
+import { isDarkNow, useTheme, type ThemeChoice } from './theme';
 
 const conn = loadConnection();
 if (conn) connect(conn);
@@ -65,6 +66,7 @@ function Dashboard({ session }: { session: Session }) {
   const [loading, setLoading] = useState(false);
   const [me, setMe] = useState<Staff | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useTheme();
 
   useEffect(() => {
     const on = () => { setPage(pageFromHash()); setMenuOpen(false); };
@@ -120,6 +122,14 @@ function Dashboard({ session }: { session: Session }) {
             </div>
           ))}
         </nav>
+        <div className="theme-switch" role="radiogroup" aria-label="Theme">
+          {([['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['auto', 'auto', 'Auto']] as [ThemeChoice, string, string][]).map(([v, icon, label]) => (
+            <button key={v} role="radio" aria-checked={theme === v} className={theme === v ? 'on' : ''} onClick={() => setTheme(v)} title={v === 'auto' ? 'Follow this device' : `${label} mode`}>
+              <Icon name={icon} size={15} />
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="sidebar-foot">
           <div className="avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</div>
           <div className="who">
@@ -145,6 +155,14 @@ function Dashboard({ session }: { session: Session }) {
               {isReport ? <button className="link-btn" onClick={load} disabled={loading}>Refresh</button> : null}
             </p>
           </div>
+          <button
+            className="icon-btn theme-quick"
+            aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
+            onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
+          >
+            <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={20} />
+          </button>
         </header>
 
         {isReport ? (
