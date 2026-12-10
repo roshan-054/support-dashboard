@@ -22,7 +22,7 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
     return () => ro.disconnect();
   }, []);
   const phone = width < 600;
-  const W = width, H = phone ? 220 : 200, padL = 36, padR = phone ? 56 : 64, padB = 24, padT = 12;
+  const W = width, H = phone ? 180 : 160, padL = 34, padR = 14, padB = 22, padT = 10;
   const max = Math.max(1, ...days.flatMap((d) => [d.cod, d.prepaid]));
   const step = Math.pow(10, Math.floor(Math.log10(max)));
   const nice = Math.ceil(max / step) * step;
@@ -39,11 +39,6 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
     const i = days.length <= 1 ? 0 : Math.round(((px - padL) / plotW) * (days.length - 1));
     setHover(Math.max(0, Math.min(days.length - 1, i)));
   }
-
-  // keep the end labels apart when the two lines finish close together
-  const last = days.length - 1;
-  const ends = SERIES.map((s) => ({ ...s, y: last >= 0 ? y(days[last][s.key]) : 0 })).sort((a, b) => a.y - b.y);
-  if (ends.length === 2 && ends[1].y - ends[0].y < 14) ends[1].y = ends[0].y + 14;
 
   return (
     <section className="card chart-card">
@@ -70,7 +65,7 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
               </g>
             ))}
             {days.map((d, i) => (i % labelEvery === 0 ? (
-              <text key={d.date} x={x(i)} y={H - 6} className="axis" textAnchor="middle">{fmtDate(d.date).replace(/ \d{4}$/, '')}</text>
+              <text key={d.date} x={x(i)} y={H - 6} className="axis" textAnchor={i === 0 && days.length > 1 ? 'start' : i === days.length - 1 && days.length > 1 ? 'end' : 'middle'}>{fmtDate(d.date).replace(/ \d{4}$/, '')}</text>
             ) : null))}
             {hover !== null ? <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} className="crosshair" /> : null}
             {SERIES.map((s) => (
@@ -85,9 +80,6 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
             {hover !== null
               ? SERIES.map((s) => <circle key={s.key} cx={x(hover)} cy={y(days[hover][s.key])} r={4.5} className={`marker marker-${s.cls}`} />)
               : null}
-            {ends.map((s) => (
-              <text key={s.key} x={x(last) + 8} y={s.y + 4} className="end-label">{s.label}</text>
-            ))}
           </svg>
           {hover !== null && days[hover] ? (
             <div className="tip" style={{ left: `${(x(hover) / W) * 100}%` }}>
