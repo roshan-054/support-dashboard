@@ -552,3 +552,4 @@ table.plain td, table.plain th { border-left: 0; }
 @media (max-width: 700px) {
   table.stack td, table.stack tr:hover td { background: transparent !important; gap: 6px; flex-wrap: wrap; }
 }
+.clear-all { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; white-space: nowrap; }

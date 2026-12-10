@@ -82,6 +82,14 @@ function Dashboard({ session }: { session: Session }) {
   const range = useMemo(() => ranges[page.id] ?? initialRange(), [ranges, page.id]);
   const setRange = useCallback((r: Range) => setRanges((m) => ({ ...m, [page.id]: r })), [page.id]);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>(NO_FILTER);
+  const thisMonth = initialRange();
+  // "Clear filters": back to This month, dropdowns to All, and any clicked selection on the page dropped (remount)
+  const [resetKey, setResetKey] = useState({ n: 0, dirty: false });
+  const clearAll = useCallback(() => {
+    setRanges((m) => { const next = { ...m }; delete next[page.id]; return next; });
+    if (page.id === 'processing') setOrderFilter(NO_FILTER);
+    setResetKey((k) => ({ n: k.n + 1, dirty: false }));
+  }, [page.id]);
   const [data, setData] = useState<DashboardData | null>(() => cachedData(initialRange()));
   const online = useOnline();
   const [error, setError] = useState('');
@@ -258,6 +266,11 @@ function Dashboard({ session }: { session: Session }) {
           <div className="filterbar">
             <DateRange value={range} onChange={setRange}>
               {page.id === 'processing' ? <StatusFilter value={orderFilter} onChange={setOrderFilter} /> : null}
+              {range.from !== thisMonth.from || range.to !== thisMonth.to || (page.id === 'processing' && orderFilter !== NO_FILTER) || resetKey.dirty ? (
+                <button className="link-btn clear-all" onClick={clearAll} title="Back to This month, all filters off">
+                  <Icon name="x" size={12} /> Clear filters
+                </button>
+              ) : null}
             </DateRange>
           </div>
         ) : null}
@@ -267,7 +280,7 @@ function Dashboard({ session }: { session: Session }) {
           {page.section ? (
             isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
           ) : data ? (
-            <div className={loading ? 'dim' : ''}>
+            <div className={loading ? 'dim' : ''} key={`${page.id}-${resetKey.n}`} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('td')) setResetKey((k) => (k.dirty ? k : { ...k, dirty: true })); }}>
               {page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
               {page.id === 'calls' && <Calls data={data} />}
               {page.id === 'logistics' && <Logistics data={data} />}

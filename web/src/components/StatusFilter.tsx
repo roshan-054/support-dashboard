@@ -68,9 +68,6 @@ export function StatusFilter({ value, onChange }: { value: OrderFilter; onChange
           <option value="other">Other status</option>
         </select>
       </label>
-      {isFiltered(value) ? (
-        <button className="link-btn clear-filter" onClick={() => onChange(NO_FILTER)}><Icon name="x" size={12} /> Clear</button>
-      ) : null}
     </div>
   );
 }
