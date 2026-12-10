@@ -490,3 +490,20 @@ td.num.clickcell, tr.clickable td.num { text-decoration: underline dotted color-
 .filter-banner .grow { flex: 1; }
 .filter-banner button { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 700px) { .status-filter { border-left: 0; padding-left: 0; } }
+
+/* Clearer borders (Dec 2026): every card has a visible edge, tables have solid row and column lines,
+   and each date group starts with a stronger line. */
+:root { --card-border: #d9dee5; --grid-line: #e3e7ec; --grid-strong: #c9d0d8; }
+:root[data-theme='dark'] { --card-border: #34404c; --grid-line: #2e3843; --grid-strong: #46525f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) { --card-border: #34404c; --grid-line: #2e3843; --grid-strong: #46525f; }
+}
+.card, .kgroup, .kpi, .daterange, .dbp-stat, .filter-banner { border: 1px solid var(--card-border); box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
+.card.card-full { box-shadow: 0 24px 48px rgb(0 0 0 / 0.25); }
+th { border-bottom: 1px solid var(--grid-strong); }
+td { border-bottom: 1px solid var(--grid-line); }
+th + th, td + td { border-left: 1px solid var(--grid-line); }
+tfoot td, tr.total td { border-top: 1px solid var(--grid-strong); }
+tr.group-start td { border-top: 2px solid var(--grid-strong); }
+table.plain td, table.plain th { border-left: 0; }
+.status-filter select { max-width: 140px; }
