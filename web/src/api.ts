@@ -1,52 +1,86 @@
-// Talks to the dashboard's server (one Supabase Edge Function). The browser holds no keys:
-// only the signed-in person's own login token, kept in this browser.
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { Connection } from './config';
 
-const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
-const TOKEN = 'od_token';
+export type Role = 'admin' | 'cs' | 'warehouse' | 'viewer';
+export type Staff = { user_id: string; email: string; name: string | null; role: Role; active: boolean };
 
-export const getToken = () => localStorage.getItem(TOKEN) ?? '';
-export const setToken = (t: string) => (t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN));
+let client: SupabaseClient | null = null;
+let conn: Connection | null = null;
 
-export class ApiError extends Error {
-  constructor(message: string, public signIn = false) { super(message); }
+export function connect(c: Connection) {
+  conn = c;
+  client = createClient(c.supabaseUrl, c.publishableKey, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'dashboard.auth' },
+  });
+  return client;
 }
 
-type FileResult = { file: { name: string; type: string; text: string } };
-
-export async function api<T = Record<string, unknown>>(action: string, body: Record<string, unknown> = {}): Promise<T> {
-  if (!API) throw new ApiError('The dashboard is not connected to its server yet (VITE_API_URL is missing in the build).');
-  let res: Response;
-  try {
-    res = await fetch(API, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
-      body: JSON.stringify({ action, ...body }),
-    });
-  } catch {
-    throw new ApiError('Could not reach the server. Check your internet connection and try again.');
-  }
-  const data = await res.json().catch(() => ({ error: `Server error (${res.status}).` }));
-  if (!res.ok) {
-    if (data.signIn) setToken('');
-    throw new ApiError(data.error ?? `Server error (${res.status}).`, !!data.signIn);
-  }
-  return data as T;
+export function db(): SupabaseClient {
+  if (!client) throw new Error('Not connected');
+  return client;
 }
 
-/** Runs an export action and saves the CSV it returns. */
-export async function download(action: string, body: Record<string, unknown> = {}) {
-  const { file } = await api<FileResult>(action, body);
-  const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: file.name });
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+export function connection(): Connection {
+  if (!conn) throw new Error('Not connected');
+  return conn;
 }
 
-/** Form fields as an object; unticked checkboxes are left out, like a normal form post. */
-export function formObject(form: HTMLFormElement): Record<string, string> {
-  const out: Record<string, string> = {};
-  new FormData(form).forEach((v, k) => { out[k] = String(v); });
-  return out;
+export function setWebAppUrl(url: string) {
+  if (conn) conn = { ...conn, webAppUrl: url };
+}
+
+export type DashboardData = {
+  range: { from: string; to: string };
+  kpis: Record<
+    | 'orders' | 'processed' | 'not_processed' | 'prepaid' | 'pop' | 'pnp' | 'cod' | 'cod_processed' | 'codnp'
+    | 'under_review' | 'cs_processed' | 'cs_cancel' | 'called_orders' | 'calls_on_date',
+    number
+  >;
+  prepaid_daily: { date: string; total: number; processed: number }[];
+  cod_daily: { date: string; cs_action: string | null; total: number; processed: number }[];
+  prepaid_not_processed: OrderLine[];
+  cod_not_processed: OrderLine[];
+  orders_daily: { date: string; total: number; cod: number; prepaid: number }[];
+  calls_daily: { date: string; calls: number; orders: number }[];
+  call_status: { date: string; reason: string; action: string; calls: number }[];
+  under_review: OrderLine[];
+  logistics: { partner: string; processed: number; rto: number }[];
+  sync: Record<string, { at: string; rows: number | null; message: string | null }>;
+};
+
+export type OrderLine = {
+  order_date: string;
+  order_key: string;
+  order_name: string;
+  payment_type?: string;
+  cs_action: string | null;
+  call_attempt: string | null;
+  call_done_by: string | null;
+  calling_date: string | null;
+  customer_response?: string | null;
+  wh_remark?: string | null;
+};
+
+export async function loadDashboard(from: string, to: string): Promise<DashboardData> {
+  const { data, error } = await db().rpc('dashboard', { p_from: from, p_to: to });
+  if (error) throw new Error(error.message === 'not allowed' ? 'Your login is not on the staff list. Ask an admin.' : error.message);
+  return data as DashboardData;
+}
+
+/** Admin actions run by the Apps Script web app (it holds the secrets). */
+export async function admin<T = unknown>(action: string, params: Record<string, unknown> = {}): Promise<T> {
+  const url = connection().webAppUrl;
+  if (!url) throw new Error('The Apps Script web app link is not set (see SETUP.md, step 5).');
+  const { data } = await db().auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error('Please sign in again');
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, token, ...params }),
+  });
+  if (!res.ok) throw new Error(`Apps Script answered ${res.status}`);
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error || 'Something went wrong');
+  return out.data as T;
 }

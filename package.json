@@ -1,24 +1,20 @@
 {
   "name": "support-dashboard",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc -p tsconfig.functions.json && vite build",
-    "test": "node --test --experimental-strip-types supabase/functions/_shared/*.test.ts apps-script/test/*.test.mjs",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test apps-script/test/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
-    "lucide-react": "^1.88.0",
+    "@supabase/supabase-js": "^2.86.0",
     "react": "19.2.1",
-    "react-dom": "19.2.1",
-    "react-router-dom": "7.18.7",
-    "recharts": "3.5.1"
+    "react-dom": "19.2.1"
   },
   "devDependencies": {
-    "@supabase/supabase-js": "^2.86.0",
-    "@types/node": "22.19.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.3.1",

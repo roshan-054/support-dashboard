@@ -1,66 +1,85 @@
-import Tag from '../components/Tag';
-import { ActionForm, Loading, OrderLink, RangeFilter, useCan, useData, useParams, Updating, type Range } from '../lib';
+import type { DashboardData, OrderLine } from '../api';
+import { Kpi, KpiRow } from '../components/Kpi';
+import { DataTable, Tag } from '../components/Table';
+import { fmtDate } from '../lib';
 
-type Row = { order_no: string; created_at: string; customer_name: string | null; phone: string | null; city: string | null; state: string | null; total: number | null; call_stage: string; call_count: number; last_call_agent: string | null; last_call_response: string | null };
-type Data = { range: Range; tab: string; tabs: string[]; rows: Row[]; count: number; actions: string[]; responses: string[] };
-
-export default function Calls() {
-  const can = useCan();
-  const [params, set] = useParams();
-  const { data, error, loading, reload } = useData<Data>('calls', { params }, 60);
-  if (!data) return <><h1>COD call queue</h1><Loading error={error} loading={loading} /></>;
-  const { rows } = data;
+export function Calls({ data }: { data: DashboardData }) {
+  const k = data.kpis;
+  const orders = data.orders_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
+  const calls = data.calls_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
+  const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
 
   return (
     <>
-      <h1>COD call queue <Updating loading={loading} /></h1>
-      <p className="sub">{data.count} COD orders waiting, oldest first. A call logged here is saved first, then added to the call sheet automatically.</p>
-      <RangeFilter r={data.range} showPayment={false} />
-      <div className="tabs">
-        {data.tabs.map((t) => <a key={t} href="#" onClick={(e) => { e.preventDefault(); set({ tab: t }); }} className={t === data.tab ? 'on' : ''}>{t}</a>)}
+      <KpiRow>
+        <Kpi label="Order count" value={k.orders} />
+        <Kpi label="COD orders" value={k.cod} tone="cod" />
+        <Kpi label="Prepaid orders" value={k.prepaid} tone="prepaid" />
+        <Kpi label="Under review" value={k.under_review} tone="warn" />
+        <Kpi label="Order processed (CS)" value={k.cs_processed} tone="good" />
+        <Kpi label="Order cancel (CS)" value={k.cs_cancel} tone="bad" />
+        <Kpi label="Call done on order date" value={k.called_orders} hint="Orders in this range that have a call" />
+        <Kpi label="Call done on calling date" value={k.calls_on_date} hint="Calls made in this range" />
+      </KpiRow>
+
+      <div className="grid-3">
+        <DataTable
+          title="Daily orders count"
+          rows={orders}
+          totals
+          csvName="daily-orders.csv"
+          cols={[
+            { key: 'day', label: 'Order date', csv: (r) => r.date },
+            { key: 'cod', label: 'COD', num: true },
+            { key: 'prepaid', label: 'Prepaid', num: true },
+            { key: 'total', label: 'Orders', num: true, heat: 'blue' },
+          ]}
+        />
+        <DataTable
+          title="Daily calls by calling date"
+          rows={calls}
+          totals
+          csvName="daily-calls.csv"
+          cols={[
+            { key: 'day', label: 'Calling date', csv: (r) => r.date },
+            { key: 'orders', label: 'Orders called', num: true },
+            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
+          ]}
+        />
+        <DataTable
+          title="Call record with status"
+          rows={status}
+          totals
+          groupFirst
+          pageSize={40}
+          csvName="call-status.csv"
+          cols={[
+            { key: 'day', label: 'Calling date', csv: (r) => r.date },
+            { key: 'reason', label: 'Reason to call', width: '150px' },
+            { key: 'action', label: 'Call status', render: (r) => <Tag value={r.action === '(blank)' ? null : r.action} /> },
+            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
+          ]}
+        />
       </div>
-      <div className="card scroll">
-        <table>
-          <thead><tr><th>Order</th><th>Placed</th><th>Customer</th><th>Phone</th><th>City</th><th className="n">Amount</th><th>Status</th><th>Last call</th><th></th></tr></thead>
-          <tbody>
-            {rows.map((o) => (
-              <tr key={o.order_no}>
-                <td><OrderLink no={o.order_no} /></td>
-                <td>{new Date(o.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</td>
-                <td>{o.customer_name}</td>
-                <td>{o.phone && <a href={`tel:${o.phone}`}>{o.phone}</a>}</td>
-                <td>{[o.city, o.state].filter(Boolean).join(', ')}</td>
-                <td className="n">₹{Math.round(o.total ?? 0).toLocaleString('en-IN')}</td>
-                <td><Tag v={o.call_stage} />{o.call_count > 0 && <div className="sub" style={{ margin: 0 }}>{o.call_count} call{o.call_count > 1 ? 's' : ''}</div>}</td>
-                <td style={{ maxWidth: 220 }}>{o.last_call_agent && <><b>{o.last_call_agent}</b>: </>}{o.last_call_response}</td>
-                <td style={{ minWidth: 260 }}>
-                  {can('calls_edit') && <details>
-                    <summary>Log call</summary>
-                    <ActionForm action="logCall" extra={{ order_no: o.order_no }} onDone={reload} className="grid" style={{ marginTop: 8 }}>
-                      <select name="outcome" required defaultValue="">
-                        <option value="" disabled>Outcome…</option>
-                        {data.actions.map((a) => <option key={a} value={a}>{a === 'CANCEL' ? 'Cancel' : a}</option>)}
-                      </select>
-                      <select name="attempt" defaultValue={String(Math.min(o.call_count + 1, 5))}>
-                        {[1, 2, 3, 4, 5].map((a) => <option key={a} value={a}>Call attempt {a}</option>)}
-                      </select>
-                      <select name="response_type" required defaultValue="">
-                        <option value="" disabled>What the customer said…</option>
-                        {data.responses.map((x) => <option key={x} value={x}>{x}</option>)}
-                      </select>
-                      <input name="response" placeholder="Details (optional; needed for Other)" />
-                      <input name="remarks" placeholder="Remarks (optional)" />
-                      <label className="sub" style={{ margin: 0 }}><input type="checkbox" name="override" /> Log anyway if already confirmed or cancelled</label>
-                      <button type="submit">Save</button>
-                    </ActionForm>
-                  </details>}
-                </td>
-              </tr>
-            ))}
-            {!rows.length && <tr><td colSpan={9} className="sub">Nothing waiting in this period. 🎉</td></tr>}
-          </tbody>
-        </table>
-      </div>
+
+      <DataTable
+        title="Under review orders"
+        subtitle="Orders in this range whose latest call says Under Review."
+        rows={data.under_review as (OrderLine & Record<string, unknown>)[]}
+        pageSize={50}
+        search
+        csvName="under-review.csv"
+        empty="No orders under review in this range."
+        cols={[
+          { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
+          { key: 'order_name', label: 'Order ID' },
+          { key: 'payment_type', label: 'Type' },
+          { key: 'call_attempt', label: 'Call attempt' },
+          { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
+          { key: 'call_done_by', label: 'Call done by' },
+          { key: 'customer_response', label: 'Customer response' },
+        ]}
+      />
     </>
   );
 }
