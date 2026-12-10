@@ -1,4 +1,4 @@
-import type { DashboardData, OrderLine, OrderCallsDay } from '../api';
+import type { DashboardData, DrillOrder, OrderLine, OrderCallsDay } from '../api';
 import { useDrill } from '../components/Drill';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
@@ -11,8 +11,15 @@ export function Calls({ data }: { data: DashboardData }) {
   const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const drill = useDrill(data.range.from, data.range.to);
   const extra = data.extra;
-  const byOrder = (extra?.calls_by_order_date ?? []).map((r) => ({ ...r, day: fmtDate(r.date) })) as (OrderCallsDay & { day: string } & Record<string, unknown>)[];
-  const aisensyReady = !!extra?.aisensy_source;
+  const detailed = !!extra?.calls_by_order_date.some((r) => r.cod_called !== undefined);
+  // before the database update lands, fill the basic columns from the older fields
+  const byOrder = (extra?.calls_by_order_date ?? []).map((r) => ({
+    ...r,
+    day: fmtDate(r.date),
+    prepaid: r.prepaid ?? r.orders - r.cod,
+    cod_called: r.cod_called ?? r.called,
+    cod_not_called: r.cod_not_called ?? r.remaining,
+  })) as (OrderCallsDay & { day: string } & Record<string, unknown>)[];
 
   return (
     <>
@@ -85,38 +92,53 @@ export function Calls({ data }: { data: DashboardData }) {
 
       <DataTable
         title="Calls by order date"
-        subtitle={aisensyReady
-          ? 'COD orders per order date: AiSensy-confirmed ones need no call; of the rest, how many were called and how many are left.'
-          : 'COD orders per order date: how many were called and how many are left. The AiSensy column fills in once an AiSensy sheet is added in Settings › Google Sheets.'}
+        subtitle={detailed
+          ? 'Orders by the date they were placed. For COD orders: how many were called, how many are left, and what the latest call decided.'
+          : 'Orders by the date they were placed: how many COD orders were called and how many are left. The call outcome columns appear after the next database update (within about 10 minutes).'}
         rows={byOrder}
         totals
         clickHint="Click a number to see those orders."
         empty={extra === null ? 'This card appears once Apps Script has applied the latest database update (within about 10 minutes).' : 'No orders in this range.'}
         onCellClick={(r, col) => {
-          if (col === 'day') return;
-          const base = (o: { order_date: string; payment_type: string }) => o.order_date === r.date && (col === 'orders' || o.payment_type === 'COD');
-          const titles: Record<string, string> = { orders: 'All orders', cod: 'COD orders', aisensy: 'AiSensy-confirmed COD orders', need_call: 'COD orders that need a call', called: 'COD orders called', remaining: 'COD orders not called yet' };
-          drill.open({
-            kind: 'orders',
-            title: `${titles[col] ?? 'Orders'}, ${fmtDate(r.date)}`,
-            filter: (o) =>
-              base(o) &&
-              (col === 'aisensy' ? o.aisensy
-                : col === 'need_call' ? !o.aisensy
-                : col === 'called' ? !o.aisensy && o.calls > 0
-                : col === 'remaining' ? !o.aisensy && o.calls === 0
-                : true),
-          });
+          if (col === 'day' || col === 'called_pct') return;
+          const titles: Record<string, string> = {
+            orders: 'All orders', prepaid: 'Prepaid orders', cod: 'COD orders', cod_called: 'COD orders called', cod_not_called: 'COD orders not called yet',
+            cod_confirmed: 'COD orders confirmed on the call', cod_cancelled: 'COD orders cancelled on the call', cod_review: 'COD orders under review',
+            cod_other: 'COD orders called, other or no status', prepaid_called: 'Prepaid orders called',
+          };
+          const known = ['Processed', 'Cancel', 'Under Review'];
+          const test: Record<string, (o: DrillOrder) => boolean> = {
+            orders: () => true,
+            prepaid: (o) => o.payment_type === 'Prepaid',
+            prepaid_called: (o) => o.payment_type === 'Prepaid' && o.calls > 0,
+            cod: (o) => o.payment_type === 'COD',
+            cod_called: (o) => o.payment_type === 'COD' && o.calls > 0,
+            cod_not_called: (o) => o.payment_type === 'COD' && o.calls === 0,
+            cod_confirmed: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Processed',
+            cod_cancelled: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Cancel',
+            cod_review: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Under Review',
+            cod_other: (o) => o.payment_type === 'COD' && o.calls > 0 && !known.includes(o.cs_action ?? ''),
+          };
+          const t = test[col];
+          if (!t) return;
+          drill.open({ kind: 'orders', title: `${titles[col]}, ${fmtDate(r.date)}`, filter: (o) => o.order_date === r.date && t(o) });
         }}
         csvName="calls-by-order-date.csv"
         cols={[
           { key: 'day', label: 'Order date', csv: (r) => r.date },
           { key: 'orders', label: 'Orders', num: true },
+          { key: 'prepaid', label: 'Prepaid', num: true },
           { key: 'cod', label: 'COD', num: true },
-          { key: 'aisensy', label: 'AiSensy confirmed', num: true, ...(aisensyReady ? {} : { sum: false as const }), render: (r) => (aisensyReady ? r.aisensy : <span className="sub" title="Add the AiSensy sheet in Settings › Google Sheets">pending</span>) },
-          { key: 'need_call', label: 'Need a call', num: true },
-          { key: 'called', label: 'Called', num: true, heat: 'orange' },
-          { key: 'remaining', label: 'Not called yet', num: true, heat: 'blue' },
+          { key: 'cod_called', label: 'COD called', num: true, heat: 'orange' },
+          { key: 'cod_not_called', label: 'Not called yet', num: true, heat: 'blue' },
+          { key: 'called_pct', label: '% called', num: true, sum: false as const, render: (r) => (r.cod ? `${Math.round((Number(r.cod_called) / Number(r.cod)) * 100)}%` : '—'), csv: (r) => (r.cod ? Math.round((Number(r.cod_called) / Number(r.cod)) * 100) : '') },
+          ...(detailed ? [
+            { key: 'cod_confirmed', label: 'Confirmed', num: true },
+            { key: 'cod_cancelled', label: 'Cancelled', num: true },
+            { key: 'cod_review', label: 'Under review', num: true },
+            { key: 'cod_other', label: 'Other / no status', num: true },
+            { key: 'prepaid_called', label: 'Prepaid called', num: true },
+          ] : []),
         ]}
       />
 
