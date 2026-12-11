@@ -749,7 +749,10 @@ var DashboardApp = function (config) {
       if (existing) {
         rest('post', 'staff?on_conflict=user_id', [{ user_id: existing, email: String(config.adminEmail).toLowerCase(), role: 'admin', active: true }],
           'resolution=merge-duplicates,return=minimal');
-        console.log('2/4 Admin ' + config.adminEmail + ' already exists (password unchanged).');
+        // Running setup is also the way back in for a locked-out admin: it prints a fresh password.
+        var fresh = randomPassword();
+        authAdmin('put', 'users/' + existing, { password: fresh, email_confirm: true });
+        console.log('2/4 Admin ' + config.adminEmail + ': NEW PASSWORD ' + fresh + '   (sign in with it, then change it with the key button next to Sign out)');
       } else {
         var u = addUser(config.adminEmail, 'admin', null, null);
         console.log('2/4 Admin login created. Email: ' + u.email + '   Password: ' + u.password + '   (change it in Settings > Users)');
