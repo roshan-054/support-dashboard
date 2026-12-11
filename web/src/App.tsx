@@ -86,7 +86,7 @@ export function App() {
 
   if (!conn) return <NotConnected brand={brand} />;
   if (session === undefined) return <div className="center sub">Loading…</div>;
-  if (!session) return <Login brand={brand} notice={recoveryError ? `${recoveryError} Ask for a code below instead.` : ''} onRecovery={(on) => { recovering = on; setRecovery(on); }} />;
+  if (!session) return <Login brand={brand} notice={recoveryError ? `${recoveryError} Ask your admin below instead.` : ''} onRecovery={(on) => { recovering = on; setRecovery(on); }} />;
   if (recovery) return <SetNewPassword brand={brand} email={session.user.email ?? ''} onDone={() => { recovering = false; setRecovery(false); history.replaceState(null, '', location.pathname + location.search); }} />;
   return <Dashboard session={session} brand={brand} />;
 }
