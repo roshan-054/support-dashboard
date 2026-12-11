@@ -56,17 +56,16 @@ function confTest(key: string) {
 }
 function ConfChips({ rows, value, onChange }: { rows: { cs_action: string | null }[]; value: string; onChange: (k: string) => void }) {
   return (
-    <>
-      {CONF_CHIPS.map((c) => {
-        const n = rows.filter((r) => c.test(r.cs_action)).length;
-        if (!n && c.key !== 'all' && c.key !== value) return null;
-        return (
-          <button key={c.key} className={value === c.key ? 'chip on' : 'chip'} onClick={() => onChange(c.key)}>
-            {c.label} <span className="chip-n">{n}</span>
-          </button>
-        );
-      })}
-    </>
+    <label className="conf-select">
+      <span>Confirmation status</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {CONF_CHIPS.map((c) => {
+          const n = rows.filter((r) => c.test(r.cs_action)).length;
+          if (!n && c.key !== 'all' && c.key !== value) return null;
+          return <option key={c.key} value={c.key}>{c.label} ({n})</option>;
+        })}
+      </select>
+    </label>
   );
 }
 
