@@ -129,10 +129,10 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const [me, setMe] = useState<Staff | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useTheme();
-  const [settingsOpen, setSettingsOpen] = useState(pageFromHash().group === 'Settings');
+  const [lastReport, setLastReport] = useState(pageFromHash().group === 'Reports' ? pageFromHash().id : 'processing');
 
   useEffect(() => {
-    const on = () => { const p = pageFromHash(); setPage(p); setMenuOpen(false); if (p.group === 'Settings') setSettingsOpen(true); };
+    const on = () => { const p = pageFromHash(); setPage(p); setMenuOpen(false); if (p.group === 'Reports') setLastReport(p.id); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -193,6 +193,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const pwRequests = usePwRequestCount(isAdmin);
   const lastSync = data ? Object.values(data.sync).map((s) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
+  const inSettings = page.group === 'Settings' && isAdmin;
   const name = me?.name || session.user.email || '';
   const syncList = data ? Object.values(data.sync) : [];
   const syncError = syncList.some((x) => x.message?.startsWith('Error'));
@@ -202,79 +203,87 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
   return (
     <div className={menuOpen ? 'layout menu-open' : 'layout'}>
-      <aside className="sidebar">
-        <div className="brand">
-          <img src={brand.logo || defaultIcon()} alt="" width={34} height={34} />
-          <div>
-            <div className="brand-name">{brand.name}</div>
-            {brand.subtitle ? <div className="brand-sub">{brand.subtitle}</div> : null}
-          </div>
-        </div>
-        <div className="sync-line">
-          <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
-          <span>{syncText}</span>
-          <span className="sync-online">{online ? 'Online' : 'Offline'}</span>
-        </div>
-        <nav>
-          <div className="nav-group">
-            <div className="nav-title">Reports</div>
+      <aside className={inSettings ? 'sidebar settings-mode' : 'sidebar'}>
+        {inSettings ? (
+          <div className="rail">
+            <img className="rail-logo" src={brand.logo || defaultIcon()} alt="" width={28} height={28} />
             {PAGES.filter((p) => p.group === 'Reports').map((p) => (
-              <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
-                <Icon name={p.icon} />
-                {p.label}
-                {page.id === p.id ? <span className="nav-chev"><Icon name="chevron" size={15} /></span> : null}
-              </a>
+              <a key={p.id} href={`#/${p.id}`} title={p.label} aria-label={p.label}><Icon name={p.icon} size={18} /></a>
             ))}
+            <span className="rail-gap" />
+            <a href="#/sync" className="on" title="Settings" aria-label="Settings"><Icon name="gear" size={18} /></a>
           </div>
-          {isAdmin ? (
-            <div className="nav-group">
-              <div className="nav-title">Admin</div>
-              <button
-                className={`nav-parent${page.group === 'Settings' ? ' active' : ''}`}
-                aria-expanded={settingsOpen}
-                onClick={() => setSettingsOpen((v) => !v)}
-              >
-                <Icon name="gear" />
+        ) : null}
+        <div className="side-main">
+          {inSettings ? (
+            <a className="side-back" href={`#/${lastReport}`}><span className="back-chev"><Icon name="chevron" size={15} /></span>Settings</a>
+          ) : (
+            <div className="brand">
+              <img src={brand.logo || defaultIcon()} alt="" width={30} height={30} />
+              <div>
+                <div className="brand-name">{brand.name}</div>
+                {brand.subtitle ? <div className="brand-sub">{brand.subtitle}</div> : null}
+              </div>
+            </div>
+          )}
+          <div className="sync-line">
+            <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
+            <span>{syncText}</span>
+            <span className="sync-online">{online ? 'Online' : 'Offline'}</span>
+          </div>
+          <nav>
+            {inSettings ? (
+              PAGES.filter((p) => p.group === 'Settings').map((p) => (
+                <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
+                  <Icon name={p.icon} size={17} />
+                  {p.label}
+                  {p.id === 'users' && pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
+                </a>
+              ))
+            ) : (
+              <>
+                <div className="nav-title">Reports</div>
+                {PAGES.filter((p) => p.group === 'Reports').map((p) => (
+                  <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
+                    <Icon name={p.icon} size={17} />
+                    {p.label}
+                  </a>
+                ))}
+              </>
+            )}
+          </nav>
+          <div className="sidebar-foot">
+            {isAdmin && !inSettings ? (
+              <a className="side-settings" href="#/sync">
+                <Icon name="gear" size={17} />
                 Settings
-                {pwRequests && !settingsOpen ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
-                <span className={settingsOpen ? 'chev open' : 'chev'}><Icon name="chevron" size={16} /></span>
+                {pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
+              </a>
+            ) : null}
+            <div className="foot-row">
+              <span className="avatar" aria-hidden="true">{(name.trim()[0] || '?').toUpperCase()}</span>
+              <div className="who">
+                <div className="who-name" title={session.user.email ?? ''}>{name}</div>
+                <div className="who-role">{me?.role === 'admin' ? 'Admin' : me?.role === 'cs' ? 'Customer support' : me?.role ?? ''}</div>
+              </div>
+              <button
+                className="icon-btn theme-quick"
+                aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
+                onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
+              >
+                <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={16} />
               </button>
-              {settingsOpen ? (
-                <div className="nav-sub">
-                  {PAGES.filter((p) => p.group === 'Settings').map((p) => (
-                    <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
-                      {p.label}
-                      {p.id === 'users' && pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
-                    </a>
-                  ))}
-                </div>
-              ) : null}
+              <button className="icon-btn" title="Change my password" aria-label="Change my password" onClick={() => setPwOpen((v) => !v)}>
+                <Icon name="key" size={16} />
+              </button>
+              <button className="icon-btn" title="Sign out" aria-label="Sign out" onClick={() => db().auth.signOut()}>
+                <Icon name="logout" size={16} />
+              </button>
             </div>
-          ) : null}
-        </nav>
-        <div className="sidebar-foot">
-          <div className="foot-row">
-            <div className="who">
-              <div className="who-name" title={session.user.email ?? ''}>{name}</div>
-              <div className="who-role">{me?.role === 'admin' ? 'Admin' : me?.role === 'cs' ? 'Customer support' : me?.role ?? ''}</div>
-            </div>
-            <button
-              className="icon-btn theme-quick"
-              aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
-              onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
-            >
-              <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={17} />
-            </button>
-            <button className="icon-btn" title="Change my password" aria-label="Change my password" onClick={() => setPwOpen((v) => !v)}>
-              <Icon name="key" size={17} />
-            </button>
-            <button className="icon-btn" title="Sign out" aria-label="Sign out" onClick={() => db().auth.signOut()}>
-              <Icon name="logout" size={17} />
-            </button>
+            {pwOpen ? <MyPassword onDone={() => setPwOpen(false)} /> : null}
+            <div className="version">Version {__APP_VERSION__}</div>
           </div>
-          {pwOpen ? <MyPassword onDone={() => setPwOpen(false)} /> : null}
-          <div className="version">Version {__APP_VERSION__}</div>
         </div>
       </aside>
       <div className="scrim" onClick={() => setMenuOpen(false)} />
