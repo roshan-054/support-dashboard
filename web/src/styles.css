@@ -734,3 +734,12 @@ table { min-width: 100%; }
 .card:has(> .table-wrap) > .card-head, .card:has(> .table-wrap) > .more, .card:has(> .table-wrap) > .table-chips { width: 0; min-width: 100%; box-sizing: border-box; }
 .logi-cards { display: flex; flex-wrap: wrap; align-items: flex-start; }
 .logi-cards > div { min-width: min(460px, 100%); }
+/* Consistent sizes: cards fill their column (pairs are equal), the first column takes the spare width so the
+   number columns stay compact on the right */
+.card:has(> .table-wrap) { width: auto; }
+.card > .table-wrap > table { min-width: 100%; }
+.card > .table-wrap > table th:first-child, .card > .table-wrap > table td:first-child { width: 100%; }
+.card > .table-wrap > table:has(th:nth-child(6)) th:first-child, .card > .table-wrap > table:has(th:nth-child(6)) td:first-child { width: auto; }
+.logi-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.logi-cards > div { min-width: 0; }
+@media (max-width: 1000px) { .logi-cards { grid-template-columns: 1fr; } }
