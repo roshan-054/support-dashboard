@@ -29,7 +29,7 @@ type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Setti
 const PAGES: Page[] = [
   { id: 'processing', label: 'Order processing', icon: 'box', group: 'Reports' },
   { id: 'calls', label: 'Calls', icon: 'phone', group: 'Reports', title: 'Customer support calls' },
-  { id: 'logistics', label: 'Logistics', icon: 'truck', group: 'Reports', title: 'Logistic partners' },
+  { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns' },
   { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
   { id: 'shopify', label: 'Shopify', icon: 'bag', group: 'Settings', section: 'shopify' },
   { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
