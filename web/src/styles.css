@@ -609,3 +609,54 @@ label.conf-select span { margin: 0; padding: 0; }
 .pw-input input { width: 100%; padding-right: 58px; }
 .pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: 0; padding: 4px 6px; font-size: 12px; font-weight: 600; color: var(--accent); cursor: pointer; }
 .pw-input button.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: auto; height: auto; margin: 0; min-height: 0; background: none; border: 0; box-shadow: none; padding: 4px 8px; font-size: 12px; font-weight: 600; color: var(--accent); }
+
+/* Dark sidebar and a rounded panel beside it (admin-console look). The sidebar stays dark in both themes. */
+:root { --chrome: #0b0b0c; --chrome-2: #1c1c1e; --chrome-3: #2a2a2d; --chrome-text: #e8e8ea; --chrome-dim: #a1a1a6; --chrome-line: #2c2c30; --panel: #f6f6f7; }
+:root[data-theme='dark'] { --chrome: #000000; --panel: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --chrome: #000000; --panel: var(--bg); } }
+html, body { background: var(--chrome); }
+.layout { background: var(--chrome); height: 100vh; min-height: 0; overflow: hidden; }
+.sidebar { background: var(--chrome); color: var(--chrome-text); border-right: 0; width: 232px; padding: 12px 10px 10px; flex-direction: row; gap: 0; }
+.sidebar.settings-mode { width: 290px; padding-left: 0; }
+.side-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100%; }
+.sidebar .brand { padding: 4px 6px 10px; }
+.sidebar .brand-name { color: #fff; font-size: 14.5px; }
+.sidebar .brand-sub { color: var(--chrome-dim); }
+.sidebar .brand img { border-radius: 8px; }
+.sidebar .sync-line { color: var(--chrome-dim); border-bottom: 0; margin: 0 0 6px; padding: 7px 9px; background: var(--chrome-2); border: 1px solid var(--chrome-line); border-radius: 9px; }
+.sidebar .sync-online { color: var(--chrome-dim); }
+.sidebar .nav-title { color: var(--chrome-dim); text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 600; padding: 12px 10px 6px; }
+.sidebar nav a, .side-settings, .side-back { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 1px; border-radius: 8px; border: 0; color: var(--chrome-text); font-size: 13.5px; font-weight: 550; text-decoration: none; box-shadow: none; }
+.sidebar nav a svg, .side-settings svg { color: var(--chrome-dim); }
+.sidebar nav a:hover, .side-settings:hover, .side-back:hover { background: var(--chrome-2); color: #fff; }
+.sidebar nav a.on { background: var(--chrome-3); color: #fff; font-weight: 650; border: 0; box-shadow: none; }
+.sidebar nav a.on svg { color: #fff; }
+.side-back { font-weight: 700; color: #fff; padding: 8px 8px 12px; }
+.back-chev { display: inline-flex; transform: rotate(180deg); color: var(--chrome-dim); }
+.sidebar-foot { border-top: 0; padding: 8px 0 0; }
+.side-settings { margin-bottom: 8px; }
+.foot-row { padding: 8px 6px 0; border-top: 1px solid var(--chrome-line); }
+.sidebar .avatar { width: 26px; height: 26px; border-radius: 7px; font-size: 12px; background: #e11d48; color: #fff; }
+.sidebar .who-name { color: #fff; }
+.sidebar .who-role { color: var(--chrome-dim); }
+.sidebar .foot-row .icon-btn { color: var(--chrome-dim); background: transparent; border: 0; }
+.sidebar .foot-row .icon-btn:hover { background: var(--chrome-2); color: #fff; }
+.sidebar .version { color: #6e6e73; padding: 0 6px; }
+.sidebar .nav-badge { box-shadow: 0 0 0 2px var(--chrome); }
+.sidebar .my-password { background: var(--surface); color: var(--text); border-radius: 10px; padding: 10px; margin-top: 8px; }
+
+.rail { width: 54px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 2px; border-right: 1px solid var(--chrome-line); margin-right: 10px; }
+.rail-logo { border-radius: 7px; margin: 2px 0 12px; }
+.rail a { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: var(--chrome-dim); }
+.rail a:hover { background: var(--chrome-2); color: #fff; }
+.rail a.on { background: var(--chrome-3); color: #fff; }
+.rail-gap { flex: 1; }
+
+.content { background: var(--panel); margin: 8px 8px 8px 0; border-radius: 14px; height: calc(100vh - 16px); overflow-y: auto; overflow-x: hidden; }
+.topbar { background: transparent; }
+
+@media (max-width: 1000px) {
+  .layout { height: auto; min-height: 100vh; overflow: visible; }
+  .content { margin: 0; border-radius: 0; height: auto; overflow: visible; min-height: 100vh; }
+  .sidebar { box-shadow: 0 0 30px rgb(0 0 0 / 0.4); }
+}
