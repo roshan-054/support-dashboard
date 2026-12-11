@@ -597,6 +597,7 @@ var DashboardApp = function (config) {
       try { setState('heartbeat', { message: 'ok' }); } catch (e) { /* table may be missing on the very first run */ }
       publishSettings();
       try { publishLinkToSheet(); } catch (e) { console.error('Dashboard link tab: ' + e.message); }
+      try { allowResetLinks(); } catch (e) { console.error('Password reset links: ' + e.message); }
       return out;
     } finally {
       lock.releaseLock();
@@ -681,6 +682,20 @@ var DashboardApp = function (config) {
     sh.getRange(1, 1, 2, 1).setValues([['Dashboard team link (public values only; safe to keep)'], [link]]);
     if (!sh.isSheetHidden()) sh.hideSheet();
     props.setProperty('LINK_TAB', link);
+  }
+
+  // "Forgot password" emails must link back to the dashboard: Supabase only redirects to allowed addresses.
+  function allowResetLinks() {
+    if (!config.dashboardUrl || !config.accessToken) return;
+    var url = String(config.dashboardUrl).replace(/\/?$/, '/');
+    if (props.getProperty('AUTH_URLS') === url) return;
+    var cur = mgmt('get', '/v1/projects/' + ref + '/config/auth') || {};
+    var list = String(cur.uri_allow_list || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    [url, url + '**'].forEach(function (u) { if (list.indexOf(u) < 0) list.push(u); });
+    var patch = { uri_allow_list: list.join(',') };
+    if (!cur.site_url || /localhost/.test(cur.site_url)) patch.site_url = url;
+    mgmt('patch', '/v1/projects/' + ref + '/config/auth', patch);
+    props.setProperty('AUTH_URLS', url);
   }
 
   function randomPassword() {

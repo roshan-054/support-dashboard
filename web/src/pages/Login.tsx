@@ -15,11 +15,13 @@ function BrandHead({ brand }: { brand: Brand }) {
   );
 }
 
-export function Login({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
+export function Login({ brand = DEFAULT_BRAND, notice = '' }: { brand?: Brand; notice?: string }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(notice);
+  const [sent, setSent] = useState('');
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(!!notice);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -28,6 +30,35 @@ export function Login({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
     const { error } = await db().auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
     if (error) setError(error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message);
+  }
+
+  async function sendReset(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    const { error } = await db().auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+    setBusy(false);
+    if (error) setError(/rate|seconds/i.test(error.message) ? 'Too many reset emails. Wait a few minutes and try again.' : error.message);
+    else setSent(email.trim());
+  }
+
+  if (forgot) {
+    return (
+      <div className="center">
+        <form className="card login" onSubmit={sendReset}>
+          <BrandHead brand={brand} />
+          <p className="sub">Enter your login email. We'll email you a link to set a new password.</p>
+          <label>
+            Email
+            <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </label>
+          {error ? <p className="error">{error}</p> : null}
+          {sent ? <p className="okmsg">If {sent} has a login, a reset link is on its way. Check your inbox and spam folder.</p> : null}
+          <button className="primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a reset link'}</button>
+          <button type="button" className="link-btn" onClick={() => { setForgot(false); setError(''); setSent(''); }}>Back to sign in</button>
+        </form>
+      </div>
+    );
   }
 
   return (
@@ -45,6 +76,46 @@ export function Login({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
         </label>
         {error ? <p className="error">{error}</p> : null}
         <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="button" className="link-btn" onClick={() => { setForgot(true); setError(''); }}>Forgot password?</button>
+      </form>
+    </div>
+  );
+}
+
+/** Shown after opening a reset link: the user is signed in for this one step and picks a new password. */
+export function SetNewPassword({ brand = DEFAULT_BRAND, email, onDone }: { brand?: Brand; email: string; onDone: () => void }) {
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (pw.length < 8) return setError('Use at least 8 characters.');
+    if (pw !== pw2) return setError('The two passwords don’t match.');
+    setBusy(true);
+    setError('');
+    const { error } = await db().auth.updateUser({ password: pw });
+    setBusy(false);
+    if (error) setError(error.message);
+    else onDone();
+  }
+
+  return (
+    <div className="center">
+      <form className="card login" onSubmit={save}>
+        <BrandHead brand={brand} />
+        <p className="sub">Set a new password for {email}.</p>
+        <label>
+          New password
+          <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+        </label>
+        <label>
+          Type it again
+          <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required />
+        </label>
+        {error ? <p className="error">{error}</p> : null}
+        <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save and open dashboard'}</button>
       </form>
     </div>
   );

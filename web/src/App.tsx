@@ -6,7 +6,7 @@ import { DateRange, presets, type Range } from './components/DateRange';
 import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
 import { Icon } from './components/Icon';
 import { MyPassword } from './components/MyPassword';
-import { Login, NotConnected } from './pages/Login';
+import { Login, NotConnected, SetNewPassword } from './pages/Login';
 import { defaultIcon, useBranding, type Brand } from './branding';
 import { Processing } from './pages/Processing';
 import { Calls } from './pages/Calls';
@@ -14,6 +14,12 @@ import { Logistics } from './pages/Logistics';
 import { Settings, type SettingsSection } from './pages/Settings';
 import { fmtWhen } from './lib';
 import { isDarkNow, useTheme } from './theme';
+
+// A "forgot password" email link lands here with #access_token=…&type=recovery (or #error=… when it expired).
+const authHash = new URLSearchParams(location.hash.replace(/^#/, ''));
+let recovering = authHash.get('type') === 'recovery';
+const recoveryError = authHash.get('error_description') || (authHash.get('error') ? 'That reset link is no longer valid.' : '');
+if (recoveryError) history.replaceState(null, '', location.pathname + location.search);
 
 const conn = loadConnection();
 if (conn) connect(conn);
@@ -65,18 +71,23 @@ function initialRange(): Range {
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [recovery, setRecovery] = useState(recovering);
   const brand = useBranding(!!conn);
 
   useEffect(() => {
     if (!conn) return;
     db().auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = db().auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = db().auth.onAuthStateChange((e, s) => {
+      if (e === 'PASSWORD_RECOVERY') setRecovery(true);
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
   if (!conn) return <NotConnected brand={brand} />;
   if (session === undefined) return <div className="center sub">Loading…</div>;
-  if (!session) return <Login brand={brand} />;
+  if (!session) return <Login brand={brand} notice={recoveryError ? `${recoveryError} Ask for a new one below.` : ''} />;
+  if (recovery) return <SetNewPassword brand={brand} email={session.user.email ?? ''} onDone={() => { recovering = false; setRecovery(false); history.replaceState(null, '', location.pathname + location.search); }} />;
   return <Dashboard session={session} brand={brand} />;
 }
 
