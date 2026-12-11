@@ -593,3 +593,11 @@ table.plain td, table.plain th { border-left: 0; }
 .pw-requests-title { font-weight: 700; font-size: 13px; }
 .pw-request { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .pw-request .row { gap: 6px; }
+.call-summary { width: auto; min-width: 300px; margin-top: 4px; font-size: 13px; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; border-collapse: separate; border-spacing: 0; }
+.call-summary th, .call-summary td { padding: 4px 12px; }
+.call-summary tbody tr { cursor: pointer; }
+.call-summary tbody tr:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.call-summary tr.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.call-summary tr.total td { font-weight: 700; border-top: 1px solid var(--line-strong); }
+table.plain.call-summary { width: auto; max-width: 380px; margin-left: 0; margin-right: 0; }
+.table-chips:has(.call-summary) { display: block; }

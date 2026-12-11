@@ -48,10 +48,12 @@ export function useDrill(from: string, to: string) {
   const [spec, setSpec] = useState<DrillSpec | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState('');
+  const [status, setStatus] = useState<string | null>(null);
 
   const open = useCallback(
     (s: DrillSpec) => {
       setSpec(s);
+      setStatus(null);
       setRows(null);
       setError('');
       loadDrillCached(from, to)
@@ -80,7 +82,8 @@ export function useDrill(from: string, to: string) {
         key={spec.title}
         title={spec.title}
         subtitle={`${rows.length} ${spec.kind === 'orders' ? 'orders' : 'calls'}. Search, sort by scrolling, or download as CSV.`}
-        rows={rows}
+        rows={spec.kind === 'calls' && status ? rows.filter((r) => callStatus(r) === status) : rows}
+        chips={spec.kind === 'calls' ? <CallSummary rows={rows} active={status} onPick={setStatus} /> : undefined}
         cols={(spec.kind === 'orders' ? ORDER_COLS : CALL_COLS) as Col<Row>[]}
         search
         startFull
@@ -93,6 +96,35 @@ export function useDrill(from: string, to: string) {
   ) : null;
 
   return { open, modal };
+}
+
+const callStatus = (r: Row) => (r.action && r.action !== '(blank)' ? String(r.action) : 'No status');
+
+/** Small count-by-call-status table on top of a calls list; click a row to show only those calls. */
+function CallSummary({ rows, active, onPick }: { rows: Row[]; active: string | null; onPick: (s: string | null) => void }) {
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(callStatus(r), (counts.get(callStatus(r)) ?? 0) + 1);
+  const list = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const total = rows.length || 1;
+  return (
+    <table className="plain call-summary">
+      <thead>
+        <tr><th>Call status</th><th className="num">Calls</th><th className="num">Share</th></tr>
+      </thead>
+      <tbody>
+        {list.map(([k, n]) => (
+          <tr key={k} className={active === k ? 'on' : undefined} onClick={() => onPick(active === k ? null : k)} title={active === k ? 'Show all calls' : `Show only ${k}`}>
+            <td><Tag value={k === 'No status' ? null : k} /></td>
+            <td className="num">{n}</td>
+            <td className="num">{Math.round((n / total) * 100)}%</td>
+          </tr>
+        ))}
+        <tr className="total" onClick={() => onPick(null)}>
+          <td>Total</td><td className="num">{rows.length}</td><td className="num">100%</td>
+        </tr>
+      </tbody>
+    </table>
+  );
 }
 
 /** Download orders as a CSV with the same columns as the order list. */
