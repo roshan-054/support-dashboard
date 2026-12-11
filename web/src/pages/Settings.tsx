@@ -484,8 +484,8 @@ function Users() {
   const a = useAction();
 
   async function setUserPassword(u: Staff, custom: string) {
-    if (custom && custom.length < 8) { a.setMsg({ ok: false, text: 'Use at least 8 characters, or leave it blank for a random password.' }); return; }
-    const r = await a.run('pw', () => admin<{ password: string }>('resetPassword', { userId: u.user_id, password: custom || undefined }),
+    if (custom.trim() && custom.trim().length < 8) { a.setMsg({ ok: false, text: 'Use at least 8 characters, or leave it blank for a random password.' }); return; }
+    const r = await a.run('pw', () => admin<{ password: string }>('resetPassword', { userId: u.user_id, password: custom.trim() || undefined }),
       (r) => custom ? `Password changed for ${u.email}.` : `New password for ${u.email}: ${r.password}  (send it privately; it is not shown again)`);
     if (r) { setPwFor(null); setNewPw(''); closeRequests(u.user_id, 'password set'); }
   }
@@ -507,7 +507,7 @@ function Users() {
   useEffect(() => { load(); }, [load]);
 
   async function add() {
-    const r = await a.run('add', () => admin<{ email: string; password: string }>('addUser', { email, name, role, password: password || undefined }), (r) => `Login ready. Email: ${r.email}  Password: ${r.password}  (send it privately; it is not shown again)`);
+    const r = await a.run('add', () => admin<{ email: string; password: string }>('addUser', { email: email.trim(), name, role, password: password.trim() || undefined }), (r) => `Login ready. Email: ${r.email}  Password: ${r.password}  (send it privately; it is not shown again)`);
     if (r) { setEmail(''); setName(''); setPassword(''); load(); }
   }
 

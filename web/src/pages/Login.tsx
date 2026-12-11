@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { db } from '../api';
+import { PasswordInput } from '../components/PasswordInput';
 import { connectFromLink } from '../config';
 import { DEFAULT_BRAND, defaultIcon, type Brand } from '../branding';
 
@@ -77,7 +78,7 @@ export function Login({ brand = DEFAULT_BRAND, notice = '', onRecovery }: { bran
         </label>
         <label>
           Password
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
         {error ? <p className="error">{error}</p> : null}
         <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
@@ -113,11 +114,11 @@ export function SetNewPassword({ brand = DEFAULT_BRAND, email, onDone }: { brand
         <p className="sub">Set a new password for {email}.</p>
         <label>
           New password
-          <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
         </label>
         <label>
           Type it again
-          <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required />
+          <PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required />
         </label>
         {error ? <p className="error">{error}</p> : null}
         <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save and open dashboard'}</button>
