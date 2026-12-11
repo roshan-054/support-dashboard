@@ -672,10 +672,19 @@ tfoot td { background: color-mix(in oklab, var(--text) 3.5%, var(--surface)); bo
 th { box-shadow: 0 1px 0 var(--grid-strong); }
 tr.band { --row-bg: color-mix(in oklab, var(--text) 2.5%, var(--surface)); }
 
-/* Hide the sidebar (desktop) */
-.side-toggle { display: inline-grid; }
+/* Hide the sidebar (desktop): it folds to the icon rail; the toggle lives in the black area */
+.side-toggle { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--chrome-line); background: var(--chrome-2); color: #fff; cursor: pointer; flex: none; }
+.side-toggle:hover { background: var(--chrome-3); }
+.sidebar .brand { align-items: center; }
+.sidebar .brand-text { flex: 1; min-width: 0; }
+.rail .side-toggle { margin: -4px 0 10px; }
 @media (min-width: 1001px) {
-  .layout.side-hidden .sidebar { display: none; }
-  .layout.side-hidden .content { margin-left: 8px; }
+  .layout.side-hidden .sidebar { width: auto; padding-right: 0; padding-left: 0; }
+  .layout.side-hidden .side-main { display: none; }
+  .layout.side-hidden .rail { border-right: 0; margin-right: 0; width: 60px; }
 }
-@media (max-width: 1000px) { .side-toggle { display: none; } }
+@media (max-width: 1000px) {
+  .side-toggle { display: none; }
+  .layout.side-hidden .rail { display: none; }
+  .layout.side-hidden .side-main { display: flex; }
+}
