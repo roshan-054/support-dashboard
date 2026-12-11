@@ -745,3 +745,52 @@ table { min-width: 100%; }
 .logi-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .logi-cards > div { min-width: 0; }
 @media (max-width: 1000px) { .logi-cards { grid-template-columns: 1fr; } }
+
+/* Dark theme (Dec 11): neutral greys in clear steps — black sidebar, dark grey panel, lighter cards with visible borders
+   and readable muted text; heat shading a little stronger so it reads on dark cards */
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --chrome: #000000;
+    --panel: #18181b;
+    --bg: #18181b;
+    --surface: #232327;
+    --surface-2: #2c2c31;
+    --line: #34343a;
+    --line-strong: #44444b;
+    --card-border: #3d3d44;
+    --grid-line: #34343a;
+    --grid-strong: #4a4a52;
+    --text: #f4f4f5;
+    --text-2: #b8b8c0;
+    --text-3: #92929b;
+    --heat-total: #4a9bf5;
+    --heat-done: #34c98f;
+    --shadow: 0 0 0 1px rgba(255, 255, 255, 0.02), 0 8px 20px -6px rgba(0, 0, 0, 0.5);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    color-scheme: dark;
+    --chrome: #000000;
+    --panel: #18181b;
+    --bg: #18181b;
+    --surface: #232327;
+    --surface-2: #2c2c31;
+    --line: #34343a;
+    --line-strong: #44444b;
+    --card-border: #3d3d44;
+    --grid-line: #34343a;
+    --grid-strong: #4a4a52;
+    --text: #f4f4f5;
+    --text-2: #b8b8c0;
+    --text-3: #92929b;
+    --heat-total: #4a9bf5;
+    --heat-done: #34c98f;
+    --shadow: 0 0 0 1px rgba(255, 255, 255, 0.02), 0 8px 20px -6px rgba(0, 0, 0, 0.5);
+  }
+}
+:root[data-theme='dark'] td.heat-blue { background: color-mix(in oklab, var(--heat-total) calc(var(--heat) * 0.32), var(--row-bg, var(--surface))); }
+:root[data-theme='dark'] td.heat-orange { background: color-mix(in oklab, var(--heat-done) calc(var(--heat) * 0.32), var(--row-bg, var(--surface))); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) td.heat-blue { background: color-mix(in oklab, var(--heat-total) calc(var(--heat) * 0.32), var(--row-bg, var(--surface))); }
+  :root:not([data-theme='light']):not([data-theme='dark']) td.heat-orange { background: color-mix(in oklab, var(--heat-done) calc(var(--heat) * 0.32), var(--row-bg, var(--surface))); }
+}
