@@ -601,3 +601,7 @@ table.plain td, table.plain th { border-left: 0; }
 .call-summary tr.total td { font-weight: 700; border-top: 1px solid var(--line-strong); }
 table.plain.call-summary { width: auto; max-width: 380px; margin-left: 0; margin-right: 0; }
 .table-chips:has(.call-summary) { display: block; }
+.conf-select { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted, inherit); }
+.conf-select select { padding: 4px 8px; font-size: 13px; }
+label.conf-select { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; padding: 0; }
+label.conf-select span { margin: 0; padding: 0; }
