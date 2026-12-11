@@ -4,10 +4,19 @@ import { DataTable } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { fmtDate, pct } from '../lib';
-import { OrderFlags, flagsCsv, useOrderTags } from '../components/OrderTags';
+import { OrderFlags, flagsCsv, orderFlags, useOrderTags } from '../components/OrderTags';
 
 /** What the returned-orders list is filtered to, picked by clicking a number in a card above it. */
-type Pick = { kind: 'partner' | 'date' | 'product'; value: string; label: string } | null;
+type Pick = { kind: 'partner' | 'date' | 'product' | 'tag'; value: string; label: string } | null;
+
+const TAG_GROUPS = ['Bad address', 'AiSensy confirmed', 'Both tags', 'No tag'] as const;
+/** One group per return, so the rows add up to the total returns. */
+function tagGroup(tags: string[] | undefined): string {
+  const f = orderFlags(tags).map((x) => x.label);
+  const bad = f.includes('Bad address');
+  const ai = f.includes('AiSensy confirmed');
+  return bad && ai ? 'Both tags' : bad ? 'Bad address' : ai ? 'AiSensy confirmed' : 'No tag';
+}
 
 function scrollTo(id: string) {
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
@@ -49,8 +58,14 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
   const partners = ret.partners
     .filter((r) => r.partner !== 'Unknown')
     .map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
-  const list = known.filter((r) => matches(r, pick));
-  const retTags = useOrderTags(list.map((r) => r.order_key));
+  const retTags = useOrderTags(known.map((r) => r.order_key));
+  const groupOf = (r: ReturnLine) => tagGroup(r.order_key ? retTags.get(r.order_key) : undefined);
+  const list = known.filter((r) => (pick?.kind === 'tag' ? groupOf(r) === pick.value : matches(r, pick)));
+  const byTag = TAG_GROUPS.map((g) => {
+    const rows = known.filter((r) => groupOf(r) === g);
+    const n = rows.length;
+    return { tag: g, returns: n, cod: rows.filter((r) => r.payment_type === 'COD').length, share: known.length ? pct(n, known.length) : '—' };
+  });
 
   return (
     <>
@@ -74,6 +89,23 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
             { key: 'processed', label: 'Processed', num: true, heat: 'orange' },
             { key: 'returns_in_range', label: 'Returns', num: true, heat: 'blue' },
             { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
+          ]}
+        />
+        </div>
+        <div className="compact">
+        <DataTable
+          title="RTO by Shopify tag"
+          subtitle="Returns in this range by Shopify tag, each counted once. Click to filter."
+          rows={byTag}
+          totals
+          onCellClick={(r) => choose({ kind: 'tag', value: r.tag, label: r.tag })}
+          selected={(r, col) => col === 'tag' && pick?.kind === 'tag' && pick.value === r.tag}
+          csvName="rto-by-tag.csv"
+          cols={[
+            { key: 'tag', label: 'Shopify tag' },
+            { key: 'returns', label: 'Returns', num: true, heat: 'blue' },
+            { key: 'cod', label: 'COD', num: true },
+            { key: 'share', label: '% of returns', num: true, sum: false, render: (r) => r.share },
           ]}
         />
         </div>
