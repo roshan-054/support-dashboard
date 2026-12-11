@@ -720,3 +720,17 @@ td { padding: 6px 12px; font-size: 13px; line-height: 1.35; }
 .more { padding-top: 10px; }
 .more button { padding: 4px 12px; font-size: 12.5px; }
 .remark { padding: 1px 7px; font-size: 12px; }
+/* Card tools stay on the title's line; the title/subtitle wrap instead */
+.card-head { flex-wrap: wrap; }
+.card-head > div:first-child { flex: 1 1 0; min-width: 190px; }
+label.conf-select > span { white-space: nowrap; }
+/* Tables are as wide as their content (columns stay close); the card hugs its table */
+table { min-width: 0; }
+.card:has(> .table-wrap) { width: fit-content; max-width: 100%; }
+.card.card-full { width: auto; }
+.card:has(> .table-wrap) td:not(.num) { min-width: 64px; }
+table { min-width: 100%; }
+.card:has(> .table-wrap) { min-width: min(460px, 100%); }
+.card:has(> .table-wrap) > .card-head, .card:has(> .table-wrap) > .more, .card:has(> .table-wrap) > .table-chips { width: 0; min-width: 100%; box-sizing: border-box; }
+.logi-cards { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.logi-cards > div { min-width: min(460px, 100%); }
