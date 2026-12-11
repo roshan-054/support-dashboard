@@ -23,6 +23,18 @@ export function Login({ brand = DEFAULT_BRAND, notice = '', onRecovery }: { bran
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(!!notice);
   const [code, setCode] = useState('');
+  const [asked, setAsked] = useState('');
+
+  async function askAdmin() {
+    const e = email.trim();
+    if (!e) { setError('Enter your login email first.'); return; }
+    setBusy(true);
+    setError('');
+    const { error } = await db().rpc('request_password_reset', { p_email: e });
+    setBusy(false);
+    if (error) setError(/function/i.test(error.message) ? 'This option is being set up. Try again in a few minutes.' : error.message);
+    else setAsked(e);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,14 +90,16 @@ export function Login({ brand = DEFAULT_BRAND, notice = '', onRecovery }: { bran
       <div className="center">
         <form className="card login" onSubmit={sendReset}>
           <BrandHead brand={brand} />
-          <p className="sub">Enter your login email. We'll email you a code to set a new password.</p>
+          <p className="sub">Enter your login email. Get a code by email to set a new password yourself, or ask your admin to set one for you.</p>
           <label>
             Email
             <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </label>
           {error ? <p className="error">{error}</p> : null}
+          {asked ? <p className="okmsg">Request sent. Your admin will set a new password for {asked} and tell you what it is.</p> : null}
           <button className="primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
-          <button type="button" className="link-btn" onClick={() => { setForgot(false); setError(''); }}>Back to sign in</button>
+          <button type="button" className="ghost" disabled={busy || !!asked} onClick={askAdmin}>Ask my admin to reset it</button>
+          <button type="button" className="link-btn" onClick={() => { setForgot(false); setError(''); setAsked(''); }}>Back to sign in</button>
         </form>
       </div>
     );

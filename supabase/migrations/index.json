@@ -7,5 +7,6 @@
   "20261210060000_calls_by_order_date_detail.sql",
   "20261210070000_returns.sql",
   "20261210080000_returns_skip_blank_ids.sql",
-  "20261211000000_branding.sql"
+  "20261211000000_branding.sql",
+  "20261211010000_password_requests.sql"
 ]

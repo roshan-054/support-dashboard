@@ -471,6 +471,8 @@ function Shopify({ status, onSaved }: { status: Status; onSaved: (s: Status) => 
   );
 }
 
+type PwRequest = { id: number; email: string; user_id: string; created_at: string };
+
 function Users() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [email, setEmail] = useState('');
@@ -485,13 +487,23 @@ function Users() {
     if (custom && custom.length < 8) { a.setMsg({ ok: false, text: 'Use at least 8 characters, or leave it blank for a random password.' }); return; }
     const r = await a.run('pw', () => admin<{ password: string }>('resetPassword', { userId: u.user_id, password: custom || undefined }),
       (r) => custom ? `Password changed for ${u.email}.` : `New password for ${u.email}: ${r.password}  (send it privately; it is not shown again)`);
-    if (r) { setPwFor(null); setNewPw(''); }
+    if (r) { setPwFor(null); setNewPw(''); closeRequests(u.user_id, 'password set'); }
   }
 
+  const [requests, setRequests] = useState<PwRequest[]>([]);
   const load = useCallback(async () => {
     const { data } = await db().from('staff').select('user_id,email,name,role,active').order('email');
     setStaff((data as Staff[]) ?? []);
+    const r = await db().from('password_requests').select('id,email,user_id,created_at').is('handled_at', null).order('created_at');
+    setRequests(r.error ? [] : ((r.data as PwRequest[]) ?? []));
   }, []);
+  async function closeRequests(userId: string, how: string) {
+    const mine = requests.filter((r) => r.user_id === userId).map((r) => r.id);
+    if (!mine.length) return;
+    await db().from('password_requests').update({ handled_at: new Date().toISOString(), handled_by: how }).in('id', mine);
+    window.dispatchEvent(new Event('pw-requests-changed'));
+    load();
+  }
   useEffect(() => { load(); }, [load]);
 
   async function add() {
@@ -502,6 +514,23 @@ function Users() {
   return (
     <section className="card">
       <header className="card-head"><h2>Users</h2></header>
+      {requests.length ? (
+        <div className="pw-requests">
+          <div className="pw-requests-title">Password reset requests</div>
+          {requests.map((r) => {
+            const u = staff.find((s) => s.user_id === r.user_id);
+            return (
+              <div key={r.id} className="pw-request">
+                <span><strong>{u?.name || r.email}</strong> asked for a new password · {fmtWhen(r.created_at)}</span>
+                <span className="row">
+                  {u ? <button className="primary small" onClick={() => { setPwFor(u.user_id); setNewPw(''); }}>Set password</button> : null}
+                  <button className="ghost small" onClick={() => closeRequests(r.user_id, 'dismissed')}>Dismiss</button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       <table className="plain stack">
         <thead>
           <tr><th>Email</th><th>Name</th><th>Role</th><th>Active</th><th /></tr>
