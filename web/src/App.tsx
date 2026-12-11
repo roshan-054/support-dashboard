@@ -86,9 +86,25 @@ export function App() {
 
   if (!conn) return <NotConnected brand={brand} />;
   if (session === undefined) return <div className="center sub">Loading…</div>;
-  if (!session) return <Login brand={brand} notice={recoveryError ? `${recoveryError} Ask for a code below instead.` : ''} onRecovery={(on) => { recovering = on; setRecovery(on); }} />;
+  if (!session) return <Login brand={brand} notice={recoveryError ? `${recoveryError} Ask your admin below instead.` : ''} onRecovery={(on) => { recovering = on; setRecovery(on); }} />;
   if (recovery) return <SetNewPassword brand={brand} email={session.user.email ?? ''} onDone={() => { recovering = false; setRecovery(false); history.replaceState(null, '', location.pathname + location.search); }} />;
   return <Dashboard session={session} brand={brand} />;
+}
+
+/** Admins: how many "forgot password" requests are waiting (Settings > Users). */
+function usePwRequestCount(isAdmin: boolean) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!isAdmin) return;
+    let alive = true;
+    const load = () => db().from('password_requests').select('id', { count: 'exact', head: true }).is('handled_at', null)
+      .then(({ count, error }) => { if (alive) setN(error ? 0 : count ?? 0); });
+    load();
+    const ch = db().channel('pw-requests').on('postgres_changes', { event: '*', schema: 'public', table: 'password_requests' }, load).subscribe();
+    window.addEventListener('pw-requests-changed', load);
+    return () => { alive = false; db().removeChannel(ch); window.removeEventListener('pw-requests-changed', load); };
+  }, [isAdmin]);
+  return n;
 }
 
 function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
@@ -174,6 +190,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   }, [range, load]);
 
   const isAdmin = me?.role === 'admin';
+  const pwRequests = usePwRequestCount(isAdmin);
   const lastSync = data ? Object.values(data.sync).map((s) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
   const name = me?.name || session.user.email || '';
@@ -219,6 +236,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
               >
                 <Icon name="gear" />
                 Settings
+                {pwRequests && !settingsOpen ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
                 <span className={settingsOpen ? 'chev open' : 'chev'}><Icon name="chevron" size={16} /></span>
               </button>
               {settingsOpen ? (
@@ -226,6 +244,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
                   {PAGES.filter((p) => p.group === 'Settings').map((p) => (
                     <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
                       {p.label}
+                      {p.id === 'users' && pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
                     </a>
                   ))}
                 </div>
