@@ -4,6 +4,7 @@ import { DataTable } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { fmtDate, pct } from '../lib';
+import { OrderFlags, flagsCsv, useOrderTags } from '../components/OrderTags';
 
 /** What the returned-orders list is filtered to, picked by clicking a number in a card above it. */
 type Pick = { kind: 'partner' | 'date' | 'product'; value: string; label: string } | null;
@@ -49,6 +50,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
     .filter((r) => r.partner !== 'Unknown')
     .map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
   const list = known.filter((r) => matches(r, pick));
+  const retTags = useOrderTags(list.map((r) => r.order_key));
 
   return (
     <>
@@ -58,7 +60,8 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
         <Kpi label="RTO %" value={0} display={processed ? pct(k.returns, processed) : '—'} tone="warn" note="returns received ÷ orders processed, same dates" />
         <Kpi label="Damaged or wrong" value={k.damaged + k.wrong} tone="neutral" note={`${k.damaged} damaged · ${k.wrong} wrong return · ${k.lost} lost`} />
       </KpiRow>
-      <div className="narrow">
+      <div className="logi-cards">
+        <div className="compact">
         <DataTable
           title="Logistic partner record"
           rows={partners}
@@ -68,18 +71,19 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           csvName="logistic-partners.csv"
           cols={[
             { key: 'partner', label: 'Logistic partner' },
-            { key: 'processed', label: 'Orders processed', num: true, heat: 'orange' },
-            { key: 'returns_in_range', label: 'Returns received', num: true, heat: 'blue' },
+            { key: 'processed', label: 'Processed', num: true, heat: 'orange' },
+            { key: 'returns_in_range', label: 'Returns', num: true, heat: 'blue' },
             { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
           ]}
         />
+        </div>
       </div>
 
       <div id="returned-orders">
         <DataTable
           title="Returned orders"
           subtitle="Every return received in this range, newest first, with its courier and order details."
-          rows={list as (ReturnLine & Record<string, unknown>)[]}
+          rows={list.map((r) => ({ ...r, flags: flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as (ReturnLine & { flags: string } & Record<string, unknown>)[]}
           search
           pageSize={50}
           rowClass={(r) => (r.remark || /wrong|damage|lost/i.test(`${r.return_status ?? ''} ${r.damage === 'Yes' ? 'damage' : ''}`) ? 'has-remark' : undefined)}
@@ -94,6 +98,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           cols={[
             { key: 'return_date', label: 'Return date', render: (r) => fmtDate(r.return_date) },
             { key: 'order_id', label: 'Order ID' },
+            { key: 'flags', label: 'Shopify tags', render: (r) => <OrderFlags tags={r.order_key ? retTags.get(r.order_key) : undefined} />, csv: (r) => r.flags },
             { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
             { key: 'partner', label: 'Courier' },
             { key: 'payment_type', label: 'Payment', render: (r) => r.payment_type ?? '—' },

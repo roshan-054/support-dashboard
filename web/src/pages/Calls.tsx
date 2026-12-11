@@ -3,9 +3,11 @@ import { useDrill } from '../components/Drill';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
 import { fmtDate, pct } from '../lib';
+import { OrderFlags, flagsCsv, useOrderTags } from '../components/OrderTags';
 
 export function Calls({ data }: { data: DashboardData }) {
   const k = data.kpis;
+  const urTags = useOrderTags(data.under_review.map((r) => r.order_key));
   const orders = data.orders_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const calls = data.calls_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
@@ -169,7 +171,7 @@ export function Calls({ data }: { data: DashboardData }) {
       <DataTable
         title="Under review orders"
         subtitle="Orders in this range whose latest call says Under Review."
-        rows={data.under_review as (OrderLine & Record<string, unknown>)[]}
+        rows={data.under_review.map((r) => ({ ...r, flags: flagsCsv(urTags.get(r.order_key)) })) as (OrderLine & { flags: string } & Record<string, unknown>)[]}
         pageSize={50}
         search
         csvName="under-review.csv"
@@ -182,6 +184,7 @@ export function Calls({ data }: { data: DashboardData }) {
           { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
           { key: 'call_done_by', label: 'Call done by' },
           { key: 'customer_response', label: 'Customer response' },
+          { key: 'flags', label: 'Shopify tags', render: (r) => <OrderFlags tags={urTags.get(r.order_key)} />, csv: (r) => r.flags },
         ]}
       />
       {drill.modal}
