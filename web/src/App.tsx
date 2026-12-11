@@ -206,14 +206,17 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   return (
     <div className={['layout', menuOpen ? 'menu-open' : '', sideHidden ? 'side-hidden' : ''].join(' ').trim()}>
       <aside className={inSettings ? 'sidebar settings-mode' : 'sidebar'}>
-        {inSettings ? (
+        {inSettings || sideHidden ? (
           <div className="rail">
             <img className="rail-logo" src={brand.logo || defaultIcon()} alt="" width={28} height={28} />
+            <button className="side-toggle" onClick={toggleSide} title={sideHidden ? 'Show sidebar' : 'Hide sidebar'} aria-label={sideHidden ? 'Show sidebar' : 'Hide sidebar'}>
+              <Icon name={sideHidden ? 'sidebarOpen' : 'sidebarClose'} size={18} />
+            </button>
             {PAGES.filter((p) => p.group === 'Reports').map((p) => (
-              <a key={p.id} href={`#/${p.id}`} title={p.label} aria-label={p.label}><Icon name={p.icon} size={18} /></a>
+              <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} title={p.label} aria-label={p.label}><Icon name={p.icon} size={18} /></a>
             ))}
             <span className="rail-gap" />
-            <a href="#/sync" className="on" title="Settings" aria-label="Settings"><Icon name="gear" size={18} /></a>
+            {isAdmin ? <a href="#/sync" className={inSettings ? 'on' : ''} title="Settings" aria-label="Settings"><Icon name="gear" size={18} /></a> : null}
           </div>
         ) : null}
         <div className="side-main">
@@ -222,10 +225,13 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           ) : (
             <div className="brand">
               <img src={brand.logo || defaultIcon()} alt="" width={30} height={30} />
-              <div>
+              <div className="brand-text">
                 <div className="brand-name">{brand.name}</div>
                 {brand.subtitle ? <div className="brand-sub">{brand.subtitle}</div> : null}
               </div>
+              <button className="side-toggle" onClick={toggleSide} title="Hide sidebar" aria-label="Hide sidebar">
+                <Icon name="sidebarClose" size={18} />
+              </button>
             </div>
           )}
           <div className="sync-line">
@@ -294,9 +300,6 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
         <header className="topbar">
           <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
             <Icon name="menu" />
-          </button>
-          <button className="icon-btn side-toggle" aria-label={sideHidden ? 'Show sidebar' : 'Hide sidebar'} title={sideHidden ? 'Show sidebar' : 'Hide sidebar'} onClick={toggleSide}>
-            <Icon name="sidebar" size={18} />
           </button>
           <div className="page-title">
             <h1><span className="title-icon"><Icon name={page.icon} size={20} /></span>{page.title ?? page.label}</h1>

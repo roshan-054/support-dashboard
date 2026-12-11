@@ -10,6 +10,8 @@ const PATHS: Record<string, string> = {
   db: 'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   link: 'M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1',
   sidebar: 'M4 5h16v14H4zM9 5v14',
+  sidebarClose: 'M4 5h16v14H4zM9 5v14M16 9l-3 3 3 3',
+  sidebarOpen: 'M4 5h16v14H4zM9 5v14M13 9l3 3-3 3',
   menu: 'M4 6h16M4 12h16M4 18h16',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   sun: 'M12 17a5 5 0 100-10 5 5 0 000 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
