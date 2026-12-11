@@ -185,6 +185,22 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     return () => { clearTimeout(timer); db().removeChannel(ch); };
   }, []);
 
+  // Backup for the live channel (browsers pause it in background tabs): read the last Apps Script run every
+  // minute, keep "x min ago" current, and reload quietly when the tab is shown again.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const beat = () =>
+      db().from('sync_state').select('synced_at').eq('source', 'heartbeat').maybeSingle().then(({ data: hb }) => {
+        const at = (hb as { synced_at?: string } | null)?.synced_at;
+        if (at) setData((d) => (d && d.sync.heartbeat?.at !== at ? { ...d, sync: { ...d.sync, heartbeat: { at, rows: null, message: 'ok' } } } : d));
+        setTick((n) => n + 1);
+      });
+    const iv = setInterval(beat, 60000);
+    const onShow = () => { if (document.visibilityState === 'visible') { beat(); loadRef.current(true); } };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onShow); };
+  }, []);
+
   useEffect(() => {
     const c = cachedData(range);
     if (c) setData(c);
