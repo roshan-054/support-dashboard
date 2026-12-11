@@ -690,3 +690,8 @@ tr.band { --row-bg: color-mix(in oklab, var(--text) 2.5%, var(--surface)); }
   .layout.side-hidden .rail { display: none; }
   .layout.side-hidden .side-main { display: flex; }
 }
+
+/* Enlarged table: fits the screen (the paired-card 100% height must not apply), rounded like the main panel */
+.card.card-full { height: auto; inset: 16px; border-radius: 14px; padding-bottom: 12px; }
+.card.card-full > .table-wrap { flex: 1 1 0; min-height: 0; max-height: none; margin-bottom: 0; border-bottom: 1px solid var(--grid-line); }
+.card-backdrop { background: rgb(0 0 0 / 0.6); }
