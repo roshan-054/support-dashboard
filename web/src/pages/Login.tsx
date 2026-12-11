@@ -1,7 +1,20 @@
 import { useState } from 'react';
 import { db } from '../api';
+import { DEFAULT_BRAND, defaultIcon, type Brand } from '../branding';
 
-export function Login() {
+function BrandHead({ brand }: { brand: Brand }) {
+  return (
+    <div className="login-brand">
+      <img src={brand.logo || defaultIcon()} alt="" width={44} height={44} />
+      <div>
+        <h1>{brand.name}</h1>
+        {brand.subtitle ? <div className="sub">{brand.subtitle}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+export function Login({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -19,7 +32,7 @@ export function Login() {
   return (
     <div className="center">
       <form className="card login" onSubmit={submit}>
-        <h1>Order Status Dashboard</h1>
+        <BrandHead brand={brand} />
         <p className="sub">Sign in with the login your admin gave you.</p>
         <label>
           Email
@@ -36,11 +49,11 @@ export function Login() {
   );
 }
 
-export function NotConnected() {
+export function NotConnected({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
   return (
     <div className="center">
       <div className="card login">
-        <h1>Order Status Dashboard</h1>
+        <BrandHead brand={brand} />
         <p>Open this dashboard with the team link from your admin (it ends with <code>#connect=…</code>).</p>
         <p className="sub">Admins: the link is printed when you run <code>setup</code> or <code>showDashboardLink</code> in Apps Script.</p>
       </div>
