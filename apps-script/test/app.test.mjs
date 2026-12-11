@@ -118,3 +118,14 @@ test('extra sheets: any header, order key, empty rows skipped, customer details 
   assert.equal(sourceSlug(' My AiSensy log! '), 'my_aisensy_log');
   assert.equal(orderKeyOf(11409), '11409');
 });
+
+test('Shopify order -> row: shipping city, state and pincode only when asked', () => {
+  const base = { id: 'gid://shopify/Order/1', name: '#OD-12000', createdAt: '2026-12-08T10:00:00Z', updatedAt: '2026-12-08T10:00:00Z',
+    tags: [], paymentGatewayNames: ['COD'], shippingAddress: { city: 'Jaipur', province: 'Rajasthan', zip: '302 001' } };
+  const r = mapOrder(base, false, true);
+  assert.equal(r.city, 'Jaipur');
+  assert.equal(r.state, 'Rajasthan');
+  assert.equal(r.pincode, '302001');
+  assert.ok(!('phone' in r));
+  assert.ok(!('pincode' in mapOrder(base, false, false)));
+});

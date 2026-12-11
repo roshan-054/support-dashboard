@@ -4,10 +4,13 @@ import { DataTable } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { fmtDate, pct } from '../lib';
-import { CallDoneTag, OrderFlags, flagsCsv, orderFlags, useCallDone, useOrderTags } from '../components/OrderTags';
+import { CallDoneTag, OrderFlags, flagsCsv, orderFlags, useCallDone, useOrderAddr, useOrderTags } from '../components/OrderTags';
 
 /** What the returned-orders list is filtered to, picked by clicking a number in a card above it. */
-type Pick = { kind: 'partner' | 'date' | 'product' | 'tag'; value: string; label: string } | null;
+type Pick = { kind: 'partner' | 'date' | 'product' | 'tag' | 'area'; value: string; label: string } | null;
+type AreaMode = 'state' | 'city' | 'pincode';
+/** A pincode with this many returns or more in the range is a high-RTO area. */
+const HIGH_RTO_MIN = 2;
 
 const TAG_GROUPS = ['Bad address', 'AiSensy confirmed', 'Both tags', 'Call done', 'No tag'] as const;
 /** One group per return, so the rows add up to the total returns. */
@@ -37,6 +40,7 @@ export function Logistics({ data }: { data: DashboardData }) {
 
 function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
   const [pick, setPick] = useState<Pick>(null);
+  const [areaMode, setAreaMode] = useState<AreaMode>('state');
   const choose = (p: NonNullable<Pick>) => {
     setPick((cur) => (cur && cur.kind === p.kind && cur.value === p.value ? null : p));
     scrollTo('returned-orders');
@@ -62,7 +66,27 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
   const retCalls = useCallDone(known.map((r) => r.order_key));
   const groupOf = (r: ReturnLine) => tagGroup(r.order_key ? retTags.get(r.order_key) : undefined, !!(r.order_key && retCalls.has(r.order_key)));
   const callOf = (r: ReturnLine) => (r.order_key ? retCalls.get(r.order_key) : undefined);
-  const list = known.filter((r) => (pick?.kind === 'tag' ? groupOf(r) === pick.value : matches(r, pick)));
+  const retAddr = useOrderAddr(known.map((r) => r.order_key));
+  const addrOf = (r: ReturnLine) => (r.order_key ? retAddr.get(r.order_key) : undefined);
+  const areaOf = (r: ReturnLine, m: AreaMode) => {
+    const a = addrOf(r);
+    const v = m === 'state' ? a?.state : m === 'city' ? a?.city : a?.pincode;
+    return v && v.trim() ? v.trim() : 'Unknown';
+  };
+  const pinCount = new Map<string, number>();
+  for (const r of known) { const p = areaOf(r, 'pincode'); if (p !== 'Unknown') pinCount.set(p, (pinCount.get(p) ?? 0) + 1); }
+  const highRto = (pin: string) => (pinCount.get(pin) ?? 0) >= HIGH_RTO_MIN;
+  const areaRows = (() => {
+    const m = new Map<string, ReturnLine[]>();
+    for (const r of known) { const k = areaOf(r, areaMode); m.set(k, [...(m.get(k) ?? []), r]); }
+    return [...m].map(([area, rows]) => {
+      const a = rows.map(addrOf).find(Boolean);
+      const where = areaMode === 'pincode' && area !== 'Unknown' ? [a?.city, a?.state].filter(Boolean).join(', ') : areaMode === 'city' && area !== 'Unknown' ? a?.state ?? '' : '';
+      return { area, where, returns: rows.length, cod: rows.filter((r) => r.payment_type === 'COD').length, share: known.length ? pct(rows.length, known.length) : '—' };
+    }).sort((x, y) => (x.area === 'Unknown' ? 1 : y.area === 'Unknown' ? -1 : y.returns - x.returns || x.area.localeCompare(y.area)));
+  })();
+  const haveAddr = [...retAddr.values()].some((a) => a.state || a.city || a.pincode);
+  const list = known.filter((r) => (pick?.kind === 'tag' ? groupOf(r) === pick.value : pick?.kind === 'area' ? `${pick.value.split(':')[0]}:${areaOf(r, pick.value.split(':')[0] as AreaMode)}` === pick.value : matches(r, pick)));
   const byTag = TAG_GROUPS.map((g) => {
     const rows = known.filter((r) => groupOf(r) === g);
     const n = rows.length;
@@ -111,6 +135,30 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           ]}
         />
         </div>
+        <div className="compact">
+        <DataTable
+          title="Returns by area"
+          subtitle={haveAddr ? `From the Shopify shipping address. Pincodes with ${HIGH_RTO_MIN} or more returns in this range are marked High RTO.` : 'City, state and pincode appear once the Shopify sync has stored shipping addresses (within about an hour).'}
+          chips={(['state', 'city', 'pincode'] as AreaMode[]).map((m) => (
+            <button key={m} className={`chip${areaMode === m ? ' on' : ''}`} onClick={() => setAreaMode(m)}>{m === 'state' ? 'State' : m === 'city' ? 'City' : 'Pincode'}</button>
+          ))}
+          rows={areaRows}
+          totals
+          pageSize={10}
+          onCellClick={(r) => choose({ kind: 'area', value: `${areaMode}:${r.area}`, label: r.area })}
+          selected={(r, col) => col === 'area' && pick?.kind === 'area' && pick.value === `${areaMode}:${r.area}`}
+          csvName={`returns-by-${areaMode}.csv`}
+          cols={[
+            { key: 'area', label: areaMode === 'state' ? 'State' : areaMode === 'city' ? 'City' : 'Pincode', render: (r) => (
+              <span className="area-cell">{r.area}{areaMode === 'pincode' && r.area !== 'Unknown' && highRto(r.area) ? <span className="tag tag-bad" title={`${r.returns} returns from this pincode in this range`}><span aria-hidden="true">!</span>High RTO</span> : null}</span>
+            ) },
+            ...(areaMode === 'state' ? [] : [{ key: 'where' as const, label: areaMode === 'pincode' ? 'City, state' : 'State', sum: false as const }]),
+            { key: 'returns', label: 'Returns', num: true, heat: 'blue' },
+            ...(areaMode === 'pincode' ? [] : [{ key: 'cod' as const, label: 'COD', num: true }]),
+            { key: 'share', label: '% of returns', num: true, sum: false, render: (r) => r.share },
+          ]}
+        />
+        </div>
       </div>
 
       <div id="returned-orders">
@@ -135,6 +183,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
             { key: 'flags', label: 'Shopify tags', render: (r) => { const c = callOf(r); return groupOf(r) === 'Call done' && c ? <CallDoneTag call={c} /> : <OrderFlags tags={r.order_key ? retTags.get(r.order_key) : undefined} />; }, csv: (r) => r.flags },
             { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
             { key: 'partner', label: 'Courier' },
+            { key: 'pincode', label: 'Pincode', render: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '—' : <span className="area-cell">{p}{highRto(p) ? <span className="tag tag-bad" title={`${pinCount.get(p)} returns from this pincode in this range`}><span aria-hidden="true">!</span>High RTO</span> : null}</span>; }, csv: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '' : p + (highRto(p) ? ' (High RTO)' : ''); } },
             { key: 'payment_type', label: 'Payment', render: (r) => r.payment_type ?? '—' },
             { key: 'product', label: 'Product', render: (r) => r.product ?? r.sku ?? '—', csv: (r) => r.product ?? r.sku },
             { key: 'qty', label: 'Qty', num: true },
