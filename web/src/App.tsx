@@ -280,7 +280,7 @@ function Dashboard({ session }: { session: Session }) {
           {page.section ? (
             isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
           ) : data ? (
-            <div className={loading ? 'dim' : ''} key={`${page.id}-${resetKey.n}`} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('td')) setResetKey((k) => (k.dirty ? k : { ...k, dirty: true })); }}>
+            <div className={loading ? 'dim' : ''} key={`${page.id}-${resetKey.n}`} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('td, .table-chips button')) setResetKey((k) => (k.dirty ? k : { ...k, dirty: true })); }}>
               {page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
               {page.id === 'calls' && <Calls data={data} />}
               {page.id === 'logistics' && <Logistics data={data} />}

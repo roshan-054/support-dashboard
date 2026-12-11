@@ -553,3 +553,6 @@ table.plain td, table.plain th { border-left: 0; }
   table.stack td, table.stack tr:hover td { background: transparent !important; gap: 6px; flex-wrap: wrap; }
 }
 .clear-all { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; white-space: nowrap; }
+.table-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.table-chips .chip { padding: 3px 10px; font-size: 12px; }
+.chip-n { opacity: 0.65; margin-left: 2px; font-variant-numeric: tabular-nums; }

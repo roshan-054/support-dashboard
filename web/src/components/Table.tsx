@@ -31,6 +31,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   selected?: (row: T, col: keyof T & string) => boolean;
   clickHint?: string;
   filterNote?: ReactNode;
+  /** Quick filter chips shown under the title. */
+  chips?: ReactNode;
   rowClass?: (row: T) => string | undefined;
   footNote?: ReactNode;
   /** Open straight in full screen (drill-down lists); onClose runs when it is closed. */
@@ -91,6 +93,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           <h2>{props.title}</h2>
           {props.subtitle ? <p className="sub">{props.subtitle}</p> : null}
           {props.filterNote ? <div className="filter-note">{props.filterNote}</div> : clickable && props.clickHint ? <p className="sub hint">{props.clickHint}</p> : null}
+          {props.chips ? <div className="table-chips">{props.chips}</div> : null}
         </div>
         <div className="card-tools">
           {props.search ? (
