@@ -7,7 +7,7 @@ export const DEFAULT_BRAND: Brand = { name: 'Order Status', subtitle: 'Support D
 const KEY = 'dashboard.branding';
 const EVENT = 'branding-changed';
 
-export const defaultIcon = () => `${import.meta.env.BASE_URL}favicon.svg`;
+export const defaultIcon = () => `${import.meta.env.BASE_URL}favicon.svg?v=2`;
 
 function cached(): Brand {
   try { return { ...DEFAULT_BRAND, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return DEFAULT_BRAND; }
