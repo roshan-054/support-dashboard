@@ -198,7 +198,7 @@ function formatDate(date, tz) {
 }
 
 /** Shopify GraphQL order -> orders row. Only Shopify-owned columns, so Phase 2 workflow columns are kept. */
-function mapOrder(n, includeCustomer, includeAddress) {
+function mapOrder(n, includeCustomer, includeAddress, includeItems) {
   if (!n || !n.name) return null;
   var digits = String(n.name).match(/(\d+)\s*$/);
   var gateways = n.paymentGatewayNames || [];
@@ -221,6 +221,10 @@ function mapOrder(n, includeCustomer, includeAddress) {
     shopify_updated_at: n.updatedAt,
     synced_at: new Date().toISOString()
   };
+  if (includeItems) {
+    var items = (n.lineItems && n.lineItems.nodes) || [];
+    row.skus = items.map(function (x) { return x && x.sku ? String(x.sku).trim() : ''; }).filter(Boolean);
+  }
   if (includeAddress) {
     var s = n.shippingAddress || {};
     row.city = s.city || null;
@@ -536,8 +540,9 @@ var DashboardApp = function (config) {
     var started = Date.now();
     var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
     var includeAddress = addressReady();
-    var fields = orderFields(includeCustomer, includeAddress);
-    var query = 'query($q: String!, $after: String) { orders(first: 250, after: $after, query: $q, sortKey: UPDATED_AT) {' +
+    var includeItems = itemsReady();
+    var fields = orderFields(includeCustomer, includeAddress, includeItems);
+    var query = 'query($q: String!, $after: String) { orders(first: ' + (includeItems ? 50 : 250) + ', after: $after, query: $q, sortKey: UPDATED_AT) {' +
       ' pageInfo { hasNextPage endCursor } nodes { ' + fields + ' } } }';
 
     try {
@@ -554,12 +559,12 @@ var DashboardApp = function (config) {
           // this Shopify app may not read addresses: carry on without them
           props.setProperty('SHOPIFY_NO_ADDRESS', '1');
           includeAddress = false;
-          query = query.replace(fields, orderFields(includeCustomer, false));
-          fields = orderFields(includeCustomer, false);
+          query = query.replace(fields, orderFields(includeCustomer, false, includeItems));
+          fields = orderFields(includeCustomer, false, includeItems);
           json = shopifyQuery(token, query, { q: "updated_at:>='" + since + "'", after: after });
         }
         var page = json.data.orders;
-        var rows = page.nodes.map(function (n) { return mapOrder(n, includeCustomer, includeAddress); }).filter(Boolean);
+        var rows = page.nodes.map(function (n) { return mapOrder(n, includeCustomer, includeAddress, includeItems); }).filter(Boolean);
         if (rows.length) rest('post', 'orders?on_conflict=order_key', rows, 'resolution=merge-duplicates,return=minimal');
         page.nodes.forEach(function (n) { if (n.updatedAt > newest) newest = n.updatedAt; });
         total += rows.length;
@@ -579,7 +584,7 @@ var DashboardApp = function (config) {
     }
   }
 
-  function orderFields(includeCustomer, includeAddress) {
+  function orderFields(includeCustomer, includeAddress, includeItems) {
     var addr = [];
     if (includeCustomer) addr.push('name phone');
     if (includeCustomer || includeAddress) addr.push('city province');
@@ -587,7 +592,20 @@ var DashboardApp = function (config) {
     return 'id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus ' +
       'paymentGatewayNames tags totalPriceSet { shopMoney { amount } }' +
       (addr.length ? ' shippingAddress { ' + addr.join(' ') + ' }' : '') +
-      (includeCustomer ? ' customer { displayName phone }' : '');
+      (includeCustomer ? ' customer { displayName phone }' : '') +
+      (includeItems ? ' lineItems(first: 10) { nodes { sku } }' : '');
+  }
+
+  /** Line-item SKUs are stored once the database has the skus column (product names come from Master_UE). */
+  function itemsReady() {
+    if (props.getProperty('ITEM_COLUMNS') === '1') return true;
+    try {
+      rest('get', 'orders?select=skus&limit=1', null, 'return=representation');
+      props.setProperty('ITEM_COLUMNS', '1');
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   /** Shipping city, state and pincode are stored once the database has the pincode column. */
@@ -603,29 +621,30 @@ var DashboardApp = function (config) {
     }
   }
 
-  /** One pass over the last 120 days of orders (by created date) so older orders get their city, state and pincode. */
+  /** One pass over the last 120 days of orders (by created date) so older orders get their city, state, pincode and SKUs. */
   function backfillAddresses(maxMillis) {
-    if (!addressReady() || props.getProperty('ADDRESS_BACKFILL_DONE') === '1') return 'not needed';
+    var withAddr = addressReady(), withItems = itemsReady();
+    if ((!withAddr && !withItems) || props.getProperty('BACKFILL_V2_DONE') === '1') return 'not needed';
     var started = Date.now();
     var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
-    var query = 'query($q: String!, $after: String) { orders(first: 250, after: $after, query: $q, sortKey: CREATED_AT) {' +
-      ' pageInfo { hasNextPage endCursor } nodes { ' + orderFields(includeCustomer, true) + ' } } }';
-    var state = rest('get', 'sync_state?source=eq.shopify:address&select=cursor', null, 'return=representation') || [];
+    var query = 'query($q: String!, $after: String) { orders(first: ' + (withItems ? 50 : 250) + ', after: $after, query: $q, sortKey: CREATED_AT) {' +
+      ' pageInfo { hasNextPage endCursor } nodes { ' + orderFields(includeCustomer, withAddr, withItems) + ' } } }';
+    var state = rest('get', 'sync_state?source=eq.shopify:backfill&select=cursor', null, 'return=representation') || [];
     var since = (state[0] && state[0].cursor) || new Date(Date.now() - 120 * 86400000).toISOString();
     var token = shopifyToken();
     var after = null, total = 0, newest = since, more = true;
     while (more && Date.now() - started < maxMillis) {
       var json = shopifyQuery(token, query, { q: "created_at:>='" + since + "'", after: after });
       var page = json.data.orders;
-      var rows = page.nodes.map(function (n) { return mapOrder(n, includeCustomer, true); }).filter(Boolean);
+      var rows = page.nodes.map(function (n) { return mapOrder(n, includeCustomer, withAddr, withItems); }).filter(Boolean);
       if (rows.length) rest('post', 'orders?on_conflict=order_key', rows, 'resolution=merge-duplicates,return=minimal');
       page.nodes.forEach(function (n) { if (n.createdAt > newest) newest = n.createdAt; });
       total += rows.length;
       more = page.pageInfo.hasNextPage;
       after = page.pageInfo.endCursor;
-      setState('shopify:address', { cursor: newest, rows: total, message: more ? 'in progress' : 'done' });
+      setState('shopify:backfill', { cursor: newest, rows: total, message: more ? 'in progress' : 'done' });
     }
-    if (!more) props.setProperty('ADDRESS_BACKFILL_DONE', '1');
+    if (!more) props.setProperty('BACKFILL_V2_DONE', '1');
     return total + ' orders' + (more ? ' (more next run)' : ' (done)');
   }
 

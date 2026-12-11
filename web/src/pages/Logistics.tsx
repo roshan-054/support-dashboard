@@ -4,7 +4,7 @@ import { DataTable } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { fmtDate, pct } from '../lib';
-import { CallDoneTag, OrderFlags, flagsCsv, orderFlags, useCallDone, useOrderAddr, useOrderTags } from '../components/OrderTags';
+import { CallDoneTag, OrderFlags, flagsCsv, orderFlags, useCallDone, useMasterNames, useOrderAddr, useOrderSkus, useOrderTags, productName } from '../components/OrderTags';
 
 /** What the returned-orders list is filtered to, picked by clicking a number in a card above it. */
 type Pick = { kind: 'partner' | 'date' | 'product' | 'tag' | 'area'; value: string; label: string } | null;
@@ -67,6 +67,9 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
   const groupOf = (r: ReturnLine) => tagGroup(r.order_key ? retTags.get(r.order_key) : undefined, !!(r.order_key && retCalls.has(r.order_key)));
   const callOf = (r: ReturnLine) => (r.order_key ? retCalls.get(r.order_key) : undefined);
   const retAddr = useOrderAddr(known.map((r) => r.order_key));
+  const master = useMasterNames();
+  const retSkus = useOrderSkus(known.map((r) => r.order_key));
+  const nameOf = (r: ReturnLine) => productName(master, r.sku, r.order_key ? retSkus.get(r.order_key) : undefined, r.product);
   const addrOf = (r: ReturnLine) => (r.order_key ? retAddr.get(r.order_key) : undefined);
   const areaOf = (r: ReturnLine, m: AreaMode) => {
     const a = addrOf(r);
@@ -165,7 +168,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
         <DataTable
           title="Returned orders"
           subtitle="Every return received in this range, newest first, with its courier and order details."
-          rows={list.map((r) => ({ ...r, flags: groupOf(r) === 'Call done' ? 'Call done' : flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as (ReturnLine & { flags: string } & Record<string, unknown>)[]}
+          rows={list.map((r) => ({ ...r, product: nameOf(r), flags: groupOf(r) === 'Call done' ? 'Call done' : flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as (ReturnLine & { flags: string } & Record<string, unknown>)[]}
           search
           pageSize={50}
           rowClass={(r) => (r.remark || /wrong|damage|lost/i.test(`${r.return_status ?? ''} ${r.damage === 'Yes' ? 'damage' : ''}`) ? 'has-remark' : undefined)}
@@ -185,7 +188,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
             { key: 'partner', label: 'Courier' },
             { key: 'pincode', label: 'Pincode', render: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '—' : <span className="area-cell">{p}{highRto(p) ? <span className="tag tag-bad" title={`${pinCount.get(p)} returns from this pincode in this range`}><span aria-hidden="true">!</span>High RTO</span> : null}</span>; }, csv: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '' : p + (highRto(p) ? ' (High RTO)' : ''); } },
             { key: 'payment_type', label: 'Payment', render: (r) => r.payment_type ?? '—' },
-            { key: 'product', label: 'Product', render: (r) => r.product ?? r.sku ?? '—', csv: (r) => r.product ?? r.sku },
+            { key: 'product', label: 'Product', render: (r) => <span title={r.sku ? `SKU ${r.sku}` : undefined}>{nameOf(r) ?? '—'}</span>, csv: (r) => nameOf(r) },
             { key: 'qty', label: 'Qty', num: true },
             { key: 'tracking_id', label: 'Tracking ID' },
             { key: 'return_status', label: 'Return status' },

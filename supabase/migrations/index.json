@@ -10,5 +10,6 @@
   "20261211000000_branding.sql",
   "20261211010000_password_requests.sql",
   "20261211020000_aisensy_from_shopify_tags.sql",
-  "20261211030000_order_pincode.sql"
+  "20261211030000_order_pincode.sql",
+  "20261211040000_order_skus.sql"
 ]
