@@ -25,6 +25,9 @@ const SOURCE_NAMES: Record<string, string> = {
   'sheet:wh_orders': 'Warehouse sheet (Website)',
   'sheet:rto_calls': 'Call sheet (RTO Calls)',
   'shopify:orders': 'Shopify orders',
+  'shopify:returns': 'Shopify address + SKU (returned orders)',
+  'shopify:backfill': 'Shopify address + SKU (last 120 days)',
+  'shopify:address': 'Shopify addresses (first pass)',
 };
 
 function useAction() {
