@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { loadDrillCached, type DashboardData, type DrillOrder, type OrderLine } from '../api';
+import { AISENSY_CONFIRMED, loadDrillCached, type DashboardData, type DrillOrder, type OrderLine } from '../api';
 import { NO_FILTER, describe, isFiltered, matchOrder, type OrderFilter } from '../components/StatusFilter';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
@@ -61,7 +61,7 @@ function ConfChips({ rows, value, onChange }: { rows: { cs_action: string | null
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {CONF_CHIPS.map((c) => {
           const n = rows.filter((r) => c.test(r.cs_action)).length;
-          if (!n && c.key !== 'all' && c.key !== value) return null;
+          if (!n && c.key !== 'all' && c.key !== value && c.key !== AISENSY_CONFIRMED) return null;
           return <option key={c.key} value={c.key}>{c.label} ({n})</option>;
         })}
       </select>
@@ -123,19 +123,20 @@ export function Processing({ data, filter = NO_FILTER }: { data: DashboardData; 
   const filtered = isFiltered(filter);
   const [orders, setOrders] = useState<DrillOrder[] | null>(null);
   const [err, setErr] = useState('');
+  // The order rows are loaded even without a filter: they carry the AiSensy confirmation (from Shopify tags),
+  // which the summary counts from the server don't, so every table and dropdown can show "AiSensy confirmed".
   useEffect(() => {
-    if (!filtered) return;
     let alive = true;
     setErr('');
     loadDrillCached(data.range.from, data.range.to)
       .then((d) => { if (alive) setOrders(d.orders); })
       .catch((e: Error) => { if (alive) setErr(e.message); });
     return () => { alive = false; };
-  }, [filtered, data]);
-  const matching = useMemo(() => (filtered && orders ? orders.filter((o) => matchOrder(o, filter)) : null), [filtered, orders, filter]);
+  }, [data]);
+  const matching = useMemo(() => (orders ? (filtered ? orders.filter((o) => matchOrder(o, filter)) : orders) : null), [filtered, orders, filter]);
   const view = useMemo(() => (matching ? derive(data, matching) : data), [data, matching]);
 
-  if (!filtered) return <ProcessingView data={data} filter={filter} />;
+  if (!filtered) return <ProcessingView data={view} filter={filter} />;
   return (
     <>
       <div className="filter-banner">
