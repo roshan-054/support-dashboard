@@ -9,5 +9,6 @@
   "20261210080000_returns_skip_blank_ids.sql",
   "20261211000000_branding.sql",
   "20261211010000_password_requests.sql",
-  "20261211020000_aisensy_from_shopify_tags.sql"
+  "20261211020000_aisensy_from_shopify_tags.sql",
+  "20261211030000_order_pincode.sql"
 ]

@@ -82,3 +82,28 @@ export function CallDoneTag({ call }: { call: CallInfo }) {
   const t = ['Customer support call', call.date, call.action, call.by].filter(Boolean).join(' · ');
   return <span className="tag tag-info" title={t}><span aria-hidden="true">☎</span>Call done</span>;
 }
+
+export type OrderAddr = { city: string | null; state: string | null; pincode: string | null };
+
+/** Shipping city, state and pincode from Shopify (empty until the Shopify sync has stored them). */
+export function useOrderAddr(keys: (string | null | undefined)[]) {
+  const [addr, setAddr] = useState<Map<string, OrderAddr>>(new Map());
+  const wanted = [...new Set(keys.filter((k): k is string => !!k))].sort().join(',');
+  useEffect(() => {
+    if (!wanted) { setAddr(new Map()); return; }
+    let alive = true;
+    const list = wanted.split(',');
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
+    Promise.all(chunks.map((c) => db().from('orders').select('order_key,city,state,pincode').in('order_key', c)))
+      .then((res) => {
+        if (!alive) return;
+        const m = new Map<string, OrderAddr>();
+        for (const r of res) for (const x of (r.data ?? []) as ({ order_key: string } & OrderAddr)[]) m.set(x.order_key, { city: x.city, state: x.state, pincode: x.pincode });
+        setAddr(m);
+      })
+      .catch(() => { /* extra info only */ });
+    return () => { alive = false; };
+  }, [wanted]);
+  return addr;
+}
