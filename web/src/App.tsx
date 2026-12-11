@@ -6,6 +6,7 @@ import { DateRange, presets, type Range } from './components/DateRange';
 import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
 import { Icon } from './components/Icon';
 import { Login, NotConnected } from './pages/Login';
+import { defaultIcon, useBranding, type Brand } from './branding';
 import { Processing } from './pages/Processing';
 import { Calls } from './pages/Calls';
 import { Logistics } from './pages/Logistics';
@@ -27,6 +28,7 @@ const PAGES: Page[] = [
   { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
   { id: 'users', label: 'Users', icon: 'users', group: 'Settings', section: 'users' },
   { id: 'database', label: 'Database', icon: 'db', group: 'Settings', section: 'database' },
+  { id: 'branding', label: 'Branding', icon: 'brush', group: 'Settings', section: 'branding' },
   { id: 'connection', label: 'Team link', icon: 'link', group: 'Settings', section: 'connection' },
 ];
 
@@ -62,6 +64,7 @@ function initialRange(): Range {
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const brand = useBranding(!!conn);
 
   useEffect(() => {
     if (!conn) return;
@@ -70,13 +73,13 @@ export function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (!conn) return <NotConnected />;
+  if (!conn) return <NotConnected brand={brand} />;
   if (session === undefined) return <div className="center sub">Loading…</div>;
-  if (!session) return <Login />;
-  return <Dashboard session={session} />;
+  if (!session) return <Login brand={brand} />;
+  return <Dashboard session={session} brand={brand} />;
 }
 
-function Dashboard({ session }: { session: Session }) {
+function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const [page, setPage] = useState<Page>(pageFromHash());
   const [ranges, setRanges] = useState<Record<string, Range>>({});
   const range = useMemo(() => ranges[page.id] ?? initialRange(), [ranges, page.id]);
@@ -171,10 +174,10 @@ function Dashboard({ session }: { session: Session }) {
     <div className={menuOpen ? 'layout menu-open' : 'layout'}>
       <aside className="sidebar">
         <div className="brand">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={34} height={34} />
+          <img src={brand.logo || defaultIcon()} alt="" width={34} height={34} />
           <div>
-            <div className="brand-name">Order Status</div>
-            <div className="brand-sub">Support Dashboard</div>
+            <div className="brand-name">{brand.name}</div>
+            {brand.subtitle ? <div className="brand-sub">{brand.subtitle}</div> : null}
           </div>
         </div>
         <div className="sync-line">

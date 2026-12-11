@@ -556,3 +556,22 @@ table.plain td, table.plain th { border-left: 0; }
 .table-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .table-chips .chip { padding: 3px 10px; font-size: 12px; }
 .chip-n { opacity: 0.65; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; } .login-brand img { border-radius: 10px; object-fit: contain; } .login-brand h1 { margin: 0; font-size: 20px; } .brand img { object-fit: contain; }
+
+/* Settings > Branding */
+.brand-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-bottom: 14px; }
+.brand-fields { display: flex; flex-direction: column; gap: 12px; }
+.brand-images { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.brand-image { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--card-border); border-radius: 10px; padding: 12px; }
+.brand-image img { object-fit: contain; border-radius: 8px; background: var(--surface-2); padding: 4px; }
+.branding .label { font-size: 13px; font-weight: 600; }
+.file-btn { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; }
+.file-btn input { display: none; }
+.brand-preview { display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); border-radius: 10px; padding: 14px; }
+.preview-side { display: flex; align-items: center; gap: 10px; background: var(--side-bg, var(--surface)); border: 1px solid var(--card-border); border-radius: 10px; padding: 10px 12px; }
+.preview-side img { border-radius: 9px; object-fit: contain; }
+.preview-tab { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; background: var(--surface); border: 1px solid var(--card-border); border-radius: 8px 8px 0 0; padding: 6px 12px; font-size: 12.5px; }
+.preview-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-tab img { object-fit: contain; }
+@media (max-width: 800px) { .brand-form { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .brand-images { grid-template-columns: 1fr; } }

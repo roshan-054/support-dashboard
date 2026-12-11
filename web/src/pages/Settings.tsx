@@ -3,6 +3,7 @@ import { admin, connection, db, setWebAppUrl, type Role, type Staff } from '../a
 import { isWebAppUrl, saveConnection, teamLink } from '../config';
 import { fmtWhen } from '../lib';
 import { DbPanel, type CompareResult } from '../components/DbPanel';
+import { DEFAULT_BRAND, defaultIcon, fromRow, imageToDataUrl, setBrand, useBranding, type Brand } from '../branding';
 
 type ExtraSource = { name: string; label: string; sheetId: string; tab: string; headerRow: number; includePersonal?: boolean; columns?: string[] };
 
@@ -102,7 +103,7 @@ function cacheStatus(s: Status) {
   try { localStorage.setItem(STATUS_KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
 }
 
-export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database';
+export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database' | 'branding';
 
 export function Settings({ section, sync, onChanged }: { section: SettingsSection; sync: SyncInfo; onChanged: () => void }) {
   const conn = connection();
@@ -133,7 +134,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
     }
   }, [section, setStatus]);
 
-  const needsStatus = section !== 'connection' && section !== 'users';
+  const needsStatus = section !== 'connection' && section !== 'users' && section !== 'branding';
   // Settings come straight from the database (Apps Script copies them there after every sync and change).
   // Apps Script is asked only when the database has no copy yet (first run after this update).
   useEffect(() => {
@@ -252,6 +253,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
         />
       ) : null}
       {section === 'users' ? <Users /> : null}
+      {section === 'branding' ? <Branding /> : null}
       {section === 'sheets' ? <Sheets status={status} onSaved={setStatus} sync={sync} /> : null}
       {status ? (
         <>
@@ -631,6 +633,110 @@ function Database({ status, reload }: { status: Status; reload: () => void }) {
           </table>
         </>
       ) : null}
+    </section>
+  );
+}
+
+function Branding() {
+  const current = useBranding();
+  const [draft, setDraft] = useState<Brand>(current);
+  const [loaded, setLoaded] = useState(false);
+  const a = useAction();
+  useEffect(() => {
+    // start from the database copy, not just this browser's
+    db().from('branding').select('name,subtitle,logo,favicon').eq('id', 1).maybeSingle().then(({ data }) => {
+      setDraft(fromRow(data as Partial<Brand> | null));
+      setLoaded(true);
+    });
+  }, []);
+  const changed = JSON.stringify(draft) !== JSON.stringify(current);
+
+  async function pick(kind: 'logo' | 'favicon', file: File | undefined) {
+    if (!file) return;
+    try {
+      const url = await imageToDataUrl(file, kind === 'logo' ? 256 : 64);
+      setDraft((d) => ({ ...d, [kind]: url }));
+      a.setMsg(null);
+    } catch (e) {
+      a.setMsg({ ok: false, text: (e as Error).message });
+    }
+  }
+
+  async function save(next: Brand) {
+    const name = next.name.trim();
+    if (!name) { a.setMsg({ ok: false, text: 'Give the app a name.' }); return; }
+    const row = { id: 1, name, subtitle: next.subtitle.trim(), logo: next.logo, favicon: next.favicon, updated_at: new Date().toISOString() };
+    await a.run('save', async () => {
+      const { error } = await db().from('branding').upsert(row);
+      if (error) {
+        if (/branding/.test(error.message) && /does not exist|schema cache/.test(error.message)) throw new Error('The database update for branding is not applied yet. It is applied by itself within about 10 minutes.');
+        throw new Error(error.message);
+      }
+      const b = fromRow(row);
+      setBrand(b);
+      setDraft(b);
+    }, () => 'Saved. Everyone sees the new branding the next time the page loads.');
+  }
+
+  return (
+    <section className="card branding">
+      <header className="card-head">
+        <div>
+          <h2>Branding</h2>
+          <p className="sub">The name, logo and browser icon shown in the sidebar, on the sign-in page and in the browser tab.</p>
+        </div>
+      </header>
+      <div className="brand-form">
+        <div className="brand-fields">
+          <label>
+            App name
+            <input value={draft.name} maxLength={60} onChange={(e) => setDraft({ ...draft, name: e.target.value })} disabled={!loaded} />
+          </label>
+          <label>
+            Subtitle (optional)
+            <input value={draft.subtitle} maxLength={80} onChange={(e) => setDraft({ ...draft, subtitle: e.target.value })} disabled={!loaded} />
+          </label>
+          <div className="brand-images">
+            <div className="brand-image">
+              <span className="label">Logo</span>
+              <img src={draft.logo || defaultIcon()} alt="Logo" width={56} height={56} />
+              <div className="row">
+                <label className="file-btn ghost">Upload<input type="file" accept="image/*" onChange={(e) => pick('logo', e.target.files?.[0])} /></label>
+                {draft.logo ? <button className="link-btn" onClick={() => setDraft({ ...draft, logo: null })}>Remove</button> : null}
+              </div>
+              <span className="sub">Square works best. Resized to 256 px.</span>
+            </div>
+            <div className="brand-image">
+              <span className="label">Favicon (browser tab icon)</span>
+              <img src={draft.favicon || draft.logo || defaultIcon()} alt="Favicon" width={32} height={32} />
+              <div className="row">
+                <label className="file-btn ghost">Upload<input type="file" accept="image/*" onChange={(e) => pick('favicon', e.target.files?.[0])} /></label>
+                {draft.favicon ? <button className="link-btn" onClick={() => setDraft({ ...draft, favicon: null })}>Remove</button> : null}
+              </div>
+              <span className="sub">{draft.favicon ? 'Resized to 64 px.' : 'Uses the logo when not set.'}</span>
+            </div>
+          </div>
+        </div>
+        <div className="brand-preview" aria-label="Preview">
+          <span className="label">Preview</span>
+          <div className="preview-side">
+            <img src={draft.logo || defaultIcon()} alt="" width={34} height={34} />
+            <div>
+              <div className="brand-name">{draft.name || 'App name'}</div>
+              {draft.subtitle ? <div className="brand-sub">{draft.subtitle}</div> : null}
+            </div>
+          </div>
+          <div className="preview-tab">
+            <img src={draft.favicon || draft.logo || defaultIcon()} alt="" width={16} height={16} />
+            <span>{draft.subtitle ? `${draft.name} · ${draft.subtitle}` : draft.name}</span>
+          </div>
+        </div>
+      </div>
+      <div className="row">
+        <button className="primary" disabled={!loaded || !changed || !!a.busy} onClick={() => save(draft)}>{a.busy ? 'Saving…' : 'Save branding'}</button>
+        <button className="ghost" disabled={!loaded || !!a.busy} onClick={() => { if (window.confirm('Go back to the default name and icon?')) save(DEFAULT_BRAND); }}>Reset to default</button>
+      </div>
+      <Msg msg={a.msg} />
     </section>
   );
 }
