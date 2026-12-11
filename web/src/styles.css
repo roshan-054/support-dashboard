@@ -794,3 +794,4 @@ table { min-width: 100%; }
   :root:not([data-theme='light']):not([data-theme='dark']) td.heat-blue { background: color-mix(in oklab, var(--heat-total) calc(var(--heat) * 0.32), var(--row-bg, var(--surface))); }
   :root:not([data-theme='light']):not([data-theme='dark']) td.heat-orange { background: color-mix(in oklab, var(--heat-done) calc(var(--heat) * 0.32), var(--row-bg, var(--surface))); }
 }
+.tag-info { background: color-mix(in oklab, var(--prepaid) 14%, var(--surface)); color: var(--prepaid); }

@@ -49,3 +49,36 @@ export function OrderFlags({ tags }: { tags: string[] | undefined }) {
 }
 
 export const flagsCsv = (tags: string[] | undefined) => orderFlags(tags).map((x) => x.label).join(', ');
+
+export type CallInfo = { action: string | null; date: string | null; by: string | null };
+
+/** Latest customer-support call (Order_confirmation_call sheet) for the given orders. */
+export function useCallDone(keys: (string | null | undefined)[]) {
+  const [calls, setCalls] = useState<Map<string, CallInfo>>(new Map());
+  const wanted = [...new Set(keys.filter((k): k is string => !!k))].sort().join(',');
+  useEffect(() => {
+    if (!wanted) { setCalls(new Map()); return; }
+    let alive = true;
+    const list = wanted.split(',');
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
+    Promise.all(chunks.map((c) => db().from('cs_calls').select('order_key,row_num,action,calling_date,call_done_by').in('order_key', c)))
+      .then((res) => {
+        if (!alive) return;
+        const best = new Map<string, { row: number } & CallInfo>();
+        for (const r of res) for (const x of (r.data ?? []) as { order_key: string; row_num: number; action: string | null; calling_date: string | null; call_done_by: string | null }[]) {
+          const cur = best.get(x.order_key);
+          if (!cur || x.row_num > cur.row) best.set(x.order_key, { row: x.row_num, action: x.action, date: x.calling_date, by: x.call_done_by });
+        }
+        setCalls(new Map([...best].map(([k, v]) => [k, { action: v.action, date: v.date, by: v.by }])));
+      })
+      .catch(() => { /* extra info only */ });
+    return () => { alive = false; };
+  }, [wanted]);
+  return calls;
+}
+
+export function CallDoneTag({ call }: { call: CallInfo }) {
+  const t = ['Customer support call', call.date, call.action, call.by].filter(Boolean).join(' · ');
+  return <span className="tag tag-info" title={t}><span aria-hidden="true">☎</span>Call done</span>;
+}
