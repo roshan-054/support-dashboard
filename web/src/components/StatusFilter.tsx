@@ -5,13 +5,13 @@ import { Icon } from './Icon';
 export type OrderFilter = {
   pay: 'all' | 'COD' | 'Prepaid';
   wh: 'all' | 'processed' | 'not';
-  cs: 'all' | 'Processed' | 'Cancel' | 'Under Review' | 'none' | 'other';
+  cs: 'all' | 'Processed' | 'Cancel' | 'Under Review' | 'AiSensy confirmed' | 'none' | 'other';
 };
 export const NO_FILTER: OrderFilter = { pay: 'all', wh: 'all', cs: 'all' };
 
 export const isFiltered = (f: OrderFilter) => f.pay !== 'all' || f.wh !== 'all' || f.cs !== 'all';
 
-const CS_KNOWN = ['Processed', 'Cancel', 'Under Review'];
+const CS_KNOWN = ['Processed', 'Cancel', 'Under Review', 'AiSensy confirmed'];
 
 export function matchOrder(o: Pick<DrillOrder, 'payment_type' | 'wh_processed' | 'cs_action'>, f: OrderFilter) {
   if (f.pay !== 'all' && o.payment_type !== f.pay) return false;
@@ -64,6 +64,7 @@ export function StatusFilter({ value, onChange }: { value: OrderFilter; onChange
           <option value="Processed">Processed</option>
           <option value="Cancel">Cancel</option>
           <option value="Under Review">Under review</option>
+          <option value="AiSensy confirmed">AiSensy confirmed</option>
           <option value="none">Not attempted</option>
           <option value="other">Other status</option>
         </select>

@@ -103,8 +103,13 @@ export function loadDrillCached(from: string, to: string): Promise<DrillData> {
 export async function loadDrill(from: string, to: string): Promise<DrillData> {
   const { data, error } = await db().rpc('drill', { p_from: from, p_to: to });
   if (error) throw new Error(/drill/.test(error.message) ? 'The database update for this is still being applied (within about 10 minutes). Try again shortly.' : error.message);
-  return data as DrillData;
+  const d = data as DrillData;
+  // Orders confirmed on AiSensy (WhatsApp) need no call: show that as their confirmation status.
+  for (const o of d.orders ?? []) if (!o.cs_action && (o as { aisensy?: boolean }).aisensy) o.cs_action = AISENSY_CONFIRMED;
+  return d;
 }
+
+export const AISENSY_CONFIRMED = 'AiSensy confirmed';
 
 export type OrderLine = {
   order_date: string;
