@@ -107,3 +107,63 @@ export function useOrderAddr(keys: (string | null | undefined)[]) {
   }, [wanted]);
   return addr;
 }
+
+const normSku = (s: string | null | undefined) => (s ?? '').trim().toUpperCase();
+
+/** SKU -> product name from the Master_UE sheet (any "More sheets" source whose name contains "master"). */
+export function useMasterNames() {
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let alive = true;
+    db().from('sheet_rows').select('data').ilike('source', '%master%').limit(5000)
+      .then(({ data }) => {
+        if (!alive || !data?.length) return;
+        const rows = (data as { data: Record<string, unknown> }[]).map((r) => r.data ?? {});
+        const keys = Object.keys(rows[0]);
+        const skuKey = keys.find((k) => /^\s*(product\s*)?sku\s*(code|id)?\s*$/i.test(k)) ?? keys.find((k) => /sku/i.test(k));
+        const nameKey = keys.find((k) => /product\s*name|item\s*name|^\s*name\s*$|title/i.test(k)) ?? keys.find((k) => /product/i.test(k) && k !== skuKey);
+        if (!skuKey || !nameKey) return;
+        const m = new Map<string, string>();
+        for (const r of rows) {
+          const sku = normSku(String(r[skuKey] ?? ''));
+          const name = String(r[nameKey] ?? '').trim();
+          if (sku && name && !m.has(sku)) m.set(sku, name);
+        }
+        setNames(m);
+      }, () => { /* no Master_UE sheet yet */ });
+    return () => { alive = false; };
+  }, []);
+  return names;
+}
+
+/** Line-item SKUs from Shopify for the given orders. */
+export function useOrderSkus(keys: (string | null | undefined)[]) {
+  const [skus, setSkus] = useState<Map<string, string[]>>(new Map());
+  const wanted = [...new Set(keys.filter((k): k is string => !!k))].sort().join(',');
+  useEffect(() => {
+    if (!wanted) { setSkus(new Map()); return; }
+    let alive = true;
+    const list = wanted.split(',');
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
+    Promise.all(chunks.map((c) => db().from('orders').select('order_key,skus').in('order_key', c)))
+      .then((res) => {
+        if (!alive) return;
+        const m = new Map<string, string[]>();
+        for (const r of res) for (const x of (r.data ?? []) as { order_key: string; skus: string[] | null }[]) if (x.skus?.length) m.set(x.order_key, x.skus);
+        setSkus(m);
+      })
+      .catch(() => { /* column not there yet */ });
+    return () => { alive = false; };
+  }, [wanted]);
+  return skus;
+}
+
+/** Product name: the return's SKU in Master_UE, else the order's Shopify SKUs in Master_UE, else the sheet's own name. */
+export function productName(master: Map<string, string>, sku: string | null | undefined, orderSkus: string[] | undefined, fallback: string | null | undefined): string | null {
+  const own = master.get(normSku(sku));
+  if (own) return own;
+  const fromOrder = [...new Set((orderSkus ?? []).map((s) => master.get(normSku(s))).filter((x): x is string => !!x))];
+  if (fromOrder.length) return fromOrder.join(', ');
+  return fallback ?? sku ?? null;
+}

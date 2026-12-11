@@ -129,3 +129,10 @@ test('Shopify order -> row: shipping city, state and pincode only when asked', (
   assert.ok(!('phone' in r));
   assert.ok(!('pincode' in mapOrder(base, false, false)));
 });
+
+test('Shopify order -> row: line-item SKUs only when asked', () => {
+  const base = { id: 'gid://shopify/Order/2', name: '#OD-12001', createdAt: '2026-12-08T10:00:00Z', updatedAt: '2026-12-08T10:00:00Z',
+    tags: [], paymentGatewayNames: ['COD'], lineItems: { nodes: [{ sku: ' SU-SHAN-01 ' }, { sku: null }, { sku: 'SH-KAGOKA-01' }] } };
+  assert.deepEqual(mapOrder(base, false, false, true).skus, ['SU-SHAN-01', 'SH-KAGOKA-01']);
+  assert.ok(!('skus' in mapOrder(base, false, false, false)));
+});
