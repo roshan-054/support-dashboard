@@ -48,7 +48,8 @@ const CONF_CHIPS: { key: string; label: string; test: (a: string | null) => bool
   { key: 'Under Review', label: 'Under review', test: (a) => a === 'Under Review' },
   { key: 'Cancel', label: 'Cancel', test: (a) => a === 'Cancel' },
   { key: 'Processed', label: 'Processed', test: (a) => a === 'Processed' },
-  { key: 'other', label: 'Other', test: (a) => !!a && !['Under Review', 'Cancel', 'Processed'].includes(a) },
+  { key: 'AiSensy confirmed', label: 'AiSensy confirmed', test: (a) => a === 'AiSensy confirmed' },
+  { key: 'other', label: 'Other', test: (a) => !!a && !['Under Review', 'Cancel', 'Processed', 'AiSensy confirmed'].includes(a) },
 ];
 function confTest(key: string) {
   return (CONF_CHIPS.find((c) => c.key === key) ?? CONF_CHIPS[0]).test;

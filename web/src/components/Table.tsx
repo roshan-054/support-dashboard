@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { downloadCsv, fmtNum } from '../lib';
 
@@ -86,6 +86,17 @@ export function DataTable<T extends Record<string, unknown>>(props: {
 
   const clickable = !!props.onCellClick;
 
+  // Date tables list the oldest day first: open them scrolled to the end so the latest day is fully in view.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const scrolledOnce = useRef(false);
+  const byDate = !!props.totals && /date|day/i.test(String(cols[0]?.key ?? ''));
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !byDate || scrolledOnce.current || !visible.length) return;
+    scrolledOnce.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [byDate, visible.length]);
+
   const table = (
     <section className={full ? 'card card-full' : 'card'} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? props.title : undefined}>
       <header className="card-head">
@@ -118,7 +129,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           </button>
         </div>
       </header>
-      <div className="table-wrap">
+      <div className="table-wrap" ref={wrapRef}>
         <table>
           <thead>
             <tr>
@@ -215,7 +226,7 @@ export const NOT_ATTEMPTED = 'Not attempted';
 export function Tag({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="tag tag-idle">{NOT_ATTEMPTED}</span>;
   const v = value.toLowerCase();
-  const tone = v.includes('cancel') ? 'bad' : v.includes('review') ? 'warn' : v.includes('process') ? 'good' : 'none';
+  const tone = v.includes('cancel') ? 'bad' : v.includes('review') ? 'warn' : v.includes('process') || v.includes('confirm') ? 'good' : 'none';
   const icon = tone === 'bad' ? '✕' : tone === 'warn' ? '!' : tone === 'good' ? '✓' : '';
   return (
     <span className={`tag tag-${tone}`}>
