@@ -5,6 +5,11 @@ export type Connection = { supabaseUrl: string; publishableKey: string; webAppUr
 
 const KEY = 'dashboard.connection';
 
+// Built-in team link code (the part after #connect=), so any browser opens the dashboard without a link.
+// Only public values: the Supabase address, its publishable key and the Apps Script web app link.
+// Every report still needs a staff login.
+const BUILT_IN = '';
+
 function decode(s: string): Connection | null {
   try {
     const json = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
@@ -50,7 +55,16 @@ export function loadConnection(): Connection | null {
       return { ...saved, webAppUrl: isWebAppUrl(saved.webAppUrl || '') ? saved.webAppUrl : '' };
     }
   } catch { /* ignore */ }
-  return null;
+  return BUILT_IN ? decode(BUILT_IN) : null;
+}
+
+/** Saves a pasted team link (or just its #connect= code). Returns false if it isn't one. */
+export function connectFromLink(text: string): boolean {
+  const m = text.trim().match(/(?:connect=)?([A-Za-z0-9_-]{20,})\s*$/);
+  const c = m ? decode(m[1]) : null;
+  if (!c) return false;
+  localStorage.setItem(KEY, JSON.stringify(c));
+  return true;
 }
 
 export function saveConnection(c: Connection) {

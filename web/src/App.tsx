@@ -5,6 +5,7 @@ import { loadConnection } from './config';
 import { DateRange, presets, type Range } from './components/DateRange';
 import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
 import { Icon } from './components/Icon';
+import { MyPassword } from './components/MyPassword';
 import { Login, NotConnected } from './pages/Login';
 import { defaultIcon, useBranding, type Brand } from './branding';
 import { Processing } from './pages/Processing';
@@ -82,6 +83,7 @@ export function App() {
 function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const [page, setPage] = useState<Page>(pageFromHash());
   const [ranges, setRanges] = useState<Record<string, Range>>({});
+  const [pwOpen, setPwOpen] = useState(false);
   const range = useMemo(() => ranges[page.id] ?? initialRange(), [ranges, page.id]);
   const setRange = useCallback((r: Range) => setRanges((m) => ({ ...m, [page.id]: r })), [page.id]);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>(NO_FILTER);
@@ -234,10 +236,14 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
             >
               <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={17} />
             </button>
+            <button className="icon-btn" title="Change my password" aria-label="Change my password" onClick={() => setPwOpen((v) => !v)}>
+              <Icon name="key" size={17} />
+            </button>
             <button className="icon-btn" title="Sign out" aria-label="Sign out" onClick={() => db().auth.signOut()}>
               <Icon name="logout" size={17} />
             </button>
           </div>
+          {pwOpen ? <MyPassword onDone={() => setPwOpen(false)} /> : null}
           <div className="version">Version {__APP_VERSION__}</div>
         </div>
       </aside>
