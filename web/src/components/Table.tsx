@@ -216,7 +216,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           ) : null}
         </table>
       </div>
-      {!full && pageSize && filtered.length ? (
+      {!full && pageSize && filtered.length && (filtered.length > visible.length || props.footNote) ? (
         <div className="more">
           {props.footNote}
           <span className="grow" />
