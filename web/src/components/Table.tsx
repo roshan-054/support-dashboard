@@ -90,11 +90,30 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   const wrapRef = useRef<HTMLDivElement>(null);
   const scrolledOnce = useRef(false);
   const byDate = !!props.totals && /date|day/i.test(String(cols[0]?.key ?? ''));
+  // Date tables open at the latest day. Small overflows just show every row; otherwise the list stays pinned
+  // to the bottom while the page settles (fonts, card heights), until the person scrolls it themselves.
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !byDate || scrolledOnce.current || !visible.length) return;
     scrolledOnce.current = true;
-    el.scrollTop = el.scrollHeight;
+    let pinned = true;
+    const pin = () => {
+      if (!pinned) return;
+      const extra = el.scrollHeight - el.clientHeight;
+      if (extra > 0 && extra <= 72) el.style.maxHeight = 'none';
+      else el.scrollTop = el.scrollHeight;
+    };
+    const stop = () => { pinned = false; };
+    pin();
+    const ro = new ResizeObserver(pin);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    el.addEventListener('wheel', stop, { passive: true });
+    el.addEventListener('touchstart', stop, { passive: true });
+    el.addEventListener('keydown', stop);
+    el.addEventListener('mousedown', stop);
+    const t = setTimeout(() => { stop(); ro.disconnect(); }, 4000);
+    return () => { clearTimeout(t); ro.disconnect(); el.removeEventListener('wheel', stop); el.removeEventListener('touchstart', stop); el.removeEventListener('keydown', stop); el.removeEventListener('mousedown', stop); };
   }, [byDate, visible.length]);
 
   const table = (

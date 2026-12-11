@@ -660,3 +660,22 @@ html, body { background: var(--chrome); }
   .content { margin: 0; border-radius: 0; height: auto; overflow: visible; min-height: 100vh; }
   .sidebar { box-shadow: 0 0 30px rgb(0 0 0 / 0.4); }
 }
+
+/* Tables, admin-console style: calm header, soft value shading, numbers underline only on hover */
+th { background: color-mix(in oklab, var(--text) 3.5%, var(--surface)); color: var(--text); font-weight: 600; font-size: 12px; padding: 10px 12px; }
+td { padding: 9px 12px; }
+td.heat-blue { background: color-mix(in oklab, var(--heat-total) calc(var(--heat) * 0.2), var(--row-bg, var(--surface))); }
+td.heat-orange { background: color-mix(in oklab, var(--heat-done) calc(var(--heat) * 0.2), var(--row-bg, var(--surface))); }
+td.num.clickcell, tr.clickable td.num { text-decoration: none; }
+td.num.clickcell:hover, tr.clickable:hover td.num { text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--text) 45%, transparent); text-underline-offset: 3px; }
+tfoot td { background: color-mix(in oklab, var(--text) 3.5%, var(--surface)); box-shadow: 0 -1px 0 var(--grid-strong); }
+th { box-shadow: 0 1px 0 var(--grid-strong); }
+tr.band { --row-bg: color-mix(in oklab, var(--text) 2.5%, var(--surface)); }
+
+/* Hide the sidebar (desktop) */
+.side-toggle { display: inline-grid; }
+@media (min-width: 1001px) {
+  .layout.side-hidden .sidebar { display: none; }
+  .layout.side-hidden .content { margin-left: 8px; }
+}
+@media (max-width: 1000px) { .side-toggle { display: none; } }

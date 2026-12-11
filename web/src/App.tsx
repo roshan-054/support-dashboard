@@ -128,6 +128,8 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const [loading, setLoading] = useState(false);
   const [me, setMe] = useState<Staff | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sideHidden, setSideHidden] = useState(() => localStorage.getItem('dashboard.sideHidden') === '1');
+  const toggleSide = () => setSideHidden((v) => { localStorage.setItem('dashboard.sideHidden', v ? '0' : '1'); return !v; });
   const [theme, setTheme] = useTheme();
   const [lastReport, setLastReport] = useState(pageFromHash().group === 'Reports' ? pageFromHash().id : 'processing');
 
@@ -202,7 +204,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const syncText = !online ? 'Offline' : syncError ? 'Sync error' : minsAgo <= 30 ? 'Cloud synced' : lastSync ? 'Sync delayed' : 'Not synced yet';
 
   return (
-    <div className={menuOpen ? 'layout menu-open' : 'layout'}>
+    <div className={['layout', menuOpen ? 'menu-open' : '', sideHidden ? 'side-hidden' : ''].join(' ').trim()}>
       <aside className={inSettings ? 'sidebar settings-mode' : 'sidebar'}>
         {inSettings ? (
           <div className="rail">
@@ -292,6 +294,9 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
         <header className="topbar">
           <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
             <Icon name="menu" />
+          </button>
+          <button className="icon-btn side-toggle" aria-label={sideHidden ? 'Show sidebar' : 'Hide sidebar'} title={sideHidden ? 'Show sidebar' : 'Hide sidebar'} onClick={toggleSide}>
+            <Icon name="sidebar" size={18} />
           </button>
           <div className="page-title">
             <h1><span className="title-icon"><Icon name={page.icon} size={20} /></span>{page.title ?? page.label}</h1>
