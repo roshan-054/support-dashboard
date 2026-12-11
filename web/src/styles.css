@@ -575,3 +575,13 @@ table.plain td, table.plain th { border-left: 0; }
 .preview-tab img { object-fit: contain; }
 @media (max-width: 800px) { .brand-form { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .brand-images { grid-template-columns: 1fr; } }
+
+/* Change my password (sidebar) and per-user password editing */
+.my-password { display: grid; gap: 8px; margin: 10px 0 4px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); }
+.my-password-title { font-weight: 600; font-size: 13px; }
+.my-password input { padding: 7px 9px; width: 100%; }
+.my-password .row { gap: 8px; }
+.small-msg { font-size: 12px; margin: 0; }
+.set-pw { gap: 6px; flex-wrap: wrap; max-width: 230px; }
+.set-pw input { padding: 5px 8px; width: 100%; }
+@media (max-width: 760px) { .set-pw { max-width: none; } }

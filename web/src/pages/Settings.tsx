@@ -476,7 +476,17 @@ function Users() {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role>('viewer');
+  const [password, setPassword] = useState('');
+  const [pwFor, setPwFor] = useState<string | null>(null);
+  const [newPw, setNewPw] = useState('');
   const a = useAction();
+
+  async function setUserPassword(u: Staff, custom: string) {
+    if (custom && custom.length < 8) { a.setMsg({ ok: false, text: 'Use at least 8 characters, or leave it blank for a random password.' }); return; }
+    const r = await a.run('pw', () => admin<{ password: string }>('resetPassword', { userId: u.user_id, password: custom || undefined }),
+      (r) => custom ? `Password changed for ${u.email}.` : `New password for ${u.email}: ${r.password}  (send it privately; it is not shown again)`);
+    if (r) { setPwFor(null); setNewPw(''); }
+  }
 
   const load = useCallback(async () => {
     const { data } = await db().from('staff').select('user_id,email,name,role,active').order('email');
@@ -485,8 +495,8 @@ function Users() {
   useEffect(() => { load(); }, [load]);
 
   async function add() {
-    const r = await a.run('add', () => admin<{ email: string; password: string }>('addUser', { email, name, role }), (r) => `Login ready. Email: ${r.email}  Password: ${r.password}  (send it privately; it is not shown again)`);
-    if (r) { setEmail(''); setName(''); load(); }
+    const r = await a.run('add', () => admin<{ email: string; password: string }>('addUser', { email, name, role, password: password || undefined }), (r) => `Login ready. Email: ${r.email}  Password: ${r.password}  (send it privately; it is not shown again)`);
+    if (r) { setEmail(''); setName(''); setPassword(''); load(); }
   }
 
   return (
@@ -529,12 +539,15 @@ function Users() {
                 <input type="checkbox" checked={u.active} onChange={(e) => a.run('active', () => admin('updateUser', { userId: u.user_id, active: e.target.checked })).then(load)} aria-label="Active" />
               </td>
               <td>
-                <button
-                  className="ghost small"
-                  onClick={() => confirm(`Make a new password for ${u.email}?`) && a.run('pw', () => admin<{ password: string }>('resetPassword', { userId: u.user_id }), (r) => `New password for ${u.email}: ${r.password}`)}
-                >
-                  New password
-                </button>
+                {pwFor === u.user_id ? (
+                  <form className="row set-pw" onSubmit={(e) => { e.preventDefault(); setUserPassword(u, newPw); }}>
+                    <input type="text" autoComplete="off" autoFocus placeholder="New password (blank = random)" value={newPw} onChange={(e) => setNewPw(e.target.value)} aria-label={`New password for ${u.email}`} />
+                    <button className="primary small" disabled={!!a.busy}>Save</button>
+                    <button type="button" className="ghost small" onClick={() => { setPwFor(null); setNewPw(''); }}>Cancel</button>
+                  </form>
+                ) : (
+                  <button className="ghost small" onClick={() => { setPwFor(u.user_id); setNewPw(''); }}>Change password</button>
+                )}
               </td>
             </tr>
           ))}
@@ -543,6 +556,7 @@ function Users() {
       <div className="row add-user">
         <input className="grow" type="email" placeholder="email@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
         <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input type="text" autoComplete="off" placeholder="Password (blank = random)" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Password for the new user" />
         <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
           <option value="viewer">Viewer</option>
           <option value="cs">Customer support</option>

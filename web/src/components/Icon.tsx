@@ -20,6 +20,7 @@ const PATHS: Record<string, string> = {
   shrink: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
   x: 'M18 6L6 18M6 6l12 12',
   brush: 'M14 4l6 6-9 9H5v-6zM12 6l6 6M5 19l-2 2',
+  key: 'M15 7a4 4 0 11-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0115 7zM16 9h.01',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
 };
 

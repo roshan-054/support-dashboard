@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { db } from '../api';
+import { connectFromLink } from '../config';
 import { DEFAULT_BRAND, defaultIcon, type Brand } from '../branding';
 
 function BrandHead({ brand }: { brand: Brand }) {
@@ -50,13 +51,26 @@ export function Login({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
 }
 
 export function NotConnected({ brand = DEFAULT_BRAND }: { brand?: Brand }) {
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (connectFromLink(link)) location.reload();
+    else setError('That is not a team link. It ends with #connect=…');
+  }
   return (
     <div className="center">
-      <div className="card login">
+      <form className="card login" onSubmit={submit}>
         <BrandHead brand={brand} />
-        <p>Open this dashboard with the team link from your admin (it ends with <code>#connect=…</code>).</p>
-        <p className="sub">Admins: the link is printed when you run <code>setup</code> or <code>showDashboardLink</code> in Apps Script.</p>
-      </div>
+        <p>Paste the team link from your admin once. This browser remembers it.</p>
+        <label>
+          Team link
+          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…#connect=…" required />
+        </label>
+        {error ? <p className="error">{error}</p> : null}
+        <button className="primary">Connect</button>
+        <p className="sub">Admins: the link is in Settings › Team link, or run <code>showDashboardLink</code> in Apps Script.</p>
+      </form>
     </div>
   );
 }
