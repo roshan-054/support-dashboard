@@ -8,7 +8,7 @@ const KEY = 'dashboard.connection';
 // Built-in team link code (the part after #connect=), so any browser opens the dashboard without a link.
 // Only public values: the Supabase address, its publishable key and the Apps Script web app link.
 // Every report still needs a staff login.
-const BUILT_IN = '';
+const BUILT_IN = 'eyJ1IjoiaHR0cHM6Ly9oemVucWdmbmh1Y2FycmNmbW9mYy5zdXBhYmFzZS5jbyIsImsiOiJzYl9wdWJsaXNoYWJsZV9WekJtUWhSUm9qOXNqcGpEM2Z0cHB3X3lVam56ODMxIiwiYSI6Imh0dHBzOi8vc2NyaXB0Lmdvb2dsZS5jb20vbWFjcm9zL3MvQUtmeWNienBTcTRnS3BTZW51YjJwTVFsOVVCYzJ2dVRleFNFa0pBZmg5a25xd1FXOTFBb1hhalppaHpXd2pDUUc3M3A0SGxDSncvZXhlYyJ9';
 
 function decode(s: string): Connection | null {
   try {
