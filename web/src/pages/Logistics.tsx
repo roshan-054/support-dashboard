@@ -4,18 +4,18 @@ import { DataTable } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { fmtDate, pct } from '../lib';
-import { OrderFlags, flagsCsv, orderFlags, useOrderTags } from '../components/OrderTags';
+import { CallDoneTag, OrderFlags, flagsCsv, orderFlags, useCallDone, useOrderTags } from '../components/OrderTags';
 
 /** What the returned-orders list is filtered to, picked by clicking a number in a card above it. */
 type Pick = { kind: 'partner' | 'date' | 'product' | 'tag'; value: string; label: string } | null;
 
-const TAG_GROUPS = ['Bad address', 'AiSensy confirmed', 'Both tags', 'No tag'] as const;
+const TAG_GROUPS = ['Bad address', 'AiSensy confirmed', 'Both tags', 'Call done', 'No tag'] as const;
 /** One group per return, so the rows add up to the total returns. */
-function tagGroup(tags: string[] | undefined): string {
+function tagGroup(tags: string[] | undefined, called: boolean): string {
   const f = orderFlags(tags).map((x) => x.label);
   const bad = f.includes('Bad address');
   const ai = f.includes('AiSensy confirmed');
-  return bad && ai ? 'Both tags' : bad ? 'Bad address' : ai ? 'AiSensy confirmed' : 'No tag';
+  return bad && ai ? 'Both tags' : bad ? 'Bad address' : ai ? 'AiSensy confirmed' : called ? 'Call done' : 'No tag';
 }
 
 function scrollTo(id: string) {
@@ -59,7 +59,9 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
     .filter((r) => r.partner !== 'Unknown')
     .map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
   const retTags = useOrderTags(known.map((r) => r.order_key));
-  const groupOf = (r: ReturnLine) => tagGroup(r.order_key ? retTags.get(r.order_key) : undefined);
+  const retCalls = useCallDone(known.map((r) => r.order_key));
+  const groupOf = (r: ReturnLine) => tagGroup(r.order_key ? retTags.get(r.order_key) : undefined, !!(r.order_key && retCalls.has(r.order_key)));
+  const callOf = (r: ReturnLine) => (r.order_key ? retCalls.get(r.order_key) : undefined);
   const list = known.filter((r) => (pick?.kind === 'tag' ? groupOf(r) === pick.value : matches(r, pick)));
   const byTag = TAG_GROUPS.map((g) => {
     const rows = known.filter((r) => groupOf(r) === g);
@@ -95,7 +97,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
         <div className="compact">
         <DataTable
           title="RTO by Shopify tag"
-          subtitle="Returns in this range by Shopify tag, each counted once. Click to filter."
+          subtitle="Untagged returns found in the call sheet show as Call done. Click to filter."
           rows={byTag}
           totals
           onCellClick={(r) => choose({ kind: 'tag', value: r.tag, label: r.tag })}
@@ -115,7 +117,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
         <DataTable
           title="Returned orders"
           subtitle="Every return received in this range, newest first, with its courier and order details."
-          rows={list.map((r) => ({ ...r, flags: flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as (ReturnLine & { flags: string } & Record<string, unknown>)[]}
+          rows={list.map((r) => ({ ...r, flags: groupOf(r) === 'Call done' ? 'Call done' : flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as (ReturnLine & { flags: string } & Record<string, unknown>)[]}
           search
           pageSize={50}
           rowClass={(r) => (r.remark || /wrong|damage|lost/i.test(`${r.return_status ?? ''} ${r.damage === 'Yes' ? 'damage' : ''}`) ? 'has-remark' : undefined)}
@@ -130,7 +132,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           cols={[
             { key: 'return_date', label: 'Return date', render: (r) => fmtDate(r.return_date) },
             { key: 'order_id', label: 'Order ID' },
-            { key: 'flags', label: 'Shopify tags', render: (r) => <OrderFlags tags={r.order_key ? retTags.get(r.order_key) : undefined} />, csv: (r) => r.flags },
+            { key: 'flags', label: 'Shopify tags', render: (r) => { const c = callOf(r); return groupOf(r) === 'Call done' && c ? <CallDoneTag call={c} /> : <OrderFlags tags={r.order_key ? retTags.get(r.order_key) : undefined} />; }, csv: (r) => r.flags },
             { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
             { key: 'partner', label: 'Courier' },
             { key: 'payment_type', label: 'Payment', render: (r) => r.payment_type ?? '—' },
