@@ -738,8 +738,10 @@ table { min-width: 100%; }
    number columns stay compact on the right */
 .card:has(> .table-wrap) { width: auto; }
 .card > .table-wrap > table { min-width: 100%; }
-.card > .table-wrap > table th:first-child, .card > .table-wrap > table td:first-child { width: 100%; }
-.card > .table-wrap > table:has(th:nth-child(6)) th:first-child, .card > .table-wrap > table:has(th:nth-child(6)) td:first-child { width: auto; }
+/* Small tables (up to 5 columns): columns share the width evenly, so no column is oversized */
+@media (min-width: 1001px) {
+  .card > .table-wrap > table:not(:has(th:nth-child(6))) { table-layout: fixed; width: 100%; }
+}
 .logi-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .logi-cards > div { min-width: 0; }
 @media (max-width: 1000px) { .logi-cards { grid-template-columns: 1fr; } }
