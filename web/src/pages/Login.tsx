@@ -15,13 +15,14 @@ function BrandHead({ brand }: { brand: Brand }) {
   );
 }
 
-export function Login({ brand = DEFAULT_BRAND, notice = '' }: { brand?: Brand; notice?: string }) {
+export function Login({ brand = DEFAULT_BRAND, notice = '', onRecovery }: { brand?: Brand; notice?: string; onRecovery?: (on: boolean) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(notice);
   const [sent, setSent] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(!!notice);
+  const [code, setCode] = useState('');
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,7 +33,7 @@ export function Login({ brand = DEFAULT_BRAND, notice = '' }: { brand?: Brand; n
     if (error) setError(error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message);
   }
 
-  async function sendReset(e: React.FormEvent) {
+  async function sendReset(e: React.SyntheticEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
@@ -42,20 +43,49 @@ export function Login({ brand = DEFAULT_BRAND, notice = '' }: { brand?: Brand; n
     else setSent(email.trim());
   }
 
+  async function verifyCode(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    onRecovery?.(true);
+    const { error } = await db().auth.verifyOtp({ email: sent, token: code.replace(/\s/g, ''), type: 'recovery' });
+    setBusy(false);
+    if (error) onRecovery?.(false);
+    if (error) setError(/expired|invalid/i.test(error.message) ? 'That code is wrong or has expired. Check the latest email, or send a new code.' : error.message);
+  }
+
+  if (forgot && sent) {
+    return (
+      <div className="center">
+        <form className="card login" onSubmit={verifyCode}>
+          <BrandHead brand={brand} />
+          <p className="sub">We emailed a code to {sent}. Type it here (check spam too). It works for 1 hour.</p>
+          <label>
+            Code from the email
+            <input inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" required />
+          </label>
+          {error ? <p className="error">{error}</p> : null}
+          <button className="primary" disabled={busy || code.replace(/\s/g, '').length < 6}>{busy ? 'Checking…' : 'Continue'}</button>
+          <button type="button" className="link-btn" disabled={busy} onClick={(e) => { setCode(''); sendReset(e); }}>Send a new code</button>
+          <button type="button" className="link-btn" onClick={() => { setForgot(false); setError(''); setSent(''); setCode(''); }}>Back to sign in</button>
+        </form>
+      </div>
+    );
+  }
+
   if (forgot) {
     return (
       <div className="center">
         <form className="card login" onSubmit={sendReset}>
           <BrandHead brand={brand} />
-          <p className="sub">Enter your login email. We'll email you a link to set a new password.</p>
+          <p className="sub">Enter your login email. We'll email you a code to set a new password.</p>
           <label>
             Email
             <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </label>
           {error ? <p className="error">{error}</p> : null}
-          {sent ? <p className="okmsg">If {sent} has a login, a reset link is on its way. Check your inbox and spam folder.</p> : null}
-          <button className="primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a reset link'}</button>
-          <button type="button" className="link-btn" onClick={() => { setForgot(false); setError(''); setSent(''); }}>Back to sign in</button>
+          <button className="primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
+          <button type="button" className="link-btn" onClick={() => { setForgot(false); setError(''); }}>Back to sign in</button>
         </form>
       </div>
     );

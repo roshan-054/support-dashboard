@@ -685,17 +685,29 @@ var DashboardApp = function (config) {
   }
 
   // "Forgot password" emails must link back to the dashboard: Supabase only redirects to allowed addresses.
+  // Also puts a code in the reset email, so people can type it on the sign-in page instead of relying on the link.
+  var AUTH_CFG_VERSION = '2';
   function allowResetLinks() {
     if (!config.dashboardUrl || !config.accessToken) return;
     var url = String(config.dashboardUrl).replace(/\/?$/, '/');
-    if (props.getProperty('AUTH_URLS') === url) return;
+    if (props.getProperty('AUTH_URLS') === url + '|' + AUTH_CFG_VERSION) return;
     var cur = mgmt('get', '/v1/projects/' + ref + '/config/auth') || {};
     var list = String(cur.uri_allow_list || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     [url, url + '**'].forEach(function (u) { if (list.indexOf(u) < 0) list.push(u); });
-    var patch = { uri_allow_list: list.join(',') };
+    var patch = {
+      uri_allow_list: list.join(','),
+      mailer_otp_exp: 3600,
+      mailer_subjects_recovery: 'Your password reset code',
+      mailer_templates_recovery_content:
+        '<h2>Reset your password</h2>' +
+        '<p>Your code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">{{ .Token }}</p>' +
+        '<p>Type it on the dashboard sign-in page, under "Forgot password?". It works for 1 hour.</p>' +
+        '<p>Or <a href="{{ .ConfirmationURL }}">open this link</a> to set a new password.</p>' +
+        '<p>If you didn\'t ask for this, ignore this email.</p>'
+    };
     if (!cur.site_url || /localhost/.test(cur.site_url)) patch.site_url = url;
     mgmt('patch', '/v1/projects/' + ref + '/config/auth', patch);
-    props.setProperty('AUTH_URLS', url);
+    props.setProperty('AUTH_URLS', url + '|' + AUTH_CFG_VERSION);
   }
 
   function randomPassword() {
