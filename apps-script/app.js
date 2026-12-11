@@ -596,6 +596,7 @@ var DashboardApp = function (config) {
       props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: out }));
       try { setState('heartbeat', { message: 'ok' }); } catch (e) { /* table may be missing on the very first run */ }
       publishSettings();
+      try { publishLinkToSheet(); } catch (e) { console.error('Dashboard link tab: ' + e.message); }
       return out;
     } finally {
       lock.releaseLock();
@@ -666,6 +667,20 @@ var DashboardApp = function (config) {
     var data = JSON.stringify({ u: supabaseUrl, k: keys().publishable, a: webApp });
     var enc = Utilities.base64EncodeWebSafe(data, Utilities.Charset.UTF_8).replace(/=+$/, '');
     return String(config.dashboardUrl).replace(/\/?$/, '/') + '#connect=' + enc;
+  }
+
+  // Writes the team link (public values only) to a hidden "Dashboard link" tab of the calls sheet, once,
+  // so it can be built into the dashboard and nobody has to paste a link.
+  function publishLinkToSheet() {
+    var id = props.getProperty('CALLS_SHEET_ID');
+    if (!id) return;
+    var link = connectLink();
+    if (props.getProperty('LINK_TAB') === link) return;
+    var ss = SpreadsheetApp.openById(id);
+    var sh = ss.getSheetByName('Dashboard link') || ss.insertSheet('Dashboard link');
+    sh.getRange(1, 1, 2, 1).setValues([['Dashboard team link (public values only; safe to keep)'], [link]]);
+    if (!sh.isSheetHidden()) sh.hideSheet();
+    props.setProperty('LINK_TAB', link);
   }
 
   function randomPassword() {
