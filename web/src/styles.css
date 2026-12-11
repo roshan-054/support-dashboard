@@ -745,3 +745,14 @@ table { min-width: 100%; }
 .logi-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .logi-cards > div { min-width: 0; }
 @media (max-width: 1000px) { .logi-cards { grid-template-columns: 1fr; } }
+/* Compact tables (Dec 11): columns keep their natural width (no stretching); table cards hug their table and sit
+   side by side, so spare space is outside the cards instead of inside the columns */
+@media (min-width: 1001px) {
+  .card > .table-wrap > table:not(:has(th:nth-child(6))) { table-layout: auto; width: auto; }
+  .grid-2:not(.tight) { display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .grid-2:not(.tight) > * { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .grid-2:not(.tight) > .card:not(:has(> .table-wrap)) { flex: 1 1 460px; }
+  .grid-2:not(.tight) > .anchor > .card { height: auto; }
+  .card:has(> .table-wrap):not(.card-full) { width: fit-content; min-width: 470px; }
+  .card > .table-wrap > table th:not(:first-child) { white-space: nowrap; }
+}
