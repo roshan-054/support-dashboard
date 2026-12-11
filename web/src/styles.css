@@ -674,7 +674,9 @@ tr.band { --row-bg: color-mix(in oklab, var(--text) 2.5%, var(--surface)); }
 
 /* Hide the sidebar (desktop): it folds to the icon rail; the toggle lives in the black area */
 .side-toggle { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--chrome-line); background: var(--chrome-2); color: #fff; cursor: pointer; flex: none; }
-.side-toggle:hover { background: var(--chrome-3); }
+.sidebar button.side-toggle, .sidebar button.side-toggle:hover:not(:disabled) { color: #fff; border-color: var(--chrome-line); }
+.sidebar button.side-toggle { background: var(--chrome-2); }
+.sidebar button.side-toggle:hover:not(:disabled) { background: var(--chrome-3); border-color: #3a3a3e; }
 .sidebar .brand { align-items: center; }
 .sidebar .brand-text { flex: 1; min-width: 0; }
 .rail .side-toggle { margin: -4px 0 10px; }
