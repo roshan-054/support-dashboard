@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { db } from '../api';
+import { PasswordInput } from './PasswordInput';
 
 /** Lets any signed-in user change their own password. */
 export function MyPassword({ onDone }: { onDone: () => void }) {
@@ -24,8 +25,8 @@ export function MyPassword({ onDone }: { onDone: () => void }) {
   return (
     <form className="my-password" onSubmit={save}>
       <div className="my-password-title">Change my password</div>
-      <input type="password" autoComplete="new-password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
-      <input type="password" autoComplete="new-password" placeholder="Type it again" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+      <PasswordInput autoComplete="new-password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
+      <PasswordInput autoComplete="new-password" placeholder="Type it again" value={pw2} onChange={(e) => setPw2(e.target.value)} />
       {msg ? <p className={msg.ok ? 'okmsg small-msg' : 'error small-msg'}>{msg.text}</p> : null}
       <div className="row">
         <button className="primary small" disabled={busy || !pw}>{busy ? 'Saving…' : 'Save'}</button>
