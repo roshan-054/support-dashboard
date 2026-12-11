@@ -585,3 +585,5 @@ table.plain td, table.plain th { border-left: 0; }
 .set-pw { gap: 6px; flex-wrap: wrap; max-width: 230px; }
 .set-pw input { padding: 5px 8px; width: 100%; }
 @media (max-width: 760px) { .set-pw { max-width: none; } }
+.link-btn { background: none; border: 0; padding: 4px 0; color: var(--accent, #2563eb); font: inherit; font-size: 13px; cursor: pointer; justify-self: center; align-self: center; }
+.link-btn:hover { text-decoration: underline; }
