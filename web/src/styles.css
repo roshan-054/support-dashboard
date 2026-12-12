@@ -810,3 +810,5 @@ table { min-width: 100%; }
 .choice-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .choice-row .chip { padding: 6px 12px; font-size: 12.5px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.call-lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 16px; }
+.call-lists textarea { width: 100%; font: inherit; resize: vertical; }

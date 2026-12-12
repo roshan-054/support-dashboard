@@ -38,6 +38,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   /** Open straight in full screen (drill-down lists); onClose runs when it is closed. */
   startFull?: boolean;
   onClose?: () => void;
+  /** Go back to the first page only when this changes (default: when the number of rows changes). */
+  resetPageOn?: string;
 }) {
   const { rows, cols, pageSize = 0 } = props;
   const [shown, setShown] = useState(pageSize || Infinity);
@@ -57,7 +59,9 @@ export function DataTable<T extends Record<string, unknown>>(props: {
     return () => { window.removeEventListener('keydown', onKey); document.body.classList.remove('no-scroll'); };
   }, [full]);
 
-  useEffect(() => setShown(pageSize || Infinity), [rows, pageSize]);
+  // Live refreshes hand in new row arrays every minute: keep "Show more" unless the list itself changed.
+  const pageKey = props.resetPageOn ?? String(rows.length);
+  useEffect(() => setShown(pageSize || Infinity), [pageKey, pageSize]);
 
   const filtered = useMemo(() => {
     if (!q.trim()) return rows;

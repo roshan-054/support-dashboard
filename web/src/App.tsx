@@ -37,6 +37,7 @@ const PAGES: Page[] = [
   { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
   { id: 'users', label: 'Users', icon: 'users', group: 'Settings', section: 'users' },
   { id: 'database', label: 'Database', icon: 'db', group: 'Settings', section: 'database' },
+  { id: 'callsettings', label: 'Make calls', icon: 'phone', group: 'Settings', section: 'calls' },
   { id: 'branding', label: 'Branding', icon: 'brush', group: 'Settings', section: 'branding' },
   { id: 'connection', label: 'Team link', icon: 'link', group: 'Settings', section: 'connection' },
 ];
