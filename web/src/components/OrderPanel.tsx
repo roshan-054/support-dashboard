@@ -10,17 +10,39 @@ type OrderRow = {
   customer_name?: string | null; phone?: string | null; address?: string | null; city?: string | null; state?: string | null;
   pincode?: string | null; skus?: string[] | null;
 };
-type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean };
+type Outcome = 'delivered' | 'in_transit' | 'not_shipped' | 'returned' | 'cancelled';
+type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean; outcome?: Outcome };
+const OUTCOME: Record<Outcome, [string, string]> = {
+  delivered: ['Delivered', 'good'], in_transit: ['In transit', 'info'], not_shipped: ['Not shipped', 'none'],
+  returned: ['Returned (RTO)', 'bad'], cancelled: ['Cancelled', 'warn'],
+};
 type Call = { when: string; by: string | null; action: string | null; response: string | null; attempt: string | null; remark: string | null; source: 'dashboard' | 'sheet'; undone?: boolean };
 
 /** Customer flags from their order history (same mobile number). */
-export type CustomerHistory = { orders: number; returns: number; cancelled: number };
+export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number };
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** "3 orders: 1 delivered, 2 returned (RTO)" */
+export function historyLine(h: CustomerHistory): string {
+  const parts = [`${h.delivered ?? 0} delivered`];
+  if (h.inTransit) parts.push(`${h.inTransit} in transit`);
+  if (h.returns) parts.push(`${h.returns} returned (RTO)`);
+  if (h.cancelled) parts.push(`${h.cancelled} cancelled`);
+  const rest = h.orders - (h.delivered ?? 0) - (h.inTransit ?? 0) - h.returns - h.cancelled;
+  if (rest > 0) parts.push(`${rest} not shipped`);
+  return `${plural(h.orders, 'order')}: ${parts.join(', ')}`;
+}
+/** Why a customer is flagged suspicious. */
+export function suspiciousReason(h: CustomerHistory): string {
+  const shipped = (h.delivered ?? 0) + h.returns;
+  const rate = shipped ? Math.round((h.returns / shipped) * 100) : 100;
+  return `${h.returns} of ${plural(h.orders, 'order')} returned (RTO)${h.cancelled ? ` and ${h.cancelled} cancelled` : ''}, only ${h.delivered ?? 0} delivered. ` +
+    `${rate}% of shipped orders came back.`;
+}
 export function customerFlag(h: CustomerHistory | undefined): { label: string; tone: 'bad' | 'info'; title: string } | null {
   if (!h) return null;
-  if (h.returns >= 2 || (h.returns >= 1 && h.orders >= 2)) {
-    return { label: 'Suspicious', tone: 'bad', title: `${h.orders} orders, ${h.returns} returned${h.cancelled ? `, ${h.cancelled} cancelled` : ''}` };
-  }
-  if (h.orders >= 2) return { label: 'Repeat customer', tone: 'info', title: `${h.orders} orders, none returned` };
+  if (h.returns >= 2 || (h.returns >= 1 && h.orders >= 2)) return { label: 'Suspicious', tone: 'bad', title: `Suspicious: ${suspiciousReason(h)}` };
+  if (h.orders >= 2) return { label: 'Repeat customer', tone: 'info', title: `Repeat customer: ${historyLine(h)}` };
   return null;
 }
 
@@ -79,7 +101,12 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
 
   const phone = fmtPhone(o?.phone);
   const others = (past ?? []).filter((p) => p.order_key !== orderKey);
-  const hist: CustomerHistory | undefined = past && past.length ? { orders: past.length, returns: past.filter((p) => p.returned).length, cancelled: past.filter((p) => p.cancelled).length } : undefined;
+  const outcomeOf = (p: PastOrder): Outcome => p.outcome ?? (p.returned ? 'returned' : p.cancelled ? 'cancelled' : 'not_shipped');
+  const count = (k: Outcome) => (past ?? []).filter((p) => outcomeOf(p) === k).length;
+  const hist: CustomerHistory | undefined = past && past.length
+    ? { orders: past.length, returns: count('returned'), cancelled: count('cancelled'), delivered: count('delivered'), inTransit: count('in_transit') }
+    : undefined;
+  const flag = customerFlag(hist);
   const products = o ? [...new Set((o.skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))] : [];
   const place = o ? [o.city, o.state, o.pincode].filter(Boolean).join(', ') : '';
 
@@ -141,7 +168,22 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
             ) : null}
 
             <section className="op-sec">
-              <h3>Customer history {hist ? <span className="muted">· {hist.orders} order{hist.orders === 1 ? '' : 's'}, {hist.returns} returned</span> : null}</h3>
+              <h3>Customer history</h3>
+              {hist && hist.orders > 1 ? (
+                <>
+                  <div className="op-stats">
+                    {([['Orders', hist.orders, ''], ['Delivered', hist.delivered ?? 0, 'good'], ['In transit', hist.inTransit ?? 0, 'info'],
+                      ['Returned', hist.returns, 'bad'], ['Cancelled', hist.cancelled, 'warn']] as [string, number, string][]).map(([l, n, tone]) => (
+                      <div key={l} className={`op-stat ${tone}${n ? '' : ' zero'}`}><b>{n}</b><span>{l}</span></div>
+                    ))}
+                  </div>
+                  {flag?.tone === 'bad' ? (
+                    <div className="op-reason bad"><b>⚠ Why suspicious:</b> {suspiciousReason(hist)}</div>
+                  ) : (
+                    <div className="op-reason info"><b>↻ Repeat customer:</b> {historyLine(hist)}{hist.orders - hist.cancelled > 0 ? ` (${Math.round(((hist.delivered ?? 0) / Math.max(1, (hist.delivered ?? 0) + hist.returns)) * 100)}% of shipped orders delivered)` : ''}.</div>
+                  )}
+                </>
+              ) : null}
               {past === null ? <div className="muted">Loading…</div> : !others.length ? <div className="muted">{o.phone ? 'First order from this number.' : 'Needs the phone number to match orders.'}</div> : (
                 <ul className="op-orders">
                   {others.slice(0, 12).map((p) => (
@@ -150,7 +192,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
                       <span className="muted">{fmtDate(p.order_date)}</span>
                       <span className="muted">{p.payment_type}</span>
                       <span>{p.total != null ? `₹${Math.round(p.total).toLocaleString('en-IN')}` : ''}</span>
-                      {p.returned ? <span className="tag tag-bad">Returned</span> : p.cancelled ? <span className="tag tag-warn">Cancelled</span> : <span />}
+                      {(() => { const [label, tone] = OUTCOME[outcomeOf(p)]; return <span className={`tag tag-${tone}`}>{label}</span>; })()}
                     </li>
                   ))}
                 </ul>
