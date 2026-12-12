@@ -17,7 +17,7 @@ export type CallEntry = {
 };
 type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
 type Queue = 'todo' | 'review' | 'today' | 'all' | 'log';
-type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr';
+type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'aisensy';
 type Row = DrillOrder & {
   customer: string; phone: string; amount: number | null; status: string; attempts: string; last: string; entry?: CallEntry;
   flags: string; hist?: CustomerHistory; tags: string[]; remark: string; wh: string;
@@ -265,7 +265,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         entry: useEntry ? e : undefined,
         flags, hist, tags,
         remark: ((useEntry ? e!.remarks : o.cs_remark) ?? '').trim(),
-        wh: o.wh_processed ? (o.logistic_partner || o.wh_status || 'Processed') : (o.wh_status || ''),
+        wh: o.wh_processed ? 'Processed' : (o.wh_status || ''),
       };
     }), [orders, latestEntry, undoneOf, customers, history]);
   const rows = useMemo(() => (codOnly ? allRows.filter((r) => r.payment_type === 'COD') : allRows), [allRows, codOnly]);
@@ -279,9 +279,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   };
   const logged = entries.filter((e) => e.created_at.slice(0, 10) <= `${data.range.to}`);
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
-  const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
+  const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? (r.aisensy || r.status === AISENSY_CONFIRMED) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
   const inList = queue === 'all' || queue === 'log' ? allRows : rows.filter((r) => inQueue(r, queue));
-  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length };
+  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length };
   const shown = inList.filter((r) => hasFlag(r, flag));
 
   async function undo(e: CallEntry) {
@@ -379,7 +379,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         chips={<>
           {queue === 'all' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
-            {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr]] as [Flag, string, number][]).map(([k, label, n]) => (
+            {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy]] as [Flag, string, number][]).map(([k, label, n]) => (
               <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)}>{label}<span className="cd-fn">{n}</span></button>
             ))}
           </span>
@@ -411,8 +411,11 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => r.status || NOT_ATTEMPTED },
           { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
           { key: 'last', label: 'Last call', render: (r) => r.last || '—' },
-          ...(queue === 'all' ? [{ key: 'wh' as const, label: 'Warehouse', render: (r: Row) => (r.wh_processed ? <span className="tag tag-good" title={[r.wh_status, r.logistic_partner, r.processed_date ? fmtDate(r.processed_date) : ''].filter(Boolean).join(' · ')}>✓ {r.wh}</span> : <span className="tag tag-none">{r.wh || 'Not processed'}</span>), csv: (r: Row) => (r.wh_processed ? r.wh : r.wh || 'Not processed') }] : []),
-          { key: 'remark', label: 'Remarks', render: (r) => (r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span className="muted">—</span>), csv: (r) => r.remark },
+          ...(queue === 'all' ? [
+            { key: 'wh' as const, label: 'Warehouse', render: (r: Row) => (r.wh_processed ? <span className="tag tag-good" title={[r.wh_status, r.processed_date ? fmtDate(r.processed_date) : ''].filter(Boolean).join(' · ')}>✓ Processed{r.processed_date ? ` · ${fmtDate(r.processed_date)}` : ''}</span> : <span className="tag tag-none">{r.wh || 'Not processed'}</span>), csv: (r: Row) => (r.wh_processed ? `Processed${r.processed_date ? ' ' + fmtDate(r.processed_date) : ''}` : r.wh || 'Not processed') },
+            { key: 'courier' as const, label: 'Courier', render: (r: Row) => (r.logistic_partner ? <span>{r.logistic_partner}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.logistic_partner || '' },
+          ] : []),
+          { key: 'remark', label: 'Remarks', render: (r) => (r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r) => r.remark },
           { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
           { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
         ] as Col<Row>[]).filter((c) => queue !== 'all' || (c.key !== 'attempts' && c.key !== 'entry')) as never}
