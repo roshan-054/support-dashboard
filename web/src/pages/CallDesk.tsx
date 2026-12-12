@@ -3,16 +3,9 @@ import { AISENSY_CONFIRMED, db, loadDrillCached, type DashboardData, type DrillO
 import { DataTable, NOT_ATTEMPTED, Tag } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtWhen } from '../lib';
+import { useCallOptions, type CallOptions } from '../callOptions';
 
-// The call sheet's own dropdown lists (Order_confirmation_call), so rows written from here look like the team's.
-const REASONS = ['COD Orders Confirmation', 'Call not pickup', 'Wrong Address', 'Wrong Number', 'address incomplete', 'pincode not servicable',
-  'RTO / NDR', 'Not Delivered Order', 'Customer Refused to accept order', 'Prepaid Orders Issue', 'Payment Failed', 'Lost'];
-const ATTEMPTS = ['Call Attempt 1', 'Call Attempt 2', 'Call Attempt 3', 'Call Attempt 0'];
-const ACTIONS = ['Processed', 'CANCEL', 'Under Review', 'HOLD', 'Follow up', 'No action required', 'Re -Order'];
-const CALLERS = ['Prince', 'Vishal', 'Shivansh', 'Anjali', 'Bhoomi'];
-const STATUSES = ['Done', 'In Progress', 'Not Done'];
-const RESPONSES = ['confirmed the order', 'Customer did not answered the call', 'Customer wants to cancel the order', 'Switched off / not reachable', 'Asked to call later'];
-const PLATFORMS = ['Website', 'Shiprocket', 'E-kart', 'Amozon shipping'];
+// Callers, actions, reasons and responses come from Settings > Make calls (defaults: the call sheet's own lists).
 
 export type CallEntry = {
   id: number; order_key: string; order_name: string | null; calling_date: string; reason: string | null; call_attempt: string | null;
@@ -41,6 +34,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [open, setOpen] = useState<Row | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [tableReady, setTableReady] = useState(true);
+  const options = useCallOptions();
 
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   const rangeKey = `${data.range.from}|${data.range.to}`;
@@ -157,6 +151,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         <LogCall
           row={open}
           me={me}
+          options={options}
           onClose={() => setOpen(null)}
           onSaved={(e) => {
             setEntries((cur) => [e, ...cur.filter((x) => x.id !== e.id)]);
@@ -169,17 +164,19 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   );
 }
 
-function LogCall({ row, me, onClose, onSaved }: { row: Row; me: Staff | null; onClose: () => void; onSaved: (e: CallEntry) => void }) {
-  const myName = CALLERS.find((n) => n.toLowerCase() === (me?.name ?? '').trim().toLowerCase().split(' ')[0]) ?? (localStorage.getItem('calldesk.caller') || '');
+function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff | null; options: CallOptions; onClose: () => void; onSaved: (e: CallEntry) => void }) {
+  const { callers: CALLERS, actions: ACTIONS, reasons: REASONS, responses: RESPONSES, attempts: ATTEMPTS, statuses: STATUSES, platforms: PLATFORMS } = options;
+  const next = nextAttempt(row.attempts);
+  const myName = CALLERS.find((n) => n.toLowerCase() === (me?.name ?? '').trim().toLowerCase().split(' ')[0]) ?? (CALLERS.includes(localStorage.getItem('calldesk.caller') ?? '') ? localStorage.getItem('calldesk.caller')! : '');
   const [f, setF] = useState({
-    reason: 'COD Orders Confirmation',
-    call_attempt: nextAttempt(row.attempts),
+    reason: REASONS[0] ?? '',
+    call_attempt: ATTEMPTS.includes(next) ? next : ATTEMPTS[0] ?? '',
     customer_response: '',
     action: '',
     call_done_by: myName,
     remarks: '',
-    status: 'Done',
-    platform: 'Website',
+    status: STATUSES[0] ?? '',
+    platform: PLATFORMS[0] ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
