@@ -80,6 +80,8 @@ function quickCancelled(data: DashboardData): DashboardData {
   const k = { ...data.kpis };
   k.cod_cancelled = data.cod_daily.filter((r) => /cancel/i.test(r.cs_action ?? '')).reduce((a, r) => a + r.total - r.processed, 0);
   k.codnp = k.cod - k.cod_processed - k.cod_cancelled;
+  k.cancelled = k.cod_cancelled; // support only calls COD orders
+  k.not_processed = k.orders - k.processed - k.cancelled;
   return { ...data, kpis: k };
 }
 
@@ -89,7 +91,8 @@ function derive(data: DashboardData, orders: DrillOrder[]): DashboardData {
   const n = (f: (o: DrillOrder) => boolean) => orders.filter(f).length;
   k.orders = orders.length;
   k.processed = n((o) => o.wh_processed);
-  k.not_processed = k.orders - k.processed;
+  k.cancelled = n((o) => !o.wh_processed && isCancelled(o));
+  k.not_processed = k.orders - k.processed - k.cancelled;
   k.prepaid = n((o) => o.payment_type === 'Prepaid');
   k.pop = n((o) => o.payment_type === 'Prepaid' && o.wh_processed);
   k.pnp = k.prepaid - k.pop;
@@ -206,7 +209,8 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           items={[
             { label: 'Order count', value: k.orders, onClick: show('All orders', () => true), note: `${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid` },
             { label: 'Processed', value: k.processed, onClick: show('Processed orders', (o) => o.wh_processed), tone: 'good', note: pct(k.processed, k.orders) },
-            { label: 'Not processed', value: k.not_processed, onClick: show('Orders not processed', (o) => !o.wh_processed), tone: 'bad', note: pct(k.not_processed, k.orders) },
+            { label: 'Not processed', value: k.not_processed, onClick: show('Orders not processed, cancelled left out', (o) => !o.wh_processed && (k.cancelled == null || !isCancelled(o))), tone: 'bad', note: pct(k.not_processed, k.orders) },
+            ...(k.cancelled != null ? [{ label: 'Cancelled', value: k.cancelled, onClick: show('Orders cancelled (not shipped)', (o) => !o.wh_processed && isCancelled(o)), tone: 'warn' as const, note: pct(k.cancelled, k.orders) }] : []),
           ]}
         />
         <KpiGroup
