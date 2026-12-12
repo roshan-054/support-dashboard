@@ -157,7 +157,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();
     if (q === 'todo') return !r.status;
-    if (q === 'review') return /review|hold|follow/.test(s);
+    if (q === 'review') return /review|hold|follow/.test(s) && !r.wh_processed; // already shipped: nothing to follow up
     if (q === 'today') return (r.entry?.calling_date ?? r.calling_date) === today;
     return true;
   };
@@ -197,7 +197,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       <div className="cd-tiles" role="tablist" aria-label="Call queues">
         {([
           ['todo', 'To call', 'Not called yet', 'blue', 'phone'],
-          ['review', 'Follow up', 'Under review, hold, follow up', 'amber', 'refresh'],
+          ['review', 'Follow up', 'Under review, hold · not shipped', 'amber', 'refresh'],
           ['today', 'Called today', `${todayStats.confirmed} confirmed · ${todayStats.cancelled} cancelled`, 'green', 'check'],
           ['all', 'All orders', codOnly ? 'COD orders in this range' : 'Every order in this range', 'grey', 'box'],
           ['log', 'Logged calls', 'Calls saved here · undo', 'violet', 'history'],
