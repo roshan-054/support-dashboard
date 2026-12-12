@@ -41,6 +41,94 @@ function Dots({ n }: { n: number }) {
   );
 }
 
+// orders found with "Find any order" (so the details panel can open Log call for them too)
+const found: { current: Map<string, Row> } = { current: new Map() };
+
+type Hit = { order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; customer_name: string | null;
+  phone: string | null; email?: string | null; tags: string[] | null; cancelled_at: string | null };
+
+/** Search every order (any date, prepaid and AiSensy-confirmed too) by order ID, phone or email, then log a call. */
+function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; onOpen: (key: string) => void; onLog: (r: Row) => void }) {
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 3) { setHits(null); setErr(''); return; }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      setBusy(true);
+      const digits = t.replace(/\D/g, '');
+      const safe = t.replace(/[(),*%"]/g, '');
+      const ors: string[] = [];
+      if (t.includes('@')) ors.push(`email.ilike.*${safe.toLowerCase()}*`);
+      else {
+        ors.push(`order_name.ilike.*${safe}*`);
+        if (digits.length >= 3 && digits.length <= 7) ors.push(`order_key.eq.${digits}`);
+        if (digits.length >= 6) ors.push(`phone10.like.*${digits.length > 10 ? digits.slice(-10) : digits}*`);
+      }
+      const cols = 'order_key,order_name,order_date,payment_type,total,customer_name,phone,tags,cancelled_at';
+      let r: { data: unknown[] | null; error: { message: string } | null } = await db().from('orders').select(cols + (t.includes('@') ? ',email' : '')).or(ors.join(',')).order('order_date', { ascending: false }).limit(12);
+      if (r.error) r = await db().from('orders').select(cols).ilike('order_name', `%${safe}%`).order('order_date', { ascending: false }).limit(12);
+      if (!alive) return;
+      setBusy(false);
+      if (r.error) { setErr(t.includes('@') ? 'Email search starts working after the next Shopify sync.' : r.error.message); setHits([]); return; }
+      setErr('');
+      setHits((r.data ?? []) as unknown as Hit[]);
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [q]);
+
+  const toRow = (h: Hit): Row => {
+    const e = latest.get(h.order_key);
+    const row = {
+      order_key: h.order_key, order_name: h.order_name, order_date: h.order_date, payment_type: h.payment_type,
+      customer: h.customer_name ?? '', phone: h.phone ?? '', amount: h.total, status: e?.action ?? '', attempts: e?.call_attempt ?? '',
+      last: e ? `${fmtDate(e.calling_date)} · ${e.call_done_by ?? ''}` : '', entry: e, flags: '', tags: h.tags ?? [],
+    } as unknown as Row;
+    found.current.set(h.order_key, row);
+    return row;
+  };
+
+  return (
+    <section className="card cd-find">
+      <div className="cd-find-bar">
+        <Icon name="search" size={15} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find any order to log a call: order ID, phone number or email (all dates, prepaid and AiSensy confirmed too)" aria-label="Find any order" />
+        {busy ? <span className="muted">Searching…</span> : q ? <button className="link" onClick={() => setQ('')} aria-label="Clear search"><Icon name="x" size={12} /></button> : null}
+      </div>
+      {hits ? (
+        <div className="cd-find-list">
+          {err ? <div className="muted cd-find-empty">{err}</div> : null}
+          {!hits.length && !err ? <div className="muted cd-find-empty">No order matches “{q.trim()}”.</div> : null}
+          {hits.map((h) => {
+            const ph = fmtPhone(h.phone);
+            const e = latest.get(h.order_key);
+            const ai = (h.tags ?? []).some((t) => /aisensy/i.test(t) && /confirm/i.test(t));
+            return (
+              <div key={h.order_key} className="cd-find-row">
+                <button className="cd-oid" onClick={() => { toRow(h); onOpen(h.order_key); }}>{h.order_name}</button>
+                <span className={`cd-pay ${h.payment_type === 'COD' ? 'cod' : 'pre'}`}>{h.payment_type}</span>
+                <span className="muted">{fmtDate(h.order_date)}</span>
+                <span className="cd-find-name">{h.customer_name || '—'}</span>
+                <span className="muted">{ph?.text ?? ''}</span>
+                <span>{h.total != null ? `₹${Math.round(h.total).toLocaleString('en-IN')}` : ''}</span>
+                <span className="cd-find-tags">
+                  {h.cancelled_at ? <span className="tag tag-bad">Cancelled</span> : null}
+                  {ai ? <span className="tag tag-good">✓ AiSensy confirmed</span> : null}
+                  {e ? <Tag value={e.action} /> : null}
+                </span>
+                <button className="cd-log" onClick={() => onLog(toRow(h))}><Icon name="phone" size={12} /> Log call</button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 function nextAttempt(cur: string | null | undefined) {
@@ -157,7 +245,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();
     if (q === 'todo') return !r.status;
-    if (q === 'review') return /review|hold|follow/.test(s);
+    if (q === 'review') return /review|hold|follow/.test(s) && !r.wh_processed; // already shipped: nothing to follow up
     if (q === 'today') return (r.entry?.calling_date ?? r.calling_date) === today;
     return true;
   };
@@ -194,10 +282,15 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           <button className="link" onClick={() => { setNote(null); setLastSaved(null); }} aria-label="Close"><Icon name="x" size={12} /></button>
         </div>
       ) : null}
+      <FindOrder
+        latest={latestEntry}
+        onOpen={(k) => setPanel(k)}
+        onLog={(r) => setOpen(r)}
+      />
       <div className="cd-tiles" role="tablist" aria-label="Call queues">
         {([
           ['todo', 'To call', 'Not called yet', 'blue', 'phone'],
-          ['review', 'Follow up', 'Under review, hold, follow up', 'amber', 'refresh'],
+          ['review', 'Follow up', 'Under review, hold · not shipped', 'amber', 'refresh'],
           ['today', 'Called today', `${todayStats.confirmed} confirmed · ${todayStats.cancelled} cancelled`, 'green', 'check'],
           ['all', 'All orders', codOnly ? 'COD orders in this range' : 'Every order in this range', 'grey', 'box'],
           ['log', 'Logged calls', 'Calls saved here · undo', 'violet', 'history'],
@@ -291,7 +384,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         <OrderPanel
           orderKey={panel}
           onClose={() => setPanel(null)}
-          onLogCall={rows.some((r) => r.order_key === panel) ? () => { setOpen(rows.find((r) => r.order_key === panel)!); setPanel(null); } : undefined}
+          onLogCall={rows.some((r) => r.order_key === panel) ? () => { setOpen(rows.find((r) => r.order_key === panel)!); setPanel(null); } : found.current.has(panel) ? () => { setOpen(found.current.get(panel)!); setPanel(null); } : undefined}
         />
       ) : null}
       {open ? (

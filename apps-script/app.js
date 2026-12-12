@@ -307,6 +307,7 @@ function mapOrder(n, includeCustomer, includeAddress, includeItems) {
     var a = n.shippingAddress || {};
     var c = n.customer || {};
     row.customer_name = a.name || c.displayName || null;
+    if (n.email !== undefined) row.email = n.email ? String(n.email).trim().toLowerCase() : null;
     row.phone = a.phone || c.phone || null;
     row.city = a.city || null;
     row.state = a.province || null;
@@ -666,6 +667,7 @@ var DashboardApp = function (config) {
       'paymentGatewayNames tags totalPriceSet { shopMoney { amount } }' +
       (addr.length ? ' shippingAddress { ' + addr.join(' ') + ' }' : '') +
       (includeCustomer ? ' customer { displayName phone }' : '') +
+      (includeCustomer && emailReady() ? ' email' : '') +
       (includeItems ? ' lineItems(first: 10) { nodes { sku } }' : '');
   }
 
@@ -693,6 +695,28 @@ var DashboardApp = function (config) {
       }
     }
     return addressLineReady() ? 'line' : true;
+  }
+
+  /** Customer email (to find orders on Make calls) once the database has the column and Shopify allows it.
+   *  Checked once with a one-order query, so a refusal never stops the order sync. */
+  var emailOk = null;
+  function emailReady() {
+    if (emailOk !== null) return emailOk;
+    var ok = props.getProperty('ORDER_EMAIL');
+    if (ok === '1' || ok === '0') return (emailOk = ok === '1');
+    try {
+      rest('get', 'orders?select=email&limit=1', null, 'return=representation');
+    } catch (e) {
+      return (emailOk = false); // column not there yet: ask again next run
+    }
+    try {
+      shopifyQuery(shopifyToken(), '{ orders(first: 1) { nodes { email } } }', {});
+      props.setProperty('ORDER_EMAIL', '1');
+      return (emailOk = true);
+    } catch (e) {
+      if (/access|approved|denied|email/i.test(e.message)) props.setProperty('ORDER_EMAIL', '0');
+      return (emailOk = false);
+    }
   }
 
   /** The street address (for the order panel on Make calls) once the database has the address column and the
@@ -764,15 +788,16 @@ var DashboardApp = function (config) {
   function backfillAddresses(maxMillis) {
     var withAddr = addressReady(), withItems = itemsReady();
     // v3 runs once more over the last 60 days when the street address becomes available
-    var doneKey = withAddr === 'line' ? 'BACKFILL_V3_DONE' : 'BACKFILL_V2_DONE';
-    var stateKey = withAddr === 'line' ? 'shopify:backfill3' : 'shopify:backfill';
+    var withEmail = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1' && emailReady();
+    var doneKey = withEmail ? 'BACKFILL_V4_DONE' : withAddr === 'line' ? 'BACKFILL_V3_DONE' : 'BACKFILL_V2_DONE';
+    var stateKey = withEmail ? 'shopify:backfill4' : withAddr === 'line' ? 'shopify:backfill3' : 'shopify:backfill';
     if ((!withAddr && !withItems) || props.getProperty(doneKey) === '1') return 'not needed';
     var started = Date.now();
     var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
     var query = 'query($q: String!, $after: String) { orders(first: ' + (withItems ? 50 : 250) + ', after: $after, query: $q, sortKey: CREATED_AT) {' +
       ' pageInfo { hasNextPage endCursor } nodes { ' + orderFields(includeCustomer, withAddr, withItems) + ' } } }';
     var state = rest('get', 'sync_state?source=eq.' + stateKey + '&select=cursor', null, 'return=representation') || [];
-    var since = (state[0] && state[0].cursor) || new Date(Date.now() - (withAddr === 'line' ? 60 : 120) * 86400000).toISOString();
+    var since = (state[0] && state[0].cursor) || new Date(Date.now() - (withEmail || withAddr === 'line' ? 60 : 120) * 86400000).toISOString();
     var token = shopifyToken();
     var after = null, total = 0, newest = since, more = true;
     while (more && Date.now() - started < maxMillis) {
@@ -786,7 +811,11 @@ var DashboardApp = function (config) {
       after = page.pageInfo.endCursor;
       setState(stateKey, { cursor: newest, rows: total, message: more ? 'in progress' : 'done' });
     }
-    if (!more) { props.setProperty(doneKey, '1'); props.setProperty('BACKFILL_V2_DONE', '1'); }
+    if (!more) {
+      props.setProperty(doneKey, '1');
+      props.setProperty('BACKFILL_V2_DONE', '1');
+      if (withAddr === 'line') props.setProperty('BACKFILL_V3_DONE', '1');
+    }
     return total + ' orders' + (more ? ' (more next run)' : ' (done)');
   }
 
