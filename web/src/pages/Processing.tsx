@@ -75,6 +75,14 @@ function scrollTo(id: string) {
 
 const isCancelled = (o: DrillOrder) => /cancel/i.test(o.cs_action ?? '');
 
+/** Before the order rows load: take cancelled COD orders out of CODNP using the daily COD counts (grouped by confirmation status). */
+function quickCancelled(data: DashboardData): DashboardData {
+  const k = { ...data.kpis };
+  k.cod_cancelled = data.cod_daily.filter((r) => /cancel/i.test(r.cs_action ?? '')).reduce((a, r) => a + r.total - r.processed, 0);
+  k.codnp = k.cod - k.cod_processed - k.cod_cancelled;
+  return { ...data, kpis: k };
+}
+
 /** Rebuild this page's numbers from the order rows, for the orders that match the status filter. */
 function derive(data: DashboardData, orders: DrillOrder[]): DashboardData {
   const k = { ...data.kpis };
@@ -138,7 +146,7 @@ export function Processing({ data, filter = NO_FILTER }: { data: DashboardData; 
     return () => { alive = false; };
   }, [data]);
   const matching = useMemo(() => (orders ? (filtered ? orders.filter((o) => matchOrder(o, filter)) : orders) : null), [filtered, orders, filter]);
-  const view = useMemo(() => (matching ? derive(data, matching) : data), [data, matching]);
+  const view = useMemo(() => (matching ? derive(data, matching) : quickCancelled(data)), [data, matching]);
 
   if (!filtered) return <ProcessingView data={view} filter={filter} />;
   return (
