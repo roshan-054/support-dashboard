@@ -1005,3 +1005,10 @@ th.fit, td.fit { width: 1%; white-space: nowrap; }
 .cd-nameline .order-flags { display: contents; }
 .cd-nameline .tag { font-size: 10.5px; padding: 1px 6px; }
 .cd-name { max-width: 200px; }
+.op-email { margin-top: 6px; font-size: 13px; }
+.op-email a { color: var(--accent-ink); text-decoration: none; }
+.op-note { font-size: 12px; margin-top: 6px; }
+.op-note.warn { background: var(--warn-bg); color: var(--warn); padding: 6px 8px; border-radius: 8px; }
+.op-orders li.this { background: color-mix(in oklab, var(--accent) 7%, transparent); border-radius: 6px; padding-left: 6px; padding-right: 6px; }
+.op-this { margin-left: 6px; font-size: 10px; font-weight: 700; color: var(--accent-ink); text-transform: uppercase; letter-spacing: .04em; }
+.op-orders li > span:first-child { white-space: nowrap; }

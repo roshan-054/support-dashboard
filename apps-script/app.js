@@ -819,6 +819,36 @@ var DashboardApp = function (config) {
     return total + ' orders' + (more ? ' (more next run)' : ' (done)');
   }
 
+  /** Only one run at a time writes dashboard calls into the sheet (the timer and the dashboard's own request). */
+  // (The script lock is held for a whole timer run, so this uses its own claim: write a ticket, wait, check it is still ours.)
+  function withCallsLock(fn) {
+    for (var i = 0; i < 20; i++) {
+      var busy = String(props.getProperty('CALLS_BUSY') || '');
+      var at = Number(busy.split(':')[0] || 0);
+      if (!at || Date.now() - at > 120000) {
+        var ticket = Date.now() + ':' + Math.random().toString(36).slice(2);
+        props.setProperty('CALLS_BUSY', ticket);
+        Utilities.sleep(400);
+        if (props.getProperty('CALLS_BUSY') === ticket) {
+          try { return fn(); } finally { if (props.getProperty('CALLS_BUSY') === ticket) props.deleteProperty('CALLS_BUSY'); }
+        }
+      }
+      Utilities.sleep(1000);
+    }
+    return null;
+  }
+
+  /** Dashboard calls -> the sheet now: new calls added, undone calls removed. */
+  function syncCallsNow() {
+    var out = withCallsLock(function () {
+      var r = {};
+      try { r.added = pushCallEntries(); } catch (e) { r.added = 'Error: ' + e.message; }
+      try { r.removed = removeUndoneCalls(); } catch (e) { r.removed = 'Error: ' + e.message; }
+      return r;
+    });
+    return out || { busy: true };
+  }
+
   /** Calls logged in the dashboard -> new rows at the end of the call sheet (the sheet stays the team's record). */
   function pushCallEntries() {
     var sheetId = props.getProperty('CALLS_SHEET_ID');
@@ -919,8 +949,7 @@ var DashboardApp = function (config) {
         try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
-      try { out.calls = pushCallEntries(); } catch (e) { out.calls = 'Error: ' + e.message; console.error(e); }
-      try { out.undone = removeUndoneCalls(); } catch (e) { out.undone = 'Error: ' + e.message; console.error(e); }
+      out.calls = syncCallsNow();
       do {
         props.deleteProperty('SYNC_PENDING');
         out.sheets = syncSheets();
@@ -1278,7 +1307,55 @@ var DashboardApp = function (config) {
     }
   };
 
+  // Actions any active staff member may run (no secrets returned, nothing logged).
+  var STAFF_ACTIONS = {
+    syncCalls: function () { return syncCallsNow(); },
+
+    /** One order straight from Shopify: street address, email, name and phone, saved to the database. */
+    orderDetails: function (p) {
+      var key = String(p.orderKey || '').replace(/[^\w-]/g, '');
+      if (!key) throw new Error('Order missing');
+      var have = rest('get', 'orders?order_key=eq.' + encodeURIComponent(key) + '&select=order_name', null, 'return=representation') || [];
+      var name = (have[0] && have[0].order_name) || key;
+      var token = shopifyToken();
+      var q = 'name:"' + String(name).replace(/"/g, '') + '"';
+      var base = 'id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus paymentGatewayNames tags totalPriceSet { shopMoney { amount } }';
+      var json, blocked = [];
+      try {
+        json = shopifyQuery(token, '{ orders(first: 1, query: ' + JSON.stringify(q) + ') { nodes { ' + base + ' email shippingAddress { name phone address1 address2 city province zip } customer { displayName phone } } } }', {});
+      } catch (e) {
+        if (!/access|approved|denied|protected|email|address/i.test(e.message)) throw e;
+        blocked.push(String(e.message).slice(0, 200));
+        try {
+          json = shopifyQuery(token, '{ orders(first: 1, query: ' + JSON.stringify(q) + ') { nodes { ' + base + ' shippingAddress { name phone address1 address2 city province zip } customer { displayName phone } } } }', {});
+          blocked = ['email'];
+        } catch (e2) {
+          json = shopifyQuery(token, '{ orders(first: 1, query: ' + JSON.stringify(q) + ') { nodes { ' + base + ' shippingAddress { city province zip } } } }', {});
+          blocked = ['email', 'address'];
+        }
+      }
+      var n = json.data.orders.nodes[0];
+      if (!n) throw new Error('Shopify has no order ' + name);
+      var s = n.shippingAddress || {}, c = n.customer || {};
+      var row = { order_key: key };
+      var address = [s.address1, s.address2].filter(function (x) { return x && String(x).trim(); }).join(', ') || null;
+      var out = { address: address, email: n.email ? String(n.email).trim().toLowerCase() : null, city: s.city || null, state: s.province || null,
+        pincode: s.zip ? String(s.zip).replace(/\s+/g, '') : null, customer_name: s.name || c.displayName || null, phone: s.phone || c.phone || null, blocked: blocked };
+      ['address', 'email', 'city', 'state', 'pincode', 'customer_name', 'phone'].forEach(function (k) { if (out[k]) row[k] = out[k]; });
+      try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), row); } catch (e) {
+        // the address or email column may not exist yet: save what fits
+        delete row.address; delete row.email;
+        try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), row); } catch (x) {}
+      }
+      return out;
+    }
+  };
+
   function handle(body) {
+    if (STAFF_ACTIONS[body.action]) {
+      currentStaff(body.token);
+      return STAFF_ACTIONS[body.action](body);
+    }
     var me = currentStaff(body.token);
     if (me.role !== 'admin') throw new Error('Only admins can do this');
     var fn = ACTIONS[body.action];
