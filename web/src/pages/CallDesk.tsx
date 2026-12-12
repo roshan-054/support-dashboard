@@ -281,7 +281,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? (r.aisensy || r.status === AISENSY_CONFIRMED) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
   const inList = queue === 'all' || queue === 'log' ? allRows : rows.filter((r) => inQueue(r, queue));
-  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length };
+  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: allRows.filter((r) => hasFlag(r, 'aisensy')).length }; // AiSensy-confirmed orders never wait in To call, so this counts all orders in range
   const shown = inList.filter((r) => hasFlag(r, flag));
 
   async function undo(e: CallEntry) {
@@ -380,7 +380,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           {queue === 'all' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
             {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy]] as [Flag, string, number][]).map(([k, label, n]) => (
-              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)}>{label}<span className="cd-fn">{n}</span></button>
+              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => { setFlag(k); if (k === 'aisensy' && queue !== 'all') setQueue('all'); }} title={k === 'aisensy' && queue !== 'all' ? 'Opens All orders: AiSensy-confirmed orders never need a call' : undefined}>{label}<span className="cd-fn">{n}</span></button>
             ))}
           </span>
         </>}
