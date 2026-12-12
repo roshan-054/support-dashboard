@@ -28,7 +28,8 @@ const SOURCE_NAMES: Record<string, string> = {
   'shopify:orders': 'Shopify orders',
   'shopify:returns': 'Shopify address + SKU (returned orders)',
   'shopify:backfill': 'Shopify address + SKU (last 120 days)',
-  'shopify:address': 'Shopify addresses (first pass)',
+  'shopify:backfill3': 'Shopify street address (last 60 days)',
+  'shopify:backfill4': 'Shopify customer email (last 60 days)',
 };
 
 function useAction() {
@@ -185,7 +186,8 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
         <table className="plain stack">
           <tbody>
             {[
-              ...Object.entries(SOURCE_NAMES),
+              // one-time Shopify passes only show once they have run
+              ...Object.entries(SOURCE_NAMES).filter(([k]) => !/^shopify:backfill\d$/.test(k) || sync[k]),
               ...(status?.sheets.extra ?? []).map((x) => [`extra:${x.name}`, `${x.label} (${x.tab})`] as [string, string]),
             ].map(([k, label]) => (
               <tr key={k}>
