@@ -197,6 +197,43 @@ function formatDate(date, tz) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
+/** "2026-12-12" -> "12-Dec-2026", the way the call sheet writes dates. */
+function sheetDate(iso) {
+  var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return iso || '';
+  var mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
+  return Number(m[3]) + '-' + mon + '-' + m[1];
+}
+
+/** A dashboard call entry -> one row of the Order_confirmation_call tab, placed by the header names (row 2). */
+function buildCallRow(header, e, sno) {
+  var byHeader = {
+    'S.NO': sno == null ? '' : sno,
+    'Calling_Date': sheetDate(e.calling_date),
+    'Order Id': e.order_name || e.order_key,
+    'Customer Name': e.customer_name || '',
+    'Mobile No.': e.phone || '',
+    'Email Id': e.email || '',
+    'Platform': e.platform || '',
+    'Reason to call': e.reason || '',
+    'Call Attempts': e.call_attempt || '',
+    'Customer Response': e.customer_response || '',
+    'Call Done by': e.call_done_by || '',
+    'Action on Order': e.action || '',
+    'REMARKS': e.remarks || '',
+    'Ticked ID': e.ticket_id || '',
+    'Status': e.status || ''
+  };
+  var last = -1;
+  header.forEach(function (h, i) { if (Object.prototype.hasOwnProperty.call(byHeader, String(h).trim())) last = i; });
+  var row = [];
+  for (var i = 0; i <= last; i++) {
+    var h = String(header[i]).trim();
+    row.push(Object.prototype.hasOwnProperty.call(byHeader, h) ? byHeader[h] : null);
+  }
+  return row;
+}
+
 /** Shopify GraphQL order -> orders row. Only Shopify-owned columns, so Phase 2 workflow columns are kept. */
 function mapOrder(n, includeCustomer, includeAddress, includeItems) {
   if (!n || !n.name) return null;
@@ -692,6 +729,46 @@ var DashboardApp = function (config) {
     return total + ' orders' + (more ? ' (more next run)' : ' (done)');
   }
 
+  /** Calls logged in the dashboard -> new rows at the end of the call sheet (the sheet stays the team's record). */
+  function pushCallEntries() {
+    var sheetId = props.getProperty('CALLS_SHEET_ID');
+    if (!sheetId) return 'skipped (call sheet not set)';
+    var pending;
+    try {
+      pending = rest('get', 'call_entries?select=*&sheet_row=is.null&sheet_error=is.null&order=id&limit=200', null, 'return=representation') || [];
+    } catch (e) {
+      return 'not ready';
+    }
+    if (!pending.length) return 'none';
+    var sheet = SpreadsheetApp.openById(sheetId).getSheetByName('Order_confirmation_call');
+    if (!sheet) throw new Error('Tab "Order_confirmation_call" not found');
+    var width = sheet.getLastColumn();
+    var header = sheet.getRange(2, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    var orderCol = header.indexOf('Order Id'), snoCol = header.indexOf('S.NO');
+    if (orderCol < 0) throw new Error('No "Order Id" column in row 2 of Order_confirmation_call');
+    // the last row that has an order ID (other columns may hold formulas further down)
+    var lastRow = sheet.getLastRow(), lastUsed = 2, lastSno = 0;
+    if (lastRow > 2) {
+      var ids = sheet.getRange(3, orderCol + 1, lastRow - 2, 1).getValues();
+      for (var i = ids.length - 1; i >= 0; i--) { if (String(ids[i][0]).trim() !== '') { lastUsed = i + 3; break; } }
+      if (snoCol >= 0) {
+        var snos = sheet.getRange(3, snoCol + 1, lastUsed - 2, 1).getValues();
+        for (var j = snos.length - 1; j >= 0; j--) { var n = Number(snos[j][0]); if (snos[j][0] !== '' && !isNaN(n)) { lastSno = n + (snos.length - 1 - j); break; } }
+      }
+    }
+    var done = 0;
+    pending.forEach(function (e) {
+      var row = buildCallRow(header, e, lastSno ? lastSno + done + 1 : null);
+      var at = lastUsed + done + 1;
+      // write only the cells we fill, so formulas in other columns stay
+      row.forEach(function (v, k) { if (v !== null) sheet.getRange(at, k + 1).setValue(v); });
+      rest('patch', 'call_entries?id=eq.' + e.id, { sheet_row: at, sheet_at: new Date().toISOString() });
+      done++;
+    });
+    SpreadsheetApp.flush();
+    return done + ' call(s) added to the sheet';
+  }
+
   // ---- Scheduled run -------------------------------------------------------------------------
 
   // Runs on the timer (catch-up) and, within seconds, whenever someone edits a synced sheet
@@ -713,6 +790,7 @@ var DashboardApp = function (config) {
         try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
+      try { out.calls = pushCallEntries(); } catch (e) { out.calls = 'Error: ' + e.message; console.error(e); }
       do {
         props.deleteProperty('SYNC_PENDING');
         out.sheets = syncSheets();
