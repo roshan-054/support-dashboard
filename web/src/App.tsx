@@ -29,8 +29,8 @@ type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Setti
 
 const PAGES: Page[] = [
   { id: 'processing', label: 'Order processing', icon: 'box', group: 'Reports' },
-  { id: 'calldesk', label: 'Call desk', icon: 'phone', group: 'Reports', title: 'Call desk' },
-  { id: 'calls', label: 'Calls', icon: 'phone', group: 'Reports', title: 'Customer support calls' },
+  { id: 'calldesk', label: 'Make calls', icon: 'phone', group: 'Reports', title: 'Make calls' },
+  { id: 'calls', label: 'Call reports', icon: 'sheet', group: 'Reports', title: 'Call reports' },
   { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns' },
   { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
   { id: 'shopify', label: 'Shopify', icon: 'bag', group: 'Settings', section: 'shopify' },

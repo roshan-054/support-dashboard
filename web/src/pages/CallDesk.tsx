@@ -120,10 +120,10 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
 
   return (
     <>
-      {!tableReady ? <p className="banner warn">The call desk needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}
+      {!tableReady ? <p className="banner warn">Make calls needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}
       {note ? <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role="status">{note.text}<button className="link" onClick={() => setNote(null)} aria-label="Close"><Icon name="x" size={12} /></button></div> : null}
       <DataTable
-        title="Call desk"
+        title="Orders to call"
         subtitle={`Orders placed in this range. Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
         chips={<>
           {([['todo', 'To call'], ['review', 'Under review / follow up'], ['today', 'Called today'], ['all', 'All']] as [Queue, string][]).map(([q, label]) => (
