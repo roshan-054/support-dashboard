@@ -18,6 +18,24 @@ type Row = DrillOrder & {
   customer: string; phone: string; amount: number | null; status: string; attempts: string; last: string; entry?: CallEntry;
 };
 
+const AVATAR = ['#2563eb', '#16a34a', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#dc2626', '#65a30d'];
+function avatarColor(seed: string) {
+  let h = 0;
+  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return AVATAR[h % AVATAR.length];
+}
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return parts.length ? (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() : '?';
+}
+function Dots({ n }: { n: number }) {
+  return (
+    <span className="cd-dots" title={n ? `Call attempt ${n}` : 'Not called'}>
+      {[1, 2, 3].map((i) => <span key={i} className={i <= n ? 'on' : ''} />)}
+    </span>
+  );
+}
+
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 function nextAttempt(cur: string | null | undefined) {
@@ -113,21 +131,38 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   };
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: rows.length };
   const shown = rows.filter((r) => inQueue(r, queue));
+  const todayRows = rows.filter((r) => inQueue(r, 'today'));
+  const todayStats = {
+    confirmed: todayRows.filter((r) => /process|confirm/i.test(r.status)).length,
+    cancelled: todayRows.filter((r) => /cancel/i.test(r.status)).length,
+  };
   const noCustomer = rows.length > 0 && !rows.some((r) => r.phone);
 
   return (
     <>
       {!tableReady ? <p className="banner warn">Make calls needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}
       {note ? <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role="status">{note.text}<button className="link" onClick={() => setNote(null)} aria-label="Close"><Icon name="x" size={12} /></button></div> : null}
+      <div className="cd-tiles" role="tablist" aria-label="Call queues">
+        {([
+          ['todo', 'To call', 'Not called yet', 'blue', 'phone'],
+          ['review', 'Follow up', 'Under review, hold, follow up', 'amber', 'refresh'],
+          ['today', 'Called today', `${todayStats.confirmed} confirmed · ${todayStats.cancelled} cancelled`, 'green', 'check'],
+          ['all', 'All orders', codOnly ? 'COD orders in this range' : 'Every order in this range', 'grey', 'box'],
+        ] as [Queue, string, string, string, string][]).map(([q, label, sub, tone, icon]) => (
+          <button key={q} role="tab" aria-selected={queue === q} className={`cd-tile cd-${tone}${queue === q ? ' on' : ''}`} onClick={() => setQueue(q)}>
+            <span className="cd-ico"><Icon name={icon} size={18} /></span>
+            <span className="cd-txt">
+              <span className="cd-label">{label}</span>
+              <span className="cd-num">{orders === null ? '…' : counts[q].toLocaleString('en-IN')}</span>
+              <span className="cd-sub">{sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
       <DataTable
         title="Orders to call"
         subtitle={`Orders placed in this range. Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
-        chips={<>
-          {([['todo', 'To call'], ['review', 'Under review / follow up'], ['today', 'Called today'], ['all', 'All']] as [Queue, string][]).map(([q, label]) => (
-            <button key={q} className={`chip${queue === q ? ' on' : ''}`} onClick={() => setQueue(q)}>{label} ({counts[q]})</button>
-          ))}
-          <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD only</label>
-        </>}
+        chips={<label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
         rows={shown as (Row & Record<string, unknown>)[]}
         resetPageOn={`${rangeKey}|${queue}|${codOnly}`}
         search
@@ -136,15 +171,22 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         csvName="call-desk.csv"
         cols={[
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID' },
-          { key: 'customer', label: 'Customer', render: (r) => r.customer || '—' },
-          { key: 'phone', label: 'Phone', render: (r) => (r.phone ? <a href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}>{r.phone}</a> : '—') },
+          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order">{r.order_name}<span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'customer', label: 'Customer', render: (r) => (
+            <span className="cd-cust">
+              <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
+              <span className="cd-who">
+                <span className="cd-name">{r.customer || 'Unknown customer'}</span>
+                {r.phone ? <a className="cd-phone" href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}><Icon name="phone" size={11} /> {r.phone}</a> : <span className="cd-phone muted">No phone</span>}
+              </span>
+            </span>
+          ), csv: (r) => [r.customer, r.phone].filter(Boolean).join(' · ') },
           { key: 'amount', label: 'Amount', num: true, sum: false, render: (r) => (r.amount == null ? '—' : `₹${Math.round(r.amount).toLocaleString('en-IN')}`) },
           { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => r.status || NOT_ATTEMPTED },
-          { key: 'attempts', label: 'Attempts', render: (r) => r.attempts.replace('Call Attempt ', '') || '—' },
+          { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
           { key: 'last', label: 'Last call', render: (r) => r.last || '—' },
           { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
-          { key: 'order_key', label: '', sum: false, render: (r) => <button className="primary small" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
+          { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
         ]}
       />
       {open ? (
@@ -207,24 +249,40 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
       <div className="card-backdrop" onClick={onClose} />
       <section className="card call-dialog" role="dialog" aria-modal="true" aria-label={`Log call for ${row.order_name}`}>
         <header className="card-head">
-          <div>
-            <h2>Log call · {row.order_name}</h2>
-            <p className="sub">
-              {row.customer || 'Customer'}{row.phone ? <> · <a href={`tel:${row.phone.replace(/[^\d+]/g, '')}`}>{row.phone}</a></> : null}
-              {' · '}{row.payment_type}{row.amount != null ? ` · ₹${Math.round(row.amount).toLocaleString('en-IN')}` : ''} · ordered {fmtDate(row.order_date)}
-            </p>
+          <div className="cd-dhead">
+            <span className="cd-avatar big" style={{ background: avatarColor(row.customer || row.order_name) }}>{initials(row.customer)}</span>
+            <div>
+              <h2>{row.customer || 'Customer'}</h2>
+              <div className="cd-meta">
+                <span className="cd-pill">{row.order_name}</span>
+                <span className={`cd-pay ${row.payment_type === 'COD' ? 'cod' : 'pre'}`}>{row.payment_type}</span>
+                {row.amount != null ? <span className="cd-pill strong">₹{Math.round(row.amount).toLocaleString('en-IN')}</span> : null}
+                <span className="cd-pill">Ordered {fmtDate(row.order_date)}</span>
+              </div>
+            </div>
           </div>
           <div className="card-tools"><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button></div>
         </header>
+        {row.phone ? (
+          <a className="cd-callbar" href={`tel:${row.phone.replace(/[^\d+]/g, '')}`}>
+            <Icon name="phone" size={16} /> Call {row.phone}
+            <span className="cd-callbar-sub">{row.attempts ? `Last: ${row.attempts}${row.last ? ' · ' + row.last : ''}` : 'First call for this order'}</span>
+          </a>
+        ) : null}
         <div className="call-form">
           <label>Action on order
             <div className="choice-row">
-              {ACTIONS.map((a) => <button key={a} type="button" className={`chip${f.action === a ? ' on' : ''}`} onClick={() => setF((x) => ({ ...x, action: a }))}>{a}</button>)}
+              {ACTIONS.map((a) => {
+                const tone = /cancel/i.test(a) ? 'bad' : /review|hold|follow/i.test(a) ? 'warn' : /process|confirm/i.test(a) ? 'good' : 'none';
+                return <button key={a} type="button" className={`cd-act cd-act-${tone}${f.action === a ? ' on' : ''}`} onClick={() => setF((x) => ({ ...x, action: a }))}>{tone === 'good' ? '✓ ' : tone === 'bad' ? '✕ ' : tone === 'warn' ? '! ' : ''}{a}</button>;
+              })}
             </div>
           </label>
           <label>Customer response
-            <input list="call-responses" value={f.customer_response} onChange={set('customer_response')} placeholder="What the customer said" />
-            <datalist id="call-responses">{RESPONSES.map((r) => <option key={r} value={r} />)}</datalist>
+            <input value={f.customer_response} onChange={set('customer_response')} placeholder="What the customer said" />
+            <span className="choice-row small">
+              {RESPONSES.map((r) => <button key={r} type="button" className={`chip${f.customer_response === r ? ' on' : ''}`} onClick={() => setF((x) => ({ ...x, customer_response: r }))}>{r}</button>)}
+            </span>
           </label>
           <div className="form-grid">
             <label>Reason to call<select value={f.reason} onChange={set('reason')}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select></label>
@@ -237,7 +295,7 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
           {err ? <p className="error">{err}</p> : null}
           <div className="form-actions">
             <button onClick={onClose} disabled={busy}>Cancel</button>
-            <button className="primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save call'}</button>
+            <button className="primary cd-save" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save call'}</button>
           </div>
         </div>
       </section>
