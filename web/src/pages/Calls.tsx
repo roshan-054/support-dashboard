@@ -76,6 +76,7 @@ export function Calls({ data }: { data: DashboardData }) {
         />
         <DataTable
           title="Daily calls by calling date"
+          subtitle="Calls counts every attempt (Call Attempt 1, 2, 3…). Before 12 Dec the sheet only kept each order's latest attempt, so older repeat calls are counted on that latest date."
           rows={calls}
           totals
           clickHint="Click a number to see those calls."
@@ -87,7 +88,8 @@ export function Calls({ data }: { data: DashboardData }) {
           cols={[
             { key: 'day', label: 'Calling date', csv: (r) => r.date },
             { key: 'orders', label: 'Orders called', num: true },
-            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
+            { key: 'repeat_calls', label: 'Repeat calls', num: true },
+            { key: 'calls', label: 'Calls (all attempts)', num: true, heat: 'blue' },
           ]}
         />
       </div>

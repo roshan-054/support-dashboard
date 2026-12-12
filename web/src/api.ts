@@ -41,7 +41,7 @@ export type DashboardData = {
   prepaid_not_processed: OrderLine[];
   cod_not_processed: OrderLine[];
   orders_daily: { date: string; total: number; cod: number; prepaid: number }[];
-  calls_daily: { date: string; calls: number; orders: number }[];
+  calls_daily: { date: string; calls: number; orders: number; repeat_calls?: number }[];
   call_status: { date: string; reason: string; action: string; calls: number }[];
   under_review: OrderLine[];
   logistics: { partner: string; processed: number; rto: number }[];

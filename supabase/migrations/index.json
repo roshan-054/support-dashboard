@@ -18,5 +18,6 @@
   "20261212030000_order_email.sql",
   "20261212040000_customer_outcomes.sql",
   "20261212050000_aisensy_confirmed_strict.sql",
-  "20261212060000_speed_up_reads.sql"
+  "20261212060000_speed_up_reads.sql",
+  "20261212070000_call_attempts.sql"
 ]
