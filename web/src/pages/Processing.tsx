@@ -73,6 +73,8 @@ function scrollTo(id: string) {
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
 }
 
+const isCancelled = (o: DrillOrder) => /cancel/i.test(o.cs_action ?? '');
+
 /** Rebuild this page's numbers from the order rows, for the orders that match the status filter. */
 function derive(data: DashboardData, orders: DrillOrder[]): DashboardData {
   const k = { ...data.kpis };
@@ -85,7 +87,9 @@ function derive(data: DashboardData, orders: DrillOrder[]): DashboardData {
   k.pnp = k.prepaid - k.pop;
   k.cod = n((o) => o.payment_type === 'COD');
   k.cod_processed = n((o) => o.payment_type === 'COD' && o.wh_processed);
-  k.codnp = k.cod - k.cod_processed;
+  // cancelled by support and not shipped: its own bucket, not "not processed"
+  k.cod_cancelled = n((o) => o.payment_type === 'COD' && !o.wh_processed && isCancelled(o));
+  k.codnp = k.cod - k.cod_processed - k.cod_cancelled;
   const byDate = new Map<string, DrillOrder[]>();
   for (const o of orders) byDate.set(o.order_date, [...(byDate.get(o.order_date) ?? []), o]);
   const dates = [...byDate.keys()].sort();
@@ -214,7 +218,8 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           items={[
             { label: 'COD orders', value: k.cod, onClick: show('COD orders', (o) => o.payment_type === 'COD') },
             { label: 'Processed', value: k.cod_processed, onClick: show('COD orders processed', (o) => o.payment_type === 'COD' && o.wh_processed), tone: 'good', note: pct(k.cod_processed, k.cod) },
-            { label: 'Not processed (CODNP)', value: k.codnp, onClick: show('COD orders not processed (CODNP)', (o) => o.payment_type === 'COD' && !o.wh_processed), tone: 'bad', note: pct(k.codnp, k.cod) },
+            { label: 'Not processed (CODNP)', value: k.codnp, onClick: show('COD orders not processed (CODNP), cancelled left out', (o) => o.payment_type === 'COD' && !o.wh_processed && (k.cod_cancelled == null || !isCancelled(o))), tone: 'bad', note: pct(k.codnp, k.cod) },
+            ...(k.cod_cancelled != null ? [{ label: 'Cancelled', value: k.cod_cancelled, onClick: show('COD orders cancelled (not shipped)', (o) => o.payment_type === 'COD' && !o.wh_processed && isCancelled(o)), tone: 'warn' as const, note: pct(k.cod_cancelled, k.cod) }] : []),
           ]}
         />
       </KpiGroups>
