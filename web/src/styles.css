@@ -1001,3 +1001,7 @@ th.fit, td.fit { width: 1%; white-space: nowrap; }
 .op-orders li { grid-template-columns: 1.1fr 1fr .8fr .7fr 104px; }
 .op-orders .tag { justify-self: end; }
 .op-orders .tag-none { background: color-mix(in oklab, var(--text) 8%, transparent); color: var(--text-2); padding-left: 8px; }
+.cd-nameline { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cd-nameline .order-flags { display: contents; }
+.cd-nameline .tag { font-size: 10.5px; padding: 1px 6px; }
+.cd-name { max-width: 200px; }
