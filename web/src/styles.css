@@ -887,10 +887,10 @@ button.cd-undo { display: inline-flex; align-items: center; gap: 5px; padding: 4
 .banner .cd-note { flex: 1; }
 .banner button.cd-undo { border-color: currentColor; color: inherit; background: transparent; }
 
-.card-backdrop.light { background: rgb(0 0 0 / 0.25); }
-.order-panel { position: fixed; z-index: 41; top: 12px; right: 12px; bottom: 12px; width: min(420px, calc(100vw - 24px)); margin: 0; padding: 0;
-  display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.4); animation: op-in .18s ease-out; }
-@keyframes op-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.card-backdrop.light { background: rgb(0 0 0 / 0.45); }
+.order-panel { position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(600px, calc(100vw - 24px)); max-height: min(86vh, 820px); margin: 0; padding: 0;
+  display: flex; flex-direction: column; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.45); animation: op-in .16s ease-out; }
+@keyframes op-in { from { transform: translate(-50%, -48%) scale(.98); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
 .op-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid var(--card-border); }
 .op-id { font-size: 18px; font-weight: 750; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
 .op-sub { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
@@ -983,3 +983,6 @@ button.cd-undo { padding: 3px 9px; font-size: 11.5px; }
   .cd-find-row { grid-template-columns: 1fr auto; }
   .cd-find-row > :not(.cd-oid):not(.cd-log):not(.cd-find-name) { display: none; }
 }
+
+/* columns that only take the room their content needs */
+th.fit, td.fit { width: 1%; white-space: nowrap; }

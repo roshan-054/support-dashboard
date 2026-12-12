@@ -88,6 +88,23 @@ export type DrillCall = {
 export type DrillData = { orders: DrillOrder[]; calls: DrillCall[] };
 
 let drillCache: { key: string; data: Promise<DrillData> } | null = null;
+
+// The last order rows each range returned, so a page can show them at once (also after a reload) while fresh ones load.
+const DRILL_KEEP = 'dashboard.drill.last';
+const lastDrill = new Map<string, DrillData>();
+try {
+  const saved = JSON.parse(localStorage.getItem(DRILL_KEEP) ?? 'null') as { key: string; data: DrillData } | null;
+  if (saved?.key && saved.data) lastDrill.set(saved.key, saved.data);
+} catch { /* nothing saved */ }
+/** Drop the request in flight, so the next load asks the database again. */
+export function forgetDrill() { drillCache = null; }
+export function peekDrill(from: string, to: string): DrillData | null {
+  return lastDrill.get(`${from}|${to}`) ?? null;
+}
+function keepDrill(key: string, d: DrillData) {
+  lastDrill.set(key, d);
+  try { localStorage.setItem(DRILL_KEEP, JSON.stringify({ key, data: d })); } catch { /* too big for storage: memory only */ }
+}
 /** The order and call rows for a range, shared by every page until the dashboard reloads. */
 export function loadDrillCached(from: string, to: string): Promise<DrillData> {
   const key = `${from}|${to}`;
@@ -106,6 +123,7 @@ export async function loadDrill(from: string, to: string): Promise<DrillData> {
   const d = data as DrillData;
   // Orders confirmed on AiSensy (WhatsApp) need no call: show that as their confirmation status.
   for (const o of d.orders ?? []) if (!o.cs_action && (o as { aisensy?: boolean }).aisensy) o.cs_action = AISENSY_CONFIRMED;
+  keepDrill(`${from}|${to}`, d);
   return d;
 }
 

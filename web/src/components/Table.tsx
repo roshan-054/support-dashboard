@@ -12,6 +12,7 @@ export type Col<T> = {
   width?: string;
   sum?: false;              // leave out of the totals row
   remark?: boolean;         // show the text as a highlighted note
+  fit?: boolean;            // only as wide as its content; the other columns share the spare width
 };
 
 /** A table with optional heat shading, totals row, row grouping (first column), paging and CSV download. */
@@ -157,7 +158,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           <thead>
             <tr>
               {cols.map((c) => (
-                <th key={c.key} className={c.num ? 'num' : ''} style={c.width ? { width: c.width } : undefined}>
+                <th key={c.key} className={[c.num ? 'num' : '', c.fit ? 'fit' : ''].join(' ').trim() || undefined} style={c.width ? { width: c.width } : undefined}>
                   {c.label}
                 </th>
               ))}
@@ -193,7 +194,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                       return (
                         <td
                           key={c.key}
-                          className={[c.num ? 'num' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
+                          className={[c.num ? 'num' : '', c.fit ? 'fit' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
                           onClick={clickable ? () => props.onCellClick!(r, c.key) : undefined}
                           style={style}
                           title={c.heat ? `${c.label}: ${fmtNum(Number(v))}` : typeof v === 'string' && v.length > 30 ? v : undefined}

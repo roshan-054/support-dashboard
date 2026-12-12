@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AISENSY_CONFIRMED, db, loadDrillCached, type DashboardData, type DrillOrder, type Staff } from '../api';
+import { AISENSY_CONFIRMED, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
 import { DataTable, NOT_ATTEMPTED, Tag } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
@@ -153,13 +153,22 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const options = useCallOptions();
 
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
+  // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
   const rangeKey = `${data.range.from}|${data.range.to}`;
-  useEffect(() => { setOrders(null); }, [rangeKey]);
+  const [loadErr, setLoadErr] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => { setOrders(peekDrill(data.range.from, data.range.to)?.orders ?? null); }, [rangeKey]);
   useEffect(() => {
     let alive = true;
-    loadDrillCached(data.range.from, data.range.to).then((d) => alive && setOrders(d.orders), () => alive && setOrders((cur) => cur ?? []));
-    return () => { alive = false; };
-  }, [data]);
+    setLoadErr('');
+    if (retry) forgetDrill();
+    const slow = setTimeout(() => alive && setLoadErr('slow'), 20000);
+    loadDrillCached(data.range.from, data.range.to).then(
+      (d) => { if (alive) { setOrders(d.orders); setLoadErr(''); } },
+      (e: Error) => { if (alive) { setOrders((cur) => cur ?? []); setLoadErr(e.message || 'Could not load the orders.'); } },
+    ).finally(() => clearTimeout(slow));
+    return () => { alive = false; clearTimeout(slow); };
+  }, [data, retry]);
 
   // calls logged here in the range (newest first), kept live
   useEffect(() => {
@@ -274,6 +283,12 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
 
   return (
     <>
+      {loadErr ? (
+        <div className="banner warn" role="status">
+          <span className="cd-note">{loadErr === 'slow' ? (orders ? 'Fresh orders are taking long to load; showing the last ones loaded.' : 'Orders are taking longer than usual to load.') : `Orders did not load: ${loadErr}`}</span>
+          <button className="cd-undo" onClick={() => setRetry((n) => n + 1)}><Icon name="refresh" size={12} /> Try again</button>
+        </div>
+      ) : null}
       {!tableReady ? <p className="banner warn">Make calls needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}
       {note ? (
         <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role="status">
@@ -317,22 +332,22 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           csvName="logged-calls.csv"
           rowClass={(e) => (e.undone_at ? 'cd-row-undone' : undefined)}
           cols={[
-            { key: 'created_at', label: 'Saved', render: (e) => fmtWhen(e.created_at) },
-            { key: 'order_name', label: 'Order ID', render: (e) => <button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button>, csv: (e) => e.order_name ?? e.order_key },
+            { key: 'created_at', fit: true, label: 'Saved', render: (e) => fmtWhen(e.created_at) },
+            { key: 'order_name', fit: true, label: 'Order ID', render: (e) => <button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button>, csv: (e) => e.order_name ?? e.order_key },
             { key: 'customer_name', label: 'Customer', render: (e) => (
               <span className="cd-who">
                 <span className="cd-name">{e.customer_name || '—'}</span>
                 {fmtPhone(e.phone) ? <span className="cd-phone muted">{fmtPhone(e.phone)!.text}</span> : null}
               </span>
             ), csv: (e) => [e.customer_name, fmtPhone(e.phone)?.text].filter(Boolean).join(' · ') },
-            { key: 'action', label: 'Action', render: (e) => <Tag value={e.action} /> },
+            { key: 'action', fit: true, label: 'Action', render: (e) => <Tag value={e.action} /> },
             { key: 'customer_response', label: 'Response', render: (e) => e.customer_response || '—' },
-            { key: 'call_done_by', label: 'By', render: (e) => e.call_done_by || '—' },
-            { key: 'sheet_row', label: 'Sheet', sum: false, render: (e) => (
+            { key: 'call_done_by', fit: true, label: 'By', render: (e) => e.call_done_by || '—' },
+            { key: 'sheet_row', fit: true, label: 'Sheet', sum: false, render: (e) => (
               e.undone_at ? (e.sheet_removed_at || !e.sheet_row ? <span className="tag tag-warn" title={e.sheet_error ?? ''}>Undone{e.sheet_error ? ' · check sheet' : ''}</span> : <span className="tag tag-warn">Removing from sheet…</span>)
                 : e.sheet_row ? <span className="tag tag-good" title={`Row ${e.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn">Adding…</span>
             ), csv: (e) => (e.undone_at ? 'Undone' : e.sheet_row ? `Row ${e.sheet_row}` : 'Pending') },
-            { key: 'id', label: '', sum: false, render: (e) => (e.undone_at ? <span className="muted">Undone {fmtWhen(e.undone_at)}</span> : (
+            { key: 'id', fit: true, label: '', sum: false, render: (e) => (e.undone_at ? <span className="muted">Undone {fmtWhen(e.undone_at)}</span> : (
               <button className="cd-undo" onClick={() => undo(e)} disabled={undoing === e.id}><Icon name="undo" size={12} /> {undoing === e.id ? 'Undoing…' : 'Undo'}</button>
             )), csv: () => '' },
           ]}
@@ -357,8 +372,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         empty={orders === null ? 'Loading orders…' : queue === 'todo' ? 'Nothing left to call in this range.' : 'No orders here.'}
         csvName="call-desk.csv"
         cols={[
-          { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'order_date', fit: true, label: 'Order date', render: (r) => fmtDate(r.order_date) },
+          { key: 'order_name', fit: true, label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
               <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
@@ -371,12 +386,12 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'flags', label: 'Flags', sum: false, render: (r) => (
             <span className="cd-flags"><CustomerFlag h={r.hist} /><OrderFlags tags={r.tags.filter((t) => /address/i.test(t))} /></span>
           ), csv: (r) => r.flags },
-          { key: 'amount', label: 'Amount', num: true, sum: false, render: (r) => (r.amount == null ? '—' : `₹${Math.round(r.amount).toLocaleString('en-IN')}`) },
-          { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => r.status || NOT_ATTEMPTED },
-          { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
-          { key: 'last', label: 'Last call', render: (r) => r.last || '—' },
-          { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
-          { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
+          { key: 'amount', fit: true, label: 'Amount', num: true, sum: false, render: (r) => (r.amount == null ? '—' : `₹${Math.round(r.amount).toLocaleString('en-IN')}`) },
+          { key: 'status', fit: true, label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => r.status || NOT_ATTEMPTED },
+          { key: 'attempts', fit: true, label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
+          { key: 'last', fit: true, label: 'Last call', render: (r) => r.last || '—' },
+          { key: 'entry', fit: true, label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
+          { key: 'order_key', fit: true, label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
         ]}
       />
       )}
