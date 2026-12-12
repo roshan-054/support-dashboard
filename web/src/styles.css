@@ -1041,3 +1041,11 @@ tr:hover .cd-order button.copy-btn, .cd-order button.copy-btn:focus-visible { op
 .cp-st { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .cp-st button { padding: 2px 8px; font-size: 12px; }
 td .sub.cd-remark { display: block; max-width: 240px; margin-top: 2px; }
+.cp-label { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 10px 0 6px; }
+.cp-label:first-child { margin-top: 0; }
+.cp-label .muted { font-weight: 400; }
+.cp-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); margin-bottom: 6px; }
+.cp-cat { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cp-issue { border: 1px dashed var(--line-strong); background: transparent; border-radius: 6px; padding: 1px 7px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.cp-issue:hover { color: var(--text); border-style: solid; }
+.cp-cats { margin-top: 0; }

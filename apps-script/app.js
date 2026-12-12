@@ -205,6 +205,46 @@ function sheetDate(iso) {
   return Number(m[3]) + '-' + mon + '-' + m[1];
 }
 
+/** A tab by name, ignoring spaces at either end ("Complaint Sheet " = "Complaint Sheet"). */
+function tabByName(ss, name) {
+  var want = String(name || '').trim().toLowerCase();
+  return ss.getSheetByName(name) || ss.getSheets().filter(function (t) { return t.getName().trim().toLowerCase() === want; })[0] || null;
+}
+
+/** Columns of the "Complaint Sheet " tab (row 2), written in this order when the tab has no headers yet. */
+var COMPLAINT_HEADERS = ['S.NO', 'Complaint Date', 'Complaint ID', 'Order Id', 'Order Date', 'Customer Name', 'Mobile No.', 'Email Id',
+  'Address', 'Products', 'Product', 'Issue', 'Complaint Type', 'Details', 'Payment', 'Warehouse Status', 'Status', 'Resolution',
+  'Resolved Date', 'Added By', 'Resolved By'];
+
+/** A dashboard complaint -> the cells of its sheet row, by header name. */
+function complaintCells(c, tz) {
+  var when = function (iso) { return iso ? Utilities.formatDate(new Date(iso), tz || 'Asia/Kolkata', 'd-MMM-yyyy HH:mm') : ''; };
+  var items = (c.items || []).map(function (i) { return (i.title || i.sku || 'Item') + ' x ' + (i.qty || 1); }).join(', ');
+  var wh = c.wh_processed ? ['Processed', sheetDate(c.processed_date), c.logistic_partner || ''].filter(Boolean).join(' · ') : (c.wh_status || 'Not processed');
+  return {
+    'Complaint Date': when(c.created_at),
+    'Complaint ID': 'C-' + c.id,
+    'Order Id': c.order_name || c.order_key,
+    'Order Date': sheetDate(c.order_date),
+    'Customer Name': c.customer_name || '',
+    'Mobile No.': c.phone || '',
+    'Email Id': c.email || '',
+    'Address': [c.address, c.city, c.state, c.pincode].filter(Boolean).join(', '),
+    'Products': items || (c.skus || []).join(', '),
+    'Product': c.product || '',
+    'Issue': c.issue || '',
+    'Complaint Type': c.category || '',
+    'Details': c.details || '',
+    'Payment': [c.payment_type, c.total != null ? 'Rs ' + Math.round(c.total) : ''].filter(Boolean).join(' · '),
+    'Warehouse Status': wh,
+    'Status': c.status === 'resolved' ? 'Resolved' : 'Not resolved',
+    'Resolution': c.resolution || '',
+    'Resolved Date': c.status === 'resolved' ? when(c.resolved_at) : '',
+    'Added By': c.created_by_name || '',
+    'Resolved By': c.status === 'resolved' ? (c.resolved_by_name || '') : ''
+  };
+}
+
 /** A dashboard call entry -> one row of the Order_confirmation_call tab, placed by the header names (row 2). */
 function buildCallRow(header, e, sno) {
   var byHeader = {
@@ -459,7 +499,7 @@ var DashboardApp = function (config) {
     var sheetId = props.getProperty(src.sheetProp);
     if (!sheetId) return 'skipped (sheet link not set)';
     var ss = SpreadsheetApp.openById(sheetId);
-    var sheet = ss.getSheetByName(src.tab);
+    var sheet = tabByName(ss, src.tab);
     if (!sheet) throw new Error('Tab "' + src.tab + '" not found');
     var values = sheet.getDataRange().getValues();
     var rows = buildRows(values, src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date());
@@ -496,7 +536,7 @@ var DashboardApp = function (config) {
         if (!sheetId) { item.error = 'sheet link not set'; }
         else {
           var ss = SpreadsheetApp.openById(sheetId);
-          var sh = ss.getSheetByName(src.tab);
+          var sh = tabByName(ss, src.tab);
           if (!sh) item.error = 'tab not found';
           else item.sheet = buildRows(sh.getDataRange().getValues(), src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date()).length;
         }
@@ -521,7 +561,7 @@ var DashboardApp = function (config) {
 
   function readExtra(src) {
     var ss = SpreadsheetApp.openById(src.sheetId);
-    var sheet = ss.getSheetByName(src.tab);
+    var sheet = tabByName(ss, src.tab);
     if (!sheet) throw new Error('Tab "' + src.tab + '" not found in that sheet');
     return buildExtraRows(sheet.getDataRange().getValues(), src.headerRow || 1, ss.getSpreadsheetTimeZone() || TIME_ZONE, !!src.includePersonal);
   }
@@ -844,6 +884,7 @@ var DashboardApp = function (config) {
       var r = {};
       try { r.added = pushCallEntries(); } catch (e) { r.added = 'Error: ' + e.message; }
       try { r.removed = removeUndoneCalls(); } catch (e) { r.removed = 'Error: ' + e.message; }
+      try { r.complaints = pushComplaints(); } catch (e) { r.complaints = 'Error: ' + e.message; }
       return r;
     });
     return out || { busy: true };
@@ -891,6 +932,67 @@ var DashboardApp = function (config) {
     });
     SpreadsheetApp.flush();
     return done + ' call(s) added to the sheet';
+  }
+
+  /** Complaints added or changed in the dashboard -> the "Complaint Sheet " tab of the call sheet (one row each, found
+   *  again by its Complaint ID, so the team can sort the tab). Only the dashboard's own columns are written. */
+  function pushComplaints() {
+    var sheetId = props.getProperty('CALLS_SHEET_ID');
+    if (!sheetId) return 'skipped (call sheet not set)';
+    var pending;
+    try {
+      pending = rest('get', 'complaints?select=*&sheet_dirty=is.true&order=id&limit=200', null, 'return=representation') || [];
+    } catch (e) {
+      return 'not ready';
+    }
+    if (!pending.length) return 'none';
+    var book = SpreadsheetApp.openById(sheetId);
+    var sheet = book.getSheets().filter(function (t) { return /^complaint/i.test(t.getName().trim()); })[0];
+    if (!sheet) throw new Error('No complaints tab in the call sheet');
+    var tz = book.getSpreadsheetTimeZone() || 'Asia/Kolkata';
+    // headers in row 2: write them when the row is empty, and add any that are missing at the end
+    var width = Math.max(sheet.getLastColumn(), 1);
+    var header = sheet.getRange(2, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    while (header.length && header[header.length - 1] === '') header.pop();
+    var missing = COMPLAINT_HEADERS.filter(function (h) { return header.indexOf(h) < 0; });
+    if (missing.length) {
+      var startCol = header.length + 1;
+      if (sheet.getMaxColumns() < header.length + missing.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), header.length + missing.length - sheet.getMaxColumns());
+      sheet.getRange(2, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold');
+      header = header.concat(missing);
+    }
+    var idCol = header.indexOf('Complaint ID'), snoCol = header.indexOf('S.NO');
+    var lastRow = sheet.getLastRow();
+    var ids = lastRow > 2 ? sheet.getRange(3, idCol + 1, lastRow - 2, 1).getValues().map(function (r) { return String(r[0]).trim(); }) : [];
+    var lastUsed = 2;
+    for (var i = ids.length - 1; i >= 0; i--) { if (ids[i] !== '') { lastUsed = i + 3; break; } }
+    var count = ids.filter(function (x) { return x !== ''; }).length;
+    var added = 0, updated = 0;
+    pending.forEach(function (c) {
+      try {
+        var key = 'C-' + c.id;
+        var at = ids.indexOf(key) >= 0 ? ids.indexOf(key) + 3 : 0;
+        var cells = complaintCells(c, tz);
+        if (!at) {
+          at = ++lastUsed;
+          ids[at - 3] = key;
+          count++;
+          if (snoCol >= 0) cells['S.NO'] = count;
+          added++;
+        } else {
+          updated++;
+        }
+        header.forEach(function (h, k) {
+          if (Object.prototype.hasOwnProperty.call(cells, h)) sheet.getRange(at, k + 1).setValue(cells[h]);
+        });
+        rest('patch', 'complaints?id=eq.' + c.id + '&updated_at=eq.' + encodeURIComponent(c.updated_at),
+          { sheet_dirty: false, sheet_row: at, sheet_at: new Date().toISOString(), sheet_error: null });
+      } catch (e) {
+        rest('patch', 'complaints?id=eq.' + c.id, { sheet_error: String(e.message || e).slice(0, 300), sheet_at: new Date().toISOString() });
+      }
+    });
+    SpreadsheetApp.flush();
+    return added + ' added, ' + updated + ' updated in the complaints tab';
   }
 
   /** Calls undone in the dashboard -> their rows are deleted from the call sheet (bottom row first). An undone call
@@ -1310,6 +1412,7 @@ var DashboardApp = function (config) {
   // Actions any active staff member may run (no secrets returned, nothing logged).
   var STAFF_ACTIONS = {
     syncCalls: function () { return syncCallsNow(); },
+    syncComplaints: function () { return syncCallsNow(); },
 
     /** One order straight from Shopify: street address, email, name and phone, saved to the database. */
     orderDetails: function (p) {
