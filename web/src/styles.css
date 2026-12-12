@@ -1018,3 +1018,6 @@ button.copy-btn:hover:not(:disabled) { color: var(--accent-ink); }
 tr:hover .cd-order button.copy-btn, .cd-order button.copy-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .cd-order button.copy-btn { opacity: 1; } }
 .cd-remark { display: inline-block; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-size: 12.5px; color: var(--text-2); }
+
+.op-orders li.head { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); border-bottom: 1px solid var(--grid-line); padding-top: 0; }
+.op-orders li.head span:last-child { justify-self: end; }

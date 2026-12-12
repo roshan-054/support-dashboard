@@ -221,6 +221,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
               ) : null}
               {past === null ? <div className="muted">Loading…</div> : !others.length ? <div className="muted">{o.phone ? 'First order from this number.' : 'Needs the phone number to match orders.'}</div> : (
                 <ul className="op-orders">
+                  <li className="head" aria-hidden="true"><span>Order ID</span><span>Order date</span><span>Payment</span><span>Amount</span><span>Status</span></li>
                   {(past ?? []).slice(0, 15).map((p) => (
                     <li key={p.order_key} className={p.order_key === orderKey ? 'this' : undefined}>
                       <span>{p.order_name}{p.order_key === orderKey ? <span className="op-this">This order</span> : null}</span>
