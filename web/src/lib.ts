@@ -65,3 +65,15 @@ export function dailySeries<T extends { date: string }>(rows: T[], dates: string
   for (const r of rows) m.set(r.date, (m.get(r.date) ?? 0) + pick(r));
   return dates.map((d) => m.get(d) ?? 0);
 }
+
+/** Indian mobile numbers in one format: "+91 98765 43210" (tel: "+919876543210"). Other numbers are left as they are. */
+export function fmtPhone(raw: string | null | undefined): { text: string; tel: string } | null {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  let d = s.replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  else if (d.length === 13 && d.startsWith('091')) d = d.slice(3);
+  if (d.length === 10) return { text: `+91 ${d.slice(0, 5)} ${d.slice(5)}`, tel: `+91${d}` };
+  return { text: s, tel: s.replace(/[^\d+]/g, '') };
+}

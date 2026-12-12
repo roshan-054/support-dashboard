@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const ctx = vm.createContext({ Intl, Date, Object, String, Number, JSON, Math, isFinite, isNaN, Array });
 vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), ctx);
-const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink, buildExtraRows, sourceSlug, orderKeyOf, buildCallRow, sheetDate } = ctx;
+const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink, buildExtraRows, sourceSlug, orderKeyOf, buildCallRow, sheetDate, findCallRow } = ctx;
 const TZ = 'Asia/Kolkata';
 const today = new Date('2026-12-10T10:00:00Z');
 
@@ -148,4 +148,26 @@ test('dashboard call -> call sheet row, by header name', () => {
   assert.equal(row[11], 'Processed');
   assert.equal(row[14], 'Done');
   assert.equal(sheetDate('2026-01-05'), '5-Jan-2026');
+});
+
+test('street address only when asked for the address line', () => {
+  const base = { name: '#OD-1', id: 'gid://shopify/Order/1', createdAt: '2026-12-10T05:00:00Z', tags: [], paymentGatewayNames: ['COD'],
+    shippingAddress: { address1: 'Flat 4, Rose Apts', address2: ' ', city: 'Pune', province: 'Maharashtra', zip: '411 001' } };
+  assert.equal(mapOrder(base, false, 'line', false).address, 'Flat 4, Rose Apts');
+  assert.equal(mapOrder(base, false, 'line', false).pincode, '411001');
+  assert.ok(!('address' in mapOrder(base, false, true, false)));
+});
+
+test('undone call -> its row in the call sheet', () => {
+  const header = ['S.NO', 'Calling_Date', 'Order Id', 'Call Done by', 'Action on Order'];
+  const values = [
+    [1, '12-Dec-2026', '#OD-11985', 'Bhoomi', 'Processed'],
+    [2, '12-Dec-2026', '#OD-11986', 'Prince', 'Cancelled'],
+    [3, '12-Dec-2026', '#OD-11985', 'Bhoomi', 'Processed'],
+  ];
+  const e = { order_key: '11985', order_name: '#OD-11985', calling_date: '2026-12-12', call_done_by: 'Bhoomi', action: 'Processed', sheet_row: 3 };
+  assert.equal(findCallRow(header, values, e), 3); // saved row still matches
+  assert.equal(findCallRow(header, values, { ...e, sheet_row: 4 }), 5); // row moved: last matching row
+  assert.equal(findCallRow(header, values, { ...e, action: 'Hold' }), null);
+  assert.equal(findCallRow(header, [[1, '12-Dec-2026', 'OD-11986', 'Prince', 'Cancelled']], { order_key: '11986', order_name: '#OD-11986', calling_date: '2026-12-12', call_done_by: 'Prince', action: 'Cancelled', sheet_row: 3 }), 3);
 });

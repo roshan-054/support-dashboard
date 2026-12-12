@@ -13,5 +13,6 @@
   "20261211030000_order_pincode.sql",
   "20261211040000_order_skus.sql",
   "20261212000000_call_desk.sql",
-  "20261212010000_call_settings.sql"
+  "20261212010000_call_settings.sql",
+  "20261212020000_call_undo_customers.sql"
 ]

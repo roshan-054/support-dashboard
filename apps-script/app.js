@@ -234,6 +234,40 @@ function buildCallRow(header, e, sno) {
   return row;
 }
 
+/** The sheet row (1-based) of an undone dashboard call: its saved row if that still holds the same order, else the
+ *  last row with the same order ID, calling date and caller. values = the tab's rows from row 3 down. */
+function findCallRow(header, values, e) {
+  var col = function (n) { return header.indexOf(n); };
+  var idCol = col('Order Id'), byCol = col('Call Done by'), dateCol = col('Calling_Date'), actCol = col('Action on Order');
+  if (idCol < 0) return null;
+  var want = String(e.order_name || e.order_key || '').trim().toUpperCase();
+  var digits = String(e.order_key || '').trim();
+  var sameOrder = function (v) {
+    var t = String(v == null ? '' : v).trim().toUpperCase();
+    if (!t) return false;
+    if (t === want) return true;
+    var m = t.match(/(\d+)\s*$/);
+    return !!(m && digits && m[1] === digits);
+  };
+  var sameDate = function (v) {
+    if (dateCol < 0 || !e.calling_date) return true;
+    if (Object.prototype.toString.call(v) === '[object Date]') {
+      return v.getFullYear() + '-' + ('0' + (v.getMonth() + 1)).slice(-2) + '-' + ('0' + v.getDate()).slice(-2) === e.calling_date;
+    }
+    return String(v).trim() === sheetDate(e.calling_date) || String(v).trim() === e.calling_date;
+  };
+  var matches = function (r) {
+    return sameOrder(r[idCol]) &&
+      (byCol < 0 || String(r[byCol] || '').trim() === String(e.call_done_by || '').trim()) &&
+      (actCol < 0 || String(r[actCol] || '').trim() === String(e.action || '').trim()) &&
+      sameDate(r[dateCol]);
+  };
+  var saved = Number(e.sheet_row);
+  if (saved >= 3 && values[saved - 3] && matches(values[saved - 3])) return saved;
+  for (var i = values.length - 1; i >= 0; i--) if (matches(values[i])) return i + 3;
+  return null;
+}
+
 /** Shopify GraphQL order -> orders row. Only Shopify-owned columns, so Phase 2 workflow columns are kept. */
 function mapOrder(n, includeCustomer, includeAddress, includeItems) {
   if (!n || !n.name) return null;
@@ -267,6 +301,7 @@ function mapOrder(n, includeCustomer, includeAddress, includeItems) {
     row.city = s.city || null;
     row.state = s.province || null;
     row.pincode = s.zip ? String(s.zip).replace(/\s+/g, '') : null;
+    if (includeAddress === 'line') row.address = [s.address1, s.address2].filter(function (x) { return x && String(x).trim(); }).join(', ') || null;
   }
   if (includeCustomer) {
     var a = n.shippingAddress || {};
@@ -626,6 +661,7 @@ var DashboardApp = function (config) {
     if (includeCustomer) addr.push('name phone');
     if (includeCustomer || includeAddress) addr.push('city province');
     if (includeAddress) addr.push('zip');
+    if (includeAddress === 'line') addr.push('address1 address2');
     return 'id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus ' +
       'paymentGatewayNames tags totalPriceSet { shopMoney { amount } }' +
       (addr.length ? ' shippingAddress { ' + addr.join(' ') + ' }' : '') +
@@ -648,12 +684,34 @@ var DashboardApp = function (config) {
   /** Shipping city, state and pincode are stored once the database has the pincode column. */
   function addressReady() {
     if (props.getProperty('SHOPIFY_NO_ADDRESS') === '1') return false;
-    if (props.getProperty('ADDRESS_COLUMNS') === '1') return true;
+    if (props.getProperty('ADDRESS_COLUMNS') !== '1') {
+      try {
+        rest('get', 'orders?select=pincode&limit=1', null, 'return=representation');
+        props.setProperty('ADDRESS_COLUMNS', '1');
+      } catch (e) {
+        return false;
+      }
+    }
+    return addressLineReady() ? 'line' : true;
+  }
+
+  /** The street address (for the order panel on Make calls) once the database has the address column and the
+   *  Shopify app may read it. Checked once with a one-order query, so a refusal never stops the order sync. */
+  function addressLineReady() {
+    var ok = props.getProperty('ADDRESS_LINE');
+    if (ok === '1') return true;
+    if (ok === '0') return false;
     try {
-      rest('get', 'orders?select=pincode&limit=1', null, 'return=representation');
-      props.setProperty('ADDRESS_COLUMNS', '1');
+      rest('get', 'orders?select=address&limit=1', null, 'return=representation');
+    } catch (e) {
+      return false; // column not there yet: ask again next run
+    }
+    try {
+      shopifyQuery(shopifyToken(), '{ orders(first: 1) { nodes { shippingAddress { address1 address2 } } } }', {});
+      props.setProperty('ADDRESS_LINE', '1');
       return true;
     } catch (e) {
+      if (/access|approved|denied|address/i.test(e.message)) { props.setProperty('ADDRESS_LINE', '0'); return false; }
       return false;
     }
   }
@@ -705,13 +763,16 @@ var DashboardApp = function (config) {
   /** One pass over the last 120 days of orders (by created date) so older orders get their city, state, pincode and SKUs. */
   function backfillAddresses(maxMillis) {
     var withAddr = addressReady(), withItems = itemsReady();
-    if ((!withAddr && !withItems) || props.getProperty('BACKFILL_V2_DONE') === '1') return 'not needed';
+    // v3 runs once more over the last 60 days when the street address becomes available
+    var doneKey = withAddr === 'line' ? 'BACKFILL_V3_DONE' : 'BACKFILL_V2_DONE';
+    var stateKey = withAddr === 'line' ? 'shopify:backfill3' : 'shopify:backfill';
+    if ((!withAddr && !withItems) || props.getProperty(doneKey) === '1') return 'not needed';
     var started = Date.now();
     var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
     var query = 'query($q: String!, $after: String) { orders(first: ' + (withItems ? 50 : 250) + ', after: $after, query: $q, sortKey: CREATED_AT) {' +
       ' pageInfo { hasNextPage endCursor } nodes { ' + orderFields(includeCustomer, withAddr, withItems) + ' } } }';
-    var state = rest('get', 'sync_state?source=eq.shopify:backfill&select=cursor', null, 'return=representation') || [];
-    var since = (state[0] && state[0].cursor) || new Date(Date.now() - 120 * 86400000).toISOString();
+    var state = rest('get', 'sync_state?source=eq.' + stateKey + '&select=cursor', null, 'return=representation') || [];
+    var since = (state[0] && state[0].cursor) || new Date(Date.now() - (withAddr === 'line' ? 60 : 120) * 86400000).toISOString();
     var token = shopifyToken();
     var after = null, total = 0, newest = since, more = true;
     while (more && Date.now() - started < maxMillis) {
@@ -723,9 +784,9 @@ var DashboardApp = function (config) {
       total += rows.length;
       more = page.pageInfo.hasNextPage;
       after = page.pageInfo.endCursor;
-      setState('shopify:backfill', { cursor: newest, rows: total, message: more ? 'in progress' : 'done' });
+      setState(stateKey, { cursor: newest, rows: total, message: more ? 'in progress' : 'done' });
     }
-    if (!more) props.setProperty('BACKFILL_V2_DONE', '1');
+    if (!more) { props.setProperty(doneKey, '1'); props.setProperty('BACKFILL_V2_DONE', '1'); }
     return total + ' orders' + (more ? ' (more next run)' : ' (done)');
   }
 
@@ -735,9 +796,13 @@ var DashboardApp = function (config) {
     if (!sheetId) return 'skipped (call sheet not set)';
     var pending;
     try {
-      pending = rest('get', 'call_entries?select=*&sheet_row=is.null&sheet_error=is.null&order=id&limit=200', null, 'return=representation') || [];
+      pending = rest('get', 'call_entries?select=*&sheet_row=is.null&sheet_error=is.null&undone_at=is.null&order=id&limit=200', null, 'return=representation') || [];
     } catch (e) {
-      return 'not ready';
+      try { // before the undo columns exist
+        pending = rest('get', 'call_entries?select=*&sheet_row=is.null&sheet_error=is.null&order=id&limit=200', null, 'return=representation') || [];
+      } catch (x) {
+        return 'not ready';
+      }
     }
     if (!pending.length) return 'none';
     var sheet = SpreadsheetApp.openById(sheetId).getSheetByName('Order_confirmation_call');
@@ -769,6 +834,41 @@ var DashboardApp = function (config) {
     return done + ' call(s) added to the sheet';
   }
 
+  /** Calls undone in the dashboard -> their rows are deleted from the call sheet (bottom row first). An undone call
+   *  that never reached the sheet just gets marked. */
+  function removeUndoneCalls() {
+    var sheetId = props.getProperty('CALLS_SHEET_ID');
+    if (!sheetId) return 'skipped (call sheet not set)';
+    var list;
+    try {
+      list = rest('get', 'call_entries?select=*&undone_at=not.is.null&sheet_removed_at=is.null&order=id&limit=100', null, 'return=representation') || [];
+    } catch (e) {
+      return 'not ready';
+    }
+    if (!list.length) return 'none';
+    var stamp = function (e, err) { rest('patch', 'call_entries?id=eq.' + e.id, { sheet_removed_at: new Date().toISOString(), sheet_error: err || null }); };
+    var onSheet = list.filter(function (e) { return e.sheet_row; });
+    list.filter(function (e) { return !e.sheet_row; }).forEach(function (e) { stamp(e); });
+    if (!onSheet.length) return list.length + ' undone (not in the sheet yet)';
+    var sheet = SpreadsheetApp.openById(sheetId).getSheetByName('Order_confirmation_call');
+    if (!sheet) throw new Error('Tab "Order_confirmation_call" not found');
+    var width = sheet.getLastColumn(), lastRow = sheet.getLastRow();
+    var header = sheet.getRange(2, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    var values = lastRow > 2 ? sheet.getRange(3, 1, lastRow - 2, width).getValues() : [];
+    var found = onSheet.map(function (e) { return { e: e, row: findCallRow(header, values, e) }; });
+    found.sort(function (a, b) { return (b.row || 0) - (a.row || 0); });
+    var removed = 0, used = {};
+    found.forEach(function (x) {
+      if (!x.row || used[x.row]) { stamp(x.e, 'Undo: row not found in the call sheet'); return; }
+      used[x.row] = true;
+      sheet.deleteRow(x.row);
+      stamp(x.e);
+      removed++;
+    });
+    SpreadsheetApp.flush();
+    return removed + ' undone call(s) removed from the sheet';
+  }
+
   // ---- Scheduled run -------------------------------------------------------------------------
 
   // Runs on the timer (catch-up) and, within seconds, whenever someone edits a synced sheet
@@ -791,6 +891,7 @@ var DashboardApp = function (config) {
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
       try { out.calls = pushCallEntries(); } catch (e) { out.calls = 'Error: ' + e.message; console.error(e); }
+      try { out.undone = removeUndoneCalls(); } catch (e) { out.undone = 'Error: ' + e.message; console.error(e); }
       do {
         props.deleteProperty('SYNC_PENDING');
         out.sheets = syncSheets();
