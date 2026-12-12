@@ -42,10 +42,12 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [tableReady, setTableReady] = useState(true);
 
+  // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
+  const rangeKey = `${data.range.from}|${data.range.to}`;
+  useEffect(() => { setOrders(null); }, [rangeKey]);
   useEffect(() => {
     let alive = true;
-    setOrders(null);
-    loadDrillCached(data.range.from, data.range.to).then((d) => alive && setOrders(d.orders), () => alive && setOrders([]));
+    loadDrillCached(data.range.from, data.range.to).then((d) => alive && setOrders(d.orders), () => alive && setOrders((cur) => cur ?? []));
     return () => { alive = false; };
   }, [data]);
 
@@ -68,6 +70,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const keys = useMemo(() => (orders ?? []).map((o) => o.order_key).filter(Boolean).sort().join(','), [orders]);
   useEffect(() => {
     if (!keys) return;
+    if (keys.split(',').every((k) => customers.has(k))) return; // already have them all
     let alive = true;
     const list = keys.split(',');
     const chunks: string[][] = [];
@@ -132,6 +135,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD only</label>
         </>}
         rows={shown as (Row & Record<string, unknown>)[]}
+        resetPageOn={`${rangeKey}|${queue}|${codOnly}`}
         search
         pageSize={50}
         empty={orders === null ? 'Loading orders…' : queue === 'todo' ? 'Nothing left to call in this range.' : 'No orders here.'}
