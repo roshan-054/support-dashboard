@@ -10,6 +10,7 @@ import { Login, NotConnected, SetNewPassword } from './pages/Login';
 import { defaultIcon, useBranding, type Brand } from './branding';
 import { Processing } from './pages/Processing';
 import { Calls } from './pages/Calls';
+import { CallDesk } from './pages/CallDesk';
 import { Logistics } from './pages/Logistics';
 import { Settings, type SettingsSection } from './pages/Settings';
 import { fmtWhen } from './lib';
@@ -28,6 +29,7 @@ type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Setti
 
 const PAGES: Page[] = [
   { id: 'processing', label: 'Order processing', icon: 'box', group: 'Reports' },
+  { id: 'calldesk', label: 'Call desk', icon: 'phone', group: 'Reports', title: 'Call desk' },
   { id: 'calls', label: 'Calls', icon: 'phone', group: 'Reports', title: 'Customer support calls' },
   { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns' },
   { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
@@ -355,6 +357,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
             <div className={loading ? 'dim' : ''} key={`${page.id}-${resetKey.n}`} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('td, .table-chips button')) setResetKey((k) => (k.dirty ? k : { ...k, dirty: true })); }}>
               {page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
               {page.id === 'calls' && <Calls data={data} />}
+              {page.id === 'calldesk' && <CallDesk data={data} me={me} />}
               {page.id === 'logistics' && <Logistics data={data} />}
             </div>
           ) : !error ? (

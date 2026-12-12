@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const ctx = vm.createContext({ Intl, Date, Object, String, Number, JSON, Math, isFinite, isNaN, Array });
 vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), ctx);
-const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink, buildExtraRows, sourceSlug, orderKeyOf } = ctx;
+const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sheetIdFromLink, buildExtraRows, sourceSlug, orderKeyOf, buildCallRow, sheetDate } = ctx;
 const TZ = 'Asia/Kolkata';
 const today = new Date('2026-12-10T10:00:00Z');
 
@@ -135,4 +135,17 @@ test('Shopify order -> row: line-item SKUs only when asked', () => {
     tags: [], paymentGatewayNames: ['COD'], lineItems: { nodes: [{ sku: ' SU-SHAN-01 ' }, { sku: null }, { sku: 'SH-KAGOKA-01' }] } };
   assert.deepEqual(mapOrder(base, false, false, true).skus, ['SU-SHAN-01', 'SH-KAGOKA-01']);
   assert.ok(!('skus' in mapOrder(base, false, false, false)));
+});
+
+test('dashboard call -> call sheet row, by header name', () => {
+  const header = ['S.NO', 'Calling_Date', 'Order Id', 'Customer Name', 'Mobile No.', 'Email Id', 'Platform', 'Reason to call',
+    'Call Attempts', 'Customer Response', 'Call Done by', 'Action on Order', 'REMARKS', 'Ticked ID', 'Status', 'Helper'];
+  const row = buildCallRow(header, { calling_date: '2026-12-12', order_key: '11872', order_name: '#OD-11872', customer_name: 'Hari Om',
+    phone: '81151 00943', platform: 'Website', reason: 'COD Orders Confirmation', call_attempt: 'Call Attempt 1',
+    customer_response: 'confirmed the order', call_done_by: 'Bhoomi', action: 'Processed', status: 'Done' }, 8351);
+  assert.equal(row.length, 15); // stops at Status, leaves "Helper" alone
+  assert.equal(JSON.stringify(row.slice(0, 5)), JSON.stringify([8351, '12-Dec-2026', '#OD-11872', 'Hari Om', '81151 00943']));
+  assert.equal(row[11], 'Processed');
+  assert.equal(row[14], 'Done');
+  assert.equal(sheetDate('2026-01-05'), '5-Jan-2026');
 });
