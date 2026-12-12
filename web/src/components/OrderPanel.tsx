@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { admin, db } from '../api';
 import { Icon } from './Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
-import { productName, useMasterNames } from './OrderTags';
+import { isAisensyConfirmedTag, productName, useMasterNames } from './OrderTags';
 
 type OrderRow = {
   order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; tags: string[] | null;
@@ -186,7 +186,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
             <section className="op-sec">
               <h3>Shopify tags</h3>
               <div className="op-tags">
-                {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : /aisensy/i.test(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : /aisensy/i.test(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
+                {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : isAisensyConfirmedTag(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : isAisensyConfirmedTag(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
               </div>
               <div className="op-kv">
                 <span>Payment</span><b>{o.financial_status ?? '—'}</b>

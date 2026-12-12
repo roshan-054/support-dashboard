@@ -16,5 +16,6 @@
   "20261212010000_call_settings.sql",
   "20261212020000_call_undo_customers.sql",
   "20261212030000_order_email.sql",
-  "20261212040000_customer_outcomes.sql"
+  "20261212040000_customer_outcomes.sql",
+  "20261212050000_aisensy_confirmed_strict.sql"
 ]
