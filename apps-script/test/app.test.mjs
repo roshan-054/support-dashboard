@@ -171,3 +171,9 @@ test('undone call -> its row in the call sheet', () => {
   assert.equal(findCallRow(header, values, { ...e, action: 'Hold' }), null);
   assert.equal(findCallRow(header, [[1, '12-Dec-2026', 'OD-11986', 'Prince', 'Cancelled']], { order_key: '11986', order_name: '#OD-11986', calling_date: '2026-12-12', call_done_by: 'Prince', action: 'Cancelled', sheet_row: 3 }), 3);
 });
+
+test('customer email only when Shopify sent it', () => {
+  const base = { name: '#OD-2', id: 'gid://shopify/Order/2', createdAt: '2026-12-10T05:00:00Z', tags: [], paymentGatewayNames: ['COD'], shippingAddress: {}, customer: {} };
+  assert.equal(mapOrder({ ...base, email: ' Hari@Example.com ' }, true, false, false).email, 'hari@example.com');
+  assert.ok(!('email' in mapOrder(base, true, false, false)));
+});

@@ -23,6 +23,7 @@ const PATHS: Record<string, string> = {
   expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
   shrink: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
   x: 'M18 6L6 18M6 6l12 12',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
   undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3',
   pin: 'M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
