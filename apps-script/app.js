@@ -621,6 +621,50 @@ var DashboardApp = function (config) {
     }
   }
 
+  /** Returned orders first: fetch their address and SKUs from Shopify by order name, 50 at a time (fast, so the
+   *  Returns page fills within a run or two). Orders still missing an address are retried every 30 minutes. */
+  function fillReturnOrders(maxMillis) {
+    var withAddr = addressReady(), withItems = itemsReady();
+    if (!withAddr && !withItems) return props.getProperty('SHOPIFY_NO_ADDRESS') === '1' ? 'Shopify app cannot read shipping addresses' : 'database not ready';
+    if (Date.now() - Number(props.getProperty('RETURNS_FILL_AT') || 0) < 30 * 60000) return 'checked recently';
+    var started = Date.now();
+    var keys = {};
+    for (var off = 0; ; off += 1000) {
+      var part = rest('get', 'returns?select=order_key&order_key=not.is.null&order=order_key&limit=1000&offset=' + off, null, 'return=representation') || [];
+      part.forEach(function (r) { keys[r.order_key] = true; });
+      if (part.length < 1000) break;
+    }
+    var list = Object.keys(keys), todo = [];
+    var missing = withAddr ? 'pincode=is.null' : 'skus=is.null';
+    for (var i = 0; i < list.length; i += 150) {
+      var got = rest('get', 'orders?select=order_name&' + missing + '&order_key=in.(' + list.slice(i, i + 150).map(encodeURIComponent).join(',') + ')', null, 'return=representation') || [];
+      got.forEach(function (o) { todo.push(o.order_name); });
+    }
+    var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
+    var query = 'query($q: String!) { orders(first: 50, query: $q) { nodes { ' + orderFields(includeCustomer, withAddr, withItems) + ' } } }';
+    var token = shopifyToken(), done = 0;
+    for (var j = 0; j < todo.length && Date.now() - started < maxMillis; j += 50) {
+      var q = todo.slice(j, j + 50).map(function (n) { return 'name:"' + String(n).replace(/"/g, '') + '"'; }).join(' OR ');
+      var json;
+      try {
+        json = shopifyQuery(token, query, { q: q });
+      } catch (e) {
+        if (withAddr && /shippingAddress|access|approved/i.test(e.message)) {
+          props.setProperty('SHOPIFY_NO_ADDRESS', '1');
+          setState('shopify:returns', { message: 'Error: the Shopify app is not allowed to read shipping addresses' });
+          return 'Shopify app cannot read shipping addresses';
+        }
+        throw e;
+      }
+      var rows = json.data.orders.nodes.map(function (n) { return mapOrder(n, includeCustomer, withAddr, withItems); }).filter(Boolean);
+      if (rows.length) rest('post', 'orders?on_conflict=order_key', rows, 'resolution=merge-duplicates,return=minimal');
+      done += rows.length;
+    }
+    if (done >= todo.length || todo.length === 0) props.setProperty('RETURNS_FILL_AT', String(Date.now()));
+    setState('shopify:returns', { rows: done, message: todo.length ? done + ' of ' + todo.length + ' returned orders updated' : 'ok' });
+    return done + ' of ' + todo.length + ' returned orders';
+  }
+
   /** One pass over the last 120 days of orders (by created date) so older orders get their city, state, pincode and SKUs. */
   function backfillAddresses(maxMillis) {
     var withAddr = addressReady(), withItems = itemsReady();
@@ -677,6 +721,10 @@ var DashboardApp = function (config) {
       if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > 60000) {
         try { out.shopify = syncShopify(Math.max(30000, 280000 - (Date.now() - started))); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
         var left = 300000 - (Date.now() - started);
+        if (left > 60000) {
+          try { out.returnOrders = fillReturnOrders(left - 45000); } catch (e) { out.returnOrders = 'Error: ' + e.message; console.error(e); }
+          left = 300000 - (Date.now() - started);
+        }
         if (left > 60000) {
           try { out.addresses = backfillAddresses(left - 45000); } catch (e) { out.addresses = 'Error: ' + e.message; console.error(e); }
         }

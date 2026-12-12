@@ -141,7 +141,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
         <div className="compact">
         <DataTable
           title="Returns by area"
-          subtitle={haveAddr ? `From the Shopify shipping address. Pincodes with ${HIGH_RTO_MIN} or more returns in this range are marked High RTO.` : 'City, state and pincode appear once the Shopify sync has stored shipping addresses (within about an hour).'}
+          subtitle={haveAddr ? `From the Shopify shipping address. Pincodes with ${HIGH_RTO_MIN} or more returns in this range are marked High RTO.` : 'City, state and pincode fill in from Shopify within a few minutes. If this stays Unknown, check Settings › Data sync.'}
           chips={(['state', 'city', 'pincode'] as AreaMode[]).map((m) => (
             <button key={m} className={`chip${areaMode === m ? ' on' : ''}`} onClick={() => setAreaMode(m)}>{m === 'state' ? 'State' : m === 'city' ? 'City' : 'Pincode'}</button>
           ))}
