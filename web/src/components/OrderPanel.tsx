@@ -1,0 +1,179 @@
+import { useEffect, useState } from 'react';
+import { db } from '../api';
+import { Icon } from './Icon';
+import { fmtDate, fmtPhone, fmtWhen } from '../lib';
+import { productName, useMasterNames } from './OrderTags';
+
+type OrderRow = {
+  order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; tags: string[] | null;
+  financial_status: string | null; fulfillment_status: string | null; cancelled_at: string | null;
+  customer_name?: string | null; phone?: string | null; address?: string | null; city?: string | null; state?: string | null;
+  pincode?: string | null; skus?: string[] | null;
+};
+type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean };
+type Call = { when: string; by: string | null; action: string | null; response: string | null; attempt: string | null; remark: string | null; source: 'dashboard' | 'sheet'; undone?: boolean };
+
+/** Customer flags from their order history (same mobile number). */
+export type CustomerHistory = { orders: number; returns: number; cancelled: number };
+export function customerFlag(h: CustomerHistory | undefined): { label: string; tone: 'bad' | 'info'; title: string } | null {
+  if (!h) return null;
+  if (h.returns >= 2 || (h.returns >= 1 && h.orders >= 2)) {
+    return { label: 'Suspicious', tone: 'bad', title: `${h.orders} orders, ${h.returns} returned${h.cancelled ? `, ${h.cancelled} cancelled` : ''}` };
+  }
+  if (h.orders >= 2) return { label: 'Repeat customer', tone: 'info', title: `${h.orders} orders, none returned` };
+  return null;
+}
+
+export function CustomerFlag({ h }: { h: CustomerHistory | undefined }) {
+  const f = customerFlag(h);
+  if (!f || !h) return null;
+  return (
+    <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cd-flag`} title={f.title}>
+      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.label}
+      <span className="cd-flag-n">{f.tone === 'bad' ? `${h.returns}/${h.orders}` : `×${h.orders}`}</span>
+    </span>
+  );
+}
+
+/** Slide-in panel with everything about one order: customer, phone, address, Shopify tags, products, the customer's
+ *  other orders and every call for this order. */
+export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string; onClose: () => void; onLogCall?: () => void }) {
+  const [o, setO] = useState<OrderRow | null | undefined>(undefined);
+  const [past, setPast] = useState<PastOrder[] | null>(null);
+  const [calls, setCalls] = useState<Call[] | null>(null);
+  const [returned, setReturned] = useState<{ return_date: string | null; status: string | null; remark: string | null } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const master = useMasterNames();
+
+  useEffect(() => {
+    let alive = true;
+    setO(undefined); setPast(null); setCalls(null); setReturned(null);
+    (async () => {
+      let r = await db().from('orders').select('*').eq('order_key', orderKey).maybeSingle();
+      if (r.error) r = await db().from('orders').select('order_key,order_name,order_date,payment_type,total,tags,financial_status,fulfillment_status,cancelled_at').eq('order_key', orderKey).maybeSingle();
+      if (alive) setO((r.data as OrderRow) ?? null);
+    })();
+    db().rpc('customer_orders', { p_key: orderKey }).then(({ data, error }) => alive && setPast(error ? [] : (data as PastOrder[]) ?? []));
+    db().from('returns').select('return_date,status,remark').eq('order_key', orderKey).limit(1).then(({ data }) => alive && setReturned((data?.[0] as never) ?? null));
+    Promise.all([
+      db().from('call_entries').select('*').eq('order_key', orderKey).order('id', { ascending: false }),
+      db().from('cs_calls').select('row_num,calling_date,call_done_by,action,customer_response,call_attempt,remarks').eq('order_key', orderKey).order('row_num', { ascending: false }),
+    ]).then(([a, b]) => {
+      if (!alive) return;
+      const mine: Call[] = ((a.data ?? []) as { created_at: string; call_done_by: string | null; action: string | null; customer_response: string | null; call_attempt: string | null; remarks: string | null; undone_at?: string | null; sheet_row: number | null }[])
+        .map((e) => ({ when: e.created_at, by: e.call_done_by, action: e.action, response: e.customer_response, attempt: e.call_attempt, remark: e.remarks, source: 'dashboard', undone: !!e.undone_at }));
+      // sheet rows that the dashboard wrote are already in the list above
+      const sheet: Call[] = ((b.data ?? []) as { calling_date: string | null; call_done_by: string | null; action: string | null; customer_response: string | null; call_attempt: string | null; remarks: string | null }[])
+        .filter((c) => !mine.some((m) => !m.undone && m.action === c.action && m.by === c.call_done_by && m.when.slice(0, 10) === c.calling_date))
+        .map((c) => ({ when: c.calling_date ?? '', by: c.call_done_by, action: c.action, response: c.customer_response, attempt: c.call_attempt, remark: c.remarks, source: 'sheet' }));
+      setCalls([...mine, ...sheet].sort((x, y) => (y.when > x.when ? 1 : y.when < x.when ? -1 : 0)));
+    }, () => alive && setCalls([]));
+    return () => { alive = false; };
+  }, [orderKey]);
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+
+  const phone = fmtPhone(o?.phone);
+  const others = (past ?? []).filter((p) => p.order_key !== orderKey);
+  const hist: CustomerHistory | undefined = past && past.length ? { orders: past.length, returns: past.filter((p) => p.returned).length, cancelled: past.filter((p) => p.cancelled).length } : undefined;
+  const products = o ? [...new Set((o.skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))] : [];
+  const place = o ? [o.city, o.state, o.pincode].filter(Boolean).join(', ') : '';
+
+  return (
+    <>
+      <div className="card-backdrop light" onClick={onClose} />
+      <aside className="card order-panel" role="dialog" aria-modal="true" aria-label={`Order ${o?.order_name ?? orderKey}`}>
+        <header className="op-head">
+          <div>
+            <div className="op-id">{o?.order_name ?? `#${orderKey}`}
+              {o ? <span className={`cd-pay ${o.payment_type === 'COD' ? 'cod' : 'pre'}`}>{o.payment_type}</span> : null}
+            </div>
+            <div className="op-sub">
+              {o ? <>Ordered {fmtDate(o.order_date)}{o.total != null ? <> · <b>₹{Math.round(o.total).toLocaleString('en-IN')}</b></> : null}{o.cancelled_at ? <> · <span className="tag tag-bad">Cancelled</span></> : null}</> : o === null ? 'Not found in Shopify data' : 'Loading…'}
+            </div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+        </header>
+
+        {o ? (
+          <div className="op-body">
+            <section className="op-sec">
+              <div className="op-cust">
+                <span className="op-name">{o.customer_name || 'Customer name not synced'}</span>
+                <CustomerFlag h={hist} />
+              </div>
+              {phone ? (
+                <div className="op-phone">
+                  <a href={`tel:${phone.tel}`} className="op-call"><Icon name="phone" size={13} /> {phone.text}</a>
+                  <button className="icon-btn" title="Copy number" onClick={() => { navigator.clipboard?.writeText(phone.text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+                    <Icon name={copied ? 'check' : 'copy'} size={13} />
+                  </button>
+                  <a className="op-wa" href={`https://wa.me/${phone.tel.replace('+', '')}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                </div>
+              ) : <div className="muted">No phone number</div>}
+              <div className="op-addr">
+                <Icon name="pin" size={14} />
+                <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">Address not synced yet</span>}</span>
+              </div>
+            </section>
+
+            <section className="op-sec">
+              <h3>Shopify tags</h3>
+              <div className="op-tags">
+                {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : /aisensy/i.test(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : /aisensy/i.test(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
+              </div>
+              <div className="op-kv">
+                <span>Payment</span><b>{o.financial_status ?? '—'}</b>
+                <span>Fulfilment</span><b>{o.fulfillment_status ?? '—'}</b>
+                {returned ? <><span>Returned</span><b className="bad">{fmtDate(returned.return_date)}{returned.status ? ` · ${returned.status}` : ''}</b></> : null}
+              </div>
+            </section>
+
+            {products.length ? (
+              <section className="op-sec">
+                <h3>Products</h3>
+                <ul className="op-list">{products.map((p) => <li key={p}>{p}</li>)}</ul>
+              </section>
+            ) : null}
+
+            <section className="op-sec">
+              <h3>Customer history {hist ? <span className="muted">· {hist.orders} order{hist.orders === 1 ? '' : 's'}, {hist.returns} returned</span> : null}</h3>
+              {past === null ? <div className="muted">Loading…</div> : !others.length ? <div className="muted">{o.phone ? 'First order from this number.' : 'Needs the phone number to match orders.'}</div> : (
+                <ul className="op-orders">
+                  {others.slice(0, 12).map((p) => (
+                    <li key={p.order_key}>
+                      <span>{p.order_name}</span>
+                      <span className="muted">{fmtDate(p.order_date)}</span>
+                      <span className="muted">{p.payment_type}</span>
+                      <span>{p.total != null ? `₹${Math.round(p.total).toLocaleString('en-IN')}` : ''}</span>
+                      {p.returned ? <span className="tag tag-bad">Returned</span> : p.cancelled ? <span className="tag tag-warn">Cancelled</span> : <span />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="op-sec">
+              <h3>Calls for this order</h3>
+              {calls === null ? <div className="muted">Loading…</div> : !calls.length ? <div className="muted">No calls yet.</div> : (
+                <ol className="op-calls">
+                  {calls.map((c, i) => (
+                    <li key={i} className={c.undone ? 'undone' : ''}>
+                      <div><b>{c.action ?? 'Call'}</b>{c.undone ? <span className="tag tag-warn">Undone</span> : null}<span className="muted"> · {c.source === 'dashboard' ? fmtWhen(c.when) : fmtDate(c.when)}{c.by ? ` · ${c.by}` : ''}</span></div>
+                      {c.response || c.remark || c.attempt ? <div className="muted">{[c.attempt, c.response, c.remark].filter(Boolean).join(' · ')}</div> : null}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </div>
+        ) : null}
+        {onLogCall ? <footer className="op-foot"><button className="cd-log" onClick={onLogCall}><Icon name="phone" size={13} /> Log call</button></footer> : null}
+      </aside>
+    </>
+  );
+}

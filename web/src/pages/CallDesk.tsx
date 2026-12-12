@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { AISENSY_CONFIRMED, db, loadDrillCached, type DashboardData, type DrillOrder, type Staff } from '../api';
 import { DataTable, NOT_ATTEMPTED, Tag } from '../components/Table';
 import { Icon } from '../components/Icon';
-import { fmtDate, fmtWhen } from '../lib';
+import { fmtDate, fmtPhone, fmtWhen } from '../lib';
+import { OrderFlags, orderFlags } from '../components/OrderTags';
+import { CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
 import { useCallOptions, type CallOptions } from '../callOptions';
 
 // Callers, actions, reasons and responses come from Settings > Make calls (defaults: the call sheet's own lists).
@@ -10,12 +12,15 @@ import { useCallOptions, type CallOptions } from '../callOptions';
 export type CallEntry = {
   id: number; order_key: string; order_name: string | null; calling_date: string; reason: string | null; call_attempt: string | null;
   customer_response: string | null; call_done_by: string | null; action: string | null; remarks: string | null; status: string | null;
-  created_at: string; sheet_row: number | null; sheet_error: string | null;
+  created_at: string; sheet_row: number | null; sheet_error: string | null; customer_name?: string | null; phone?: string | null;
+  undone_at?: string | null; sheet_removed_at?: string | null;
 };
-type Customer = { customer_name: string | null; phone: string | null; total: number | null };
-type Queue = 'todo' | 'review' | 'today' | 'all';
+type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
+type Queue = 'todo' | 'review' | 'today' | 'all' | 'log';
+type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr';
 type Row = DrillOrder & {
   customer: string; phone: string; amount: number | null; status: string; attempts: string; last: string; entry?: CallEntry;
+  flags: string; hist?: CustomerHistory; tags: string[];
 };
 
 const AVATAR = ['#2563eb', '#16a34a', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#dc2626', '#65a30d'];
@@ -50,6 +55,11 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [queue, setQueue] = useState<Queue>('todo');
   const [codOnly, setCodOnly] = useState(true);
   const [open, setOpen] = useState<Row | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const [flag, setFlag] = useState<Flag>('all');
+  const [history, setHistory] = useState<Map<string, CustomerHistory>>(new Map());
+  const [undoing, setUndoing] = useState<number | null>(null);
+  const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [tableReady, setTableReady] = useState(true);
   const options = useCallOptions();
@@ -87,7 +97,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     const list = keys.split(',');
     const chunks: string[][] = [];
     for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
-    Promise.all(chunks.map((c) => db().from('orders').select('order_key,customer_name,phone,total').in('order_key', c))).then((res) => {
+    Promise.all(chunks.map((c) => db().from('orders').select('order_key,customer_name,phone,total,tags').in('order_key', c))).then((res) => {
       if (!alive) return;
       const m = new Map<string, Customer>();
       for (const r of res) for (const x of (r.data ?? []) as ({ order_key: string } & Customer)[]) m.set(x.order_key, x);
@@ -96,9 +106,27 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     return () => { alive = false; };
   }, [keys]);
 
+  // how many orders and returns each customer has in total (matched by mobile number)
+  useEffect(() => {
+    if (!keys) return;
+    let alive = true;
+    const list = keys.split(',');
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += 300) chunks.push(list.slice(i, i + 300));
+    Promise.all(chunks.map((c) => db().rpc('customer_history', { p_keys: c }))).then((res) => {
+      if (!alive) return;
+      const m = new Map<string, CustomerHistory>();
+      for (const r of res) for (const x of (r.data ?? []) as { order_key: string; orders_total: number; returns_total: number; cancelled_total: number }[]) {
+        m.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total });
+      }
+      setHistory(m);
+    }, () => {});
+    return () => { alive = false; };
+  }, [keys, entries.length]);
+
   const latestEntry = useMemo(() => {
     const m = new Map<string, CallEntry>();
-    for (const e of entries) if (!m.has(e.order_key)) m.set(e.order_key, e); // entries are newest first
+    for (const e of entries) if (!e.undone_at && !m.has(e.order_key)) m.set(e.order_key, e); // entries are newest first
     return m;
   }, [entries]);
 
@@ -110,6 +138,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       const useEntry = e && (!o.calling_date || e.calling_date >= o.calling_date);
       const c = customers.get(o.order_key);
       const status = useEntry ? e!.action ?? '' : o.cs_action ?? (o.aisensy ? AISENSY_CONFIRMED : '');
+      const hist = history.get(o.order_key);
+      const tags = c?.tags ?? [];
+      const flags = [customerFlag(hist)?.label, ...orderFlags(tags).filter((f) => f.tone === 'bad').map((f) => f.label)].filter(Boolean).join(', ');
       return {
         ...o,
         customer: c?.customer_name ?? '',
@@ -119,8 +150,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         attempts: (useEntry ? e!.call_attempt : o.call_attempt) ?? '',
         last: useEntry ? `${fmtDate(e!.calling_date)} · ${e!.call_done_by ?? ''}` : o.calling_date ? `${fmtDate(o.calling_date)} · ${o.call_done_by ?? ''}` : '',
         entry: useEntry ? e : undefined,
+        flags, hist, tags,
       };
-    }), [orders, codOnly, latestEntry, customers]);
+    }), [orders, codOnly, latestEntry, customers, history]);
 
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();
@@ -129,8 +161,22 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     if (q === 'today') return (r.entry?.calling_date ?? r.calling_date) === today;
     return true;
   };
-  const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: rows.length };
-  const shown = rows.filter((r) => inQueue(r, queue));
+  const logged = entries.filter((e) => e.created_at.slice(0, 10) <= `${data.range.to}`);
+  const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: rows.length, log: logged.filter((e) => !e.undone_at).length };
+  const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
+  const inList = rows.filter((r) => inQueue(r, queue === 'log' ? 'all' : queue));
+  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length };
+  const shown = inList.filter((r) => hasFlag(r, flag));
+
+  async function undo(e: CallEntry) {
+    setUndoing(e.id);
+    const { data: u, error } = await db().rpc('undo_call', { p_id: e.id });
+    setUndoing(null);
+    if (error) { setNote({ ok: false, text: `Could not undo: ${error.message}` }); return; }
+    setEntries((cur) => cur.map((x) => (x.id === e.id ? { ...x, ...(u as CallEntry) } : x)));
+    if (lastSaved?.id === e.id) setLastSaved(null);
+    setNote({ ok: true, text: `Undone: ${e.order_name ?? e.order_key} (${e.action ?? 'call'}) is back in the list.${e.sheet_row ? ' Its row is removed from the call sheet within a minute.' : ''}` });
+  }
   const todayRows = rows.filter((r) => inQueue(r, 'today'));
   const todayStats = {
     confirmed: todayRows.filter((r) => /process|confirm/i.test(r.status)).length,
@@ -141,13 +187,20 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   return (
     <>
       {!tableReady ? <p className="banner warn">Make calls needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}
-      {note ? <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role="status">{note.text}<button className="link" onClick={() => setNote(null)} aria-label="Close"><Icon name="x" size={12} /></button></div> : null}
+      {note ? (
+        <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role="status">
+          <span className="cd-note">{note.text}</span>
+          {lastSaved && !lastSaved.undone_at ? <button className="cd-undo" onClick={() => undo(lastSaved)} disabled={undoing === lastSaved.id}><Icon name="undo" size={12} /> {undoing === lastSaved.id ? 'Undoing…' : 'Undo'}</button> : null}
+          <button className="link" onClick={() => { setNote(null); setLastSaved(null); }} aria-label="Close"><Icon name="x" size={12} /></button>
+        </div>
+      ) : null}
       <div className="cd-tiles" role="tablist" aria-label="Call queues">
         {([
           ['todo', 'To call', 'Not called yet', 'blue', 'phone'],
           ['review', 'Follow up', 'Under review, hold, follow up', 'amber', 'refresh'],
           ['today', 'Called today', `${todayStats.confirmed} confirmed · ${todayStats.cancelled} cancelled`, 'green', 'check'],
           ['all', 'All orders', codOnly ? 'COD orders in this range' : 'Every order in this range', 'grey', 'box'],
+          ['log', 'Logged calls', 'Calls saved here · undo', 'violet', 'history'],
         ] as [Queue, string, string, string, string][]).map(([q, label, sub, tone, icon]) => (
           <button key={q} role="tab" aria-selected={queue === q} className={`cd-tile cd-${tone}${queue === q ? ' on' : ''}`} onClick={() => setQueue(q)}>
             <span className="cd-ico"><Icon name={icon} size={18} /></span>
@@ -159,28 +212,72 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           </button>
         ))}
       </div>
+      {queue === 'log' ? (
+        <DataTable
+          title="Logged calls"
+          subtitle="Every call saved on this page in this range, newest first. Undo takes the call back: the order returns to its list and the row is removed from the call sheet."
+          rows={logged as (CallEntry & Record<string, unknown>)[]}
+          resetPageOn={`${rangeKey}|log`}
+          search
+          pageSize={50}
+          empty={tableReady ? 'No calls logged here in this range yet.' : 'Waiting for the database update.'}
+          csvName="logged-calls.csv"
+          rowClass={(e) => (e.undone_at ? 'cd-row-undone' : undefined)}
+          cols={[
+            { key: 'created_at', label: 'Saved', render: (e) => fmtWhen(e.created_at) },
+            { key: 'order_name', label: 'Order ID', render: (e) => <button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button>, csv: (e) => e.order_name ?? e.order_key },
+            { key: 'customer_name', label: 'Customer', render: (e) => (
+              <span className="cd-who">
+                <span className="cd-name">{e.customer_name || '—'}</span>
+                {fmtPhone(e.phone) ? <span className="cd-phone muted">{fmtPhone(e.phone)!.text}</span> : null}
+              </span>
+            ), csv: (e) => [e.customer_name, fmtPhone(e.phone)?.text].filter(Boolean).join(' · ') },
+            { key: 'action', label: 'Action', render: (e) => <Tag value={e.action} /> },
+            { key: 'customer_response', label: 'Response', render: (e) => e.customer_response || '—' },
+            { key: 'call_done_by', label: 'By', render: (e) => e.call_done_by || '—' },
+            { key: 'sheet_row', label: 'Sheet', sum: false, render: (e) => (
+              e.undone_at ? (e.sheet_removed_at || !e.sheet_row ? <span className="tag tag-warn" title={e.sheet_error ?? ''}>Undone{e.sheet_error ? ' · check sheet' : ''}</span> : <span className="tag tag-warn">Removing from sheet…</span>)
+                : e.sheet_row ? <span className="tag tag-good" title={`Row ${e.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn">Adding…</span>
+            ), csv: (e) => (e.undone_at ? 'Undone' : e.sheet_row ? `Row ${e.sheet_row}` : 'Pending') },
+            { key: 'id', label: '', sum: false, render: (e) => (e.undone_at ? <span className="muted">Undone {fmtWhen(e.undone_at)}</span> : (
+              <button className="cd-undo" onClick={() => undo(e)} disabled={undoing === e.id}><Icon name="undo" size={12} /> {undoing === e.id ? 'Undoing…' : 'Undo'}</button>
+            )), csv: () => '' },
+          ]}
+        />
+      ) : (
       <DataTable
         title="Orders to call"
         subtitle={`Orders placed in this range. Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
-        chips={<label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
+        chips={<>
+          <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>
+          <span className="cd-flagbar" role="group" aria-label="Customer flags">
+            {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr]] as [Flag, string, number][]).map(([k, label, n]) => (
+              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)}>{label}<span className="cd-fn">{n}</span></button>
+            ))}
+          </span>
+        </>}
         rows={shown as (Row & Record<string, unknown>)[]}
-        resetPageOn={`${rangeKey}|${queue}|${codOnly}`}
+        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}`}
+        rowClass={(r) => (/Suspicious/.test(r.flags) ? 'cd-row-sus' : undefined)}
         search
         pageSize={50}
         empty={orders === null ? 'Loading orders…' : queue === 'todo' ? 'Nothing left to call in this range.' : 'No orders here.'}
         csvName="call-desk.csv"
         cols={[
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order">{r.order_name}<span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
               <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
               <span className="cd-who">
                 <span className="cd-name">{r.customer || 'Unknown customer'}</span>
-                {r.phone ? <a className="cd-phone" href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}><Icon name="phone" size={11} /> {r.phone}</a> : <span className="cd-phone muted">No phone</span>}
+                {fmtPhone(r.phone) ? <a className="cd-phone" href={`tel:${fmtPhone(r.phone)!.tel}`}><Icon name="phone" size={11} /> {fmtPhone(r.phone)!.text}</a> : <span className="cd-phone muted">No phone</span>}
               </span>
             </span>
-          ), csv: (r) => [r.customer, r.phone].filter(Boolean).join(' · ') },
+          ), csv: (r) => [r.customer, fmtPhone(r.phone)?.text].filter(Boolean).join(' · ') },
+          { key: 'flags', label: 'Flags', sum: false, render: (r) => (
+            <span className="cd-flags"><CustomerFlag h={r.hist} /><OrderFlags tags={r.tags.filter((t) => /address/i.test(t))} /></span>
+          ), csv: (r) => r.flags },
           { key: 'amount', label: 'Amount', num: true, sum: false, render: (r) => (r.amount == null ? '—' : `₹${Math.round(r.amount).toLocaleString('en-IN')}`) },
           { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => r.status || NOT_ATTEMPTED },
           { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
@@ -189,6 +286,14 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
         ]}
       />
+      )}
+      {panel ? (
+        <OrderPanel
+          orderKey={panel}
+          onClose={() => setPanel(null)}
+          onLogCall={rows.some((r) => r.order_key === panel) ? () => { setOpen(rows.find((r) => r.order_key === panel)!); setPanel(null); } : undefined}
+        />
+      ) : null}
       {open ? (
         <LogCall
           row={open}
@@ -198,6 +303,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           onSaved={(e) => {
             setEntries((cur) => [e, ...cur.filter((x) => x.id !== e.id)]);
             setOpen(null);
+            setLastSaved(e);
             setNote({ ok: true, text: `Saved ${e.order_name ?? e.order_key}: ${e.action ?? 'call logged'}. It goes into the call sheet within a minute.` });
           }}
         />
@@ -237,7 +343,7 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
     setErr('');
     localStorage.setItem('calldesk.caller', f.call_done_by);
     const { data, error } = await db().rpc('log_call', {
-      p: { ...f, customer_response: f.customer_response || (f.action === 'Processed' ? 'confirmed the order' : ''), order_key: row.order_key, order_name: row.order_name, customer_name: row.customer, phone: row.phone },
+      p: { ...f, customer_response: f.customer_response || (f.action === 'Processed' ? 'confirmed the order' : ''), order_key: row.order_key, order_name: row.order_name, customer_name: row.customer, phone: fmtPhone(row.phone)?.text ?? row.phone },
     });
     setBusy(false);
     if (error) { setErr(error.message); return; }
@@ -264,8 +370,8 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
           <div className="card-tools"><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button></div>
         </header>
         {row.phone ? (
-          <a className="cd-callbar" href={`tel:${row.phone.replace(/[^\d+]/g, '')}`}>
-            <Icon name="phone" size={16} /> Call {row.phone}
+          <a className="cd-callbar" href={`tel:${fmtPhone(row.phone)!.tel}`}>
+            <Icon name="phone" size={16} /> Call {fmtPhone(row.phone)!.text}
             <span className="cd-callbar-sub">{row.attempts ? `Last: ${row.attempts}${row.last ? ' · ' + row.last : ''}` : 'First call for this order'}</span>
           </a>
         ) : null}
