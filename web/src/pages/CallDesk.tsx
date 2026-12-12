@@ -227,7 +227,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       setHistory(m);
     }, () => {});
     return () => { alive = false; };
-  }, [keys, entries.length]);
+  }, [keys]); // a new call does not change order history, so no reload per call
 
   const latestEntry = useMemo(() => {
     const m = new Map<string, CallEntry>();
