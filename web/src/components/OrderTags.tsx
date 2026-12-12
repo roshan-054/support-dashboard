@@ -24,12 +24,18 @@ export function useOrderTags(keys: (string | null | undefined)[]) {
   return tags;
 }
 
+/** A Shopify tag that says AiSensy confirmed the order ("AiSensy_COD_Confirmed"), not one that only says a
+ *  confirmation was sent, is pending, failed or was refused. */
+export function isAisensyConfirmedTag(t: string) {
+  return /aisensy/i.test(t) && /confirmed/i.test(t) && !/not|unconfirm|cancel|fail|pending|reject|sent|declin/i.test(t);
+}
+
 /** The tags that matter for support: bad address and AiSensy confirmation. */
 export function orderFlags(tags: string[] | undefined): { label: string; tone: 'bad' | 'good'; raw: string }[] {
   const out: { label: string; tone: 'bad' | 'good'; raw: string }[] = [];
   const bad = (tags ?? []).find((t) => /address/i.test(t));
   if (bad) out.push({ label: 'Bad address', tone: 'bad', raw: bad });
-  const ai = (tags ?? []).find((t) => /aisensy/i.test(t) && /confirm/i.test(t));
+  const ai = (tags ?? []).find(isAisensyConfirmedTag);
   if (ai) out.push({ label: 'AiSensy confirmed', tone: 'good', raw: ai });
   return out;
 }

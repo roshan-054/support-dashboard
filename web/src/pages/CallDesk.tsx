@@ -3,7 +3,7 @@ import { AISENSY_CONFIRMED, admin, db, loadDrillCached, peekDrill, forgetDrill, 
 import { DataTable, NOT_ATTEMPTED, Tag } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
-import { OrderFlags, orderFlags } from '../components/OrderTags';
+import { OrderFlags, isAisensyConfirmedTag, orderFlags } from '../components/OrderTags';
 import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
 import { useCallOptions, type CallOptions } from '../callOptions';
 
@@ -105,7 +105,7 @@ function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; 
           {hits.map((h) => {
             const ph = fmtPhone(h.phone);
             const e = latest.get(h.order_key);
-            const ai = (h.tags ?? []).some((t) => /aisensy/i.test(t) && /confirm/i.test(t));
+            const ai = (h.tags ?? []).some(isAisensyConfirmedTag);
             return (
               <div key={h.order_key} className="cd-find-row">
                 <button className="cd-oid" onClick={() => { toRow(h); onOpen(h.order_key); }}>{h.order_name}</button>
@@ -361,7 +361,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
             { key: 'customer_response', label: 'Response', render: (e) => e.customer_response || '—' },
             { key: 'call_done_by', label: 'By', render: (e) => e.call_done_by || '—' },
             { key: 'sheet_row', label: 'Sheet', sum: false, render: (e) => (
-              e.undone_at ? (e.sheet_removed_at || !e.sheet_row ? <span className="tag tag-warn" title={e.sheet_error ?? ''}>Undone{e.sheet_error ? ' · check sheet' : ''}</span> : <span className="tag tag-warn">Removing from sheet…</span>)
+              e.undone_at ? (e.sheet_removed_at || !e.sheet_row ? <span className="tag tag-none" title={e.sheet_error ? 'The row was already gone from the call sheet' : 'Row removed from the call sheet'}>Undone · not in sheet</span> : <span className="tag tag-warn">Removing from sheet…</span>)
                 : e.sheet_row ? <span className="tag tag-good" title={`Row ${e.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn">Adding…</span>
             ), csv: (e) => (e.undone_at ? 'Undone' : e.sheet_row ? `Row ${e.sheet_row}` : 'Pending') },
             { key: 'id', label: '', sum: false, render: (e) => (e.undone_at ? <span className="muted">Undone {fmtWhen(e.undone_at)}</span> : (
