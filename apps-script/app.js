@@ -1319,7 +1319,7 @@ var DashboardApp = function (config) {
       var name = (have[0] && have[0].order_name) || key;
       var token = shopifyToken();
       var q = 'name:"' + String(name).replace(/"/g, '') + '"';
-      var base = 'id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus paymentGatewayNames tags totalPriceSet { shopMoney { amount } }';
+      var base = 'id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus paymentGatewayNames tags totalPriceSet { shopMoney { amount } } lineItems(first: 30) { nodes { sku title quantity } }';
       var json, blocked = [];
       try {
         json = shopifyQuery(token, '{ orders(first: 1, query: ' + JSON.stringify(q) + ') { nodes { ' + base + ' email shippingAddress { name phone address1 address2 city province zip } customer { displayName phone } } } }', {});
@@ -1341,7 +1341,14 @@ var DashboardApp = function (config) {
       var address = [s.address1, s.address2].filter(function (x) { return x && String(x).trim(); }).join(', ') || null;
       var out = { address: address, email: n.email ? String(n.email).trim().toLowerCase() : null, city: s.city || null, state: s.province || null,
         pincode: s.zip ? String(s.zip).replace(/\s+/g, '') : null, customer_name: s.name || c.displayName || null, phone: s.phone || c.phone || null, blocked: blocked };
+      out.items = ((n.lineItems && n.lineItems.nodes) || []).map(function (x) {
+        return { sku: x.sku ? String(x.sku).trim() : null, title: x.title || null, qty: Number(x.quantity) || 1 };
+      });
       ['address', 'email', 'city', 'state', 'pincode', 'customer_name', 'phone'].forEach(function (k) { if (out[k]) row[k] = out[k]; });
+      if (out.items.length) {
+        // products with quantity; the items column arrives with the complaints database update
+        try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), { items: out.items }); } catch (e) {}
+      }
       try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), row); } catch (e) {
         // the address or email column may not exist yet: save what fits
         delete row.address; delete row.email;

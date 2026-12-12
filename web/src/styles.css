@@ -1021,3 +1021,23 @@ tr:hover .cd-order button.copy-btn, .cd-order button.copy-btn:focus-visible { op
 
 .op-orders li.head { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); border-bottom: 1px solid var(--grid-line); padding-top: 0; }
 .op-orders li.head span:last-child { justify-self: end; }
+
+/* Complaints page */
+.cd-red { --c: #dc2626; }
+.cp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cp-dialog { width: min(680px, calc(100vw - 32px)); }
+.cp-dialog.cp-small { width: min(480px, calc(100vw - 32px)); }
+.cp-dialog .op-sec h4 { margin: 12px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 600; }
+.cp-fetch { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.cp-kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+.cp-kv dt { color: var(--text-2); }
+.cp-kv dd { margin: 0; }
+.cp-types { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.cp-types .chip.on { background: var(--text); color: var(--bg, #fff); border-color: var(--text); }
+.cp-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); resize: vertical; }
+.cp-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: color-mix(in oklab, #16a34a 10%, transparent); color: var(--text); font-size: 13px; }
+.cp-note .link { margin-left: auto; }
+.cp-add { white-space: nowrap; }
+.cp-st { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.cp-st button { padding: 2px 8px; font-size: 12px; }
+td .sub.cd-remark { display: block; max-width: 240px; margin-top: 2px; }
