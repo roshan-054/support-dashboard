@@ -177,3 +177,18 @@ test('customer email only when Shopify sent it', () => {
   assert.equal(mapOrder({ ...base, email: ' Hari@Example.com ' }, true, false, false).email, 'hari@example.com');
   assert.ok(!('email' in mapOrder(base, true, false, false)));
 });
+
+test('dashboard complaint -> complaints tab cells, by header name', () => {
+  ctx.Utilities = { formatDate: (d) => d.toISOString().slice(0, 16) };
+  const cells = ctx.complaintCells({ id: 7, created_at: '2026-12-12T10:00:00Z', order_key: '11970', order_name: '#OD-11970', order_date: '2026-12-10',
+    customer_name: 'S.M. Suresh', phone: '79864 00489', items: [{ sku: 'JN-1', title: 'Janeu', qty: 2 }], city: 'Pune', pincode: '411001',
+    product: 'Janeu', issue: 'Length', category: 'Quality issue', status: 'open', wh_processed: true, processed_date: '2026-12-11',
+    logistic_partner: 'Delhivery', payment_type: 'COD', total: 777 }, 'Asia/Kolkata');
+  assert.equal(cells['Complaint ID'], 'C-7');
+  assert.equal(cells['Products'], 'Janeu x 2');
+  assert.equal(cells['Issue'], 'Length');
+  assert.equal(cells['Status'], 'Not resolved');
+  assert.equal(cells['Warehouse Status'], 'Processed · 11-Dec-2026 · Delhivery');
+  assert.equal(cells['Resolved Date'], '');
+  assert.ok(ctx.COMPLAINT_HEADERS.every((h) => h === 'S.NO' || h in cells));
+});
