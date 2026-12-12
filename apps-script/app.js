@@ -1060,6 +1060,27 @@ var DashboardApp = function (config) {
     return removed + ' undone call(s) removed from the sheet';
   }
 
+  /** New code on GitHub -> used from the next run (about a minute) instead of waiting for the loader's 10-minute cache.
+   *  Uses the loader's own helpers (Code.gs is loaded in the same global scope) when they are there. */
+  function refreshCode() {
+    var now = Date.now();
+    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < 50000) return 'checked recently';
+    props.setProperty('CODE_CHECK_AT', String(now));
+    var base = typeof REPO_RAW_ === 'string' ? REPO_RAW_ : 'https://raw.githubusercontent.com/roshan-054/support-dashboard/main/';
+    var r = UrlFetchApp.fetch(base + 'apps-script/app.js?t=' + now, { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
+    if (r.getResponseCode() !== 200) return 'GitHub answered ' + r.getResponseCode();
+    var code = r.getContentText();
+    if (code.indexOf('order-dashboard-app') === -1 || code.indexOf('var DashboardApp') === -1) return 'incomplete file';
+    var sha = typeof appSha_ === 'function' ? appSha_(code) : String(code.length);
+    if (sha === props.getProperty('APP_SHA')) return 'up to date';
+    if (typeof appToCache_ === 'function') appToCache_(code);
+    else CacheService.getScriptCache().remove('app:n');
+    if (typeof appBackup_ === 'function') { try { appBackup_(code); } catch (e) { /* backup is optional */ } }
+    props.setProperty('APP_SHA', sha);
+    props.setProperty('APP_LOADED_AT', new Date().toISOString());
+    return 'new code loaded';
+  }
+
   // ---- Scheduled run -------------------------------------------------------------------------
 
   // Runs on the timer (catch-up) and, within seconds, whenever someone edits a synced sheet
@@ -1081,6 +1102,7 @@ var DashboardApp = function (config) {
         try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
+      try { out.code = refreshCode(); } catch (e) { out.code = 'Error: ' + e.message; }
       out.calls = syncCallsNow();
       do {
         props.deleteProperty('SYNC_PENDING');
@@ -1524,6 +1546,7 @@ var DashboardApp = function (config) {
     } catch (err) {
       out = { ok: false, error: String(err && err.message || err) };
     }
+    try { refreshCode(); } catch (x) { /* the next run tries again */ }
     return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
   }
 
