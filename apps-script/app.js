@@ -936,9 +936,51 @@ var DashboardApp = function (config) {
 
   /** Complaints added or changed in the dashboard -> the "Complaint Sheet " tab of the call sheet (one row each, found
    *  again by its Complaint ID, so the team can sort the tab). Only the dashboard's own columns are written. */
+  /** Where complaints go: the More sheets source whose name or tab says "complaint" (so the path can be changed in
+   *  Settings), else the complaints tab of the call sheet with headers in row 2. */
+  function complaintsTarget() {
+    var src = extraSources().filter(function (x) { return /complaint/i.test(String(x.name || '') + ' ' + String(x.tab || '')); })[0];
+    if (src && src.sheetId) return { sheetId: src.sheetId, tab: src.tab, headerRow: Number(src.headerRow) || 1 };
+    var callsId = props.getProperty('CALLS_SHEET_ID');
+    return callsId ? { sheetId: callsId, tab: null, headerRow: 2 } : null;
+  }
+
+  function complaintsSheet(t) {
+    var book = SpreadsheetApp.openById(t.sheetId);
+    var sheet = t.tab ? tabByName(book, t.tab) : book.getSheets().filter(function (x) { return /^complaint/i.test(x.getName().trim()); })[0];
+    if (!sheet) throw new Error(t.tab ? 'Tab "' + t.tab + '" not found' : 'No complaints tab in the call sheet');
+    return { book: book, sheet: sheet };
+  }
+
+  /** The header row of the complaints tab, with any of our columns that are missing added at the end. A row that
+   *  has none of our columns (empty, or just a title) gets our headers from column A. */
+  function complaintHeaders(sheet, hr) {
+    var width = Math.max(sheet.getLastColumn(), 1);
+    var header = sheet.getRange(hr, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    if (!COMPLAINT_HEADERS.some(function (h) { return header.indexOf(h) >= 0; })) header = [];
+    while (header.length && header[header.length - 1] === '') header.pop();
+    var missing = COMPLAINT_HEADERS.filter(function (h) { return header.indexOf(h) < 0; });
+    if (missing.length) {
+      var startCol = header.length + 1;
+      if (sheet.getMaxColumns() < header.length + missing.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), header.length + missing.length - sheet.getMaxColumns());
+      sheet.getRange(hr, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold');
+      header = header.concat(missing);
+    }
+    return header;
+  }
+
   function pushComplaints() {
-    var sheetId = props.getProperty('CALLS_SHEET_ID');
-    if (!sheetId) return 'skipped (call sheet not set)';
+    var target = complaintsTarget();
+    if (!target) return 'skipped (call sheet not set)';
+    // headers go in as soon as the tab is chosen, even before the first complaint
+    var where = target.sheetId + '|' + (target.tab || '') + '|' + target.headerRow;
+    if (props.getProperty('COMPLAINTS_TAB_READY') !== where) {
+      var first = complaintsSheet(target);
+      complaintHeaders(first.sheet, target.headerRow);
+      props.setProperty('COMPLAINTS_TAB_READY', where);
+      // a new place: write every complaint there again
+      try { rest('patch', 'complaints?sheet_dirty=is.false', { sheet_dirty: true, sheet_row: null }); } catch (e) { /* table not there yet */ }
+    }
     var pending;
     try {
       pending = rest('get', 'complaints?select=*&sheet_dirty=is.true&order=id&limit=200', null, 'return=representation') || [];
@@ -946,36 +988,24 @@ var DashboardApp = function (config) {
       return 'not ready';
     }
     if (!pending.length) return 'none';
-    var book = SpreadsheetApp.openById(sheetId);
-    var sheet = book.getSheets().filter(function (t) { return /^complaint/i.test(t.getName().trim()); })[0];
-    if (!sheet) throw new Error('No complaints tab in the call sheet');
-    var tz = book.getSpreadsheetTimeZone() || 'Asia/Kolkata';
-    // headers in row 2: write them when the row is empty, and add any that are missing at the end
-    var width = Math.max(sheet.getLastColumn(), 1);
-    var header = sheet.getRange(2, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
-    while (header.length && header[header.length - 1] === '') header.pop();
-    var missing = COMPLAINT_HEADERS.filter(function (h) { return header.indexOf(h) < 0; });
-    if (missing.length) {
-      var startCol = header.length + 1;
-      if (sheet.getMaxColumns() < header.length + missing.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), header.length + missing.length - sheet.getMaxColumns());
-      sheet.getRange(2, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold');
-      header = header.concat(missing);
-    }
+    var opened = complaintsSheet(target), sheet = opened.sheet, hr = target.headerRow;
+    var tz = opened.book.getSpreadsheetTimeZone() || 'Asia/Kolkata';
+    var header = complaintHeaders(sheet, hr);
     var idCol = header.indexOf('Complaint ID'), snoCol = header.indexOf('S.NO');
-    var lastRow = sheet.getLastRow();
-    var ids = lastRow > 2 ? sheet.getRange(3, idCol + 1, lastRow - 2, 1).getValues().map(function (r) { return String(r[0]).trim(); }) : [];
-    var lastUsed = 2;
-    for (var i = ids.length - 1; i >= 0; i--) { if (ids[i] !== '') { lastUsed = i + 3; break; } }
+    var lastRow = sheet.getLastRow(), first = hr + 1;
+    var ids = lastRow >= first ? sheet.getRange(first, idCol + 1, lastRow - hr, 1).getValues().map(function (r) { return String(r[0]).trim(); }) : [];
+    var lastUsed = hr;
+    for (var i = ids.length - 1; i >= 0; i--) { if (ids[i] !== '') { lastUsed = i + first; break; } }
     var count = ids.filter(function (x) { return x !== ''; }).length;
     var added = 0, updated = 0;
     pending.forEach(function (c) {
       try {
         var key = 'C-' + c.id;
-        var at = ids.indexOf(key) >= 0 ? ids.indexOf(key) + 3 : 0;
+        var at = ids.indexOf(key) >= 0 ? ids.indexOf(key) + first : 0;
         var cells = complaintCells(c, tz);
         if (!at) {
           at = ++lastUsed;
-          ids[at - 3] = key;
+          ids[at - first] = key;
           count++;
           if (snoCol >= 0) cells['S.NO'] = count;
           added++;
