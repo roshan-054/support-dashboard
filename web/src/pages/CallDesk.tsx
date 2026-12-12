@@ -17,7 +17,7 @@ export type CallEntry = {
 };
 type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
 type Queue = 'todo' | 'review' | 'today' | 'all' | 'log';
-type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'aisensy';
+type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'aisensy' | 'cancelled';
 type Row = DrillOrder & {
   customer: string; phone: string; amount: number | null; status: string; attempts: string; last: string; entry?: CallEntry;
   flags: string; hist?: CustomerHistory; tags: string[]; remark: string; wh: string;
@@ -279,9 +279,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   };
   const logged = entries.filter((e) => e.created_at.slice(0, 10) <= `${data.range.to}`);
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
-  const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? (r.aisensy || r.status === AISENSY_CONFIRMED) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
+  const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
   const inList = queue === 'all' || queue === 'log' ? allRows : rows.filter((r) => inQueue(r, queue));
-  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: allRows.filter((r) => hasFlag(r, 'aisensy')).length }; // AiSensy-confirmed orders never wait in To call, so this counts all orders in range
+  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: allRows.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: allRows.filter((r) => hasFlag(r, 'cancelled')).length }; // AiSensy-confirmed orders never wait in To call, so this counts all orders in range
   const shown = inList.filter((r) => hasFlag(r, flag));
 
   async function undo(e: CallEntry) {
@@ -379,8 +379,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         chips={<>
           {queue === 'all' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
-            {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy]] as [Flag, string, number][]).map(([k, label, n]) => (
-              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => { setFlag(k); if (k === 'aisensy' && queue !== 'all') setQueue('all'); }} title={k === 'aisensy' && queue !== 'all' ? 'Opens All orders: AiSensy-confirmed orders never need a call' : undefined}>{label}<span className="cd-fn">{n}</span></button>
+            {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy], ['cancelled', '✕ Cancelled', flagCounts.cancelled]] as [Flag, string, number][]).map(([k, label, n]) => (
+              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => { setFlag(k); if ((k === 'aisensy' || k === 'cancelled') && queue !== 'all') setQueue('all'); }} title={k === 'aisensy' ? 'Confirmed by AiSensy, not called by support' : k === 'cancelled' ? 'Orders support marked Cancel' : undefined}>{label}<span className="cd-fn">{n}</span></button>
             ))}
           </span>
         </>}
