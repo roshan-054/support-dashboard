@@ -18,6 +18,17 @@ const OUTCOME: Record<Outcome, [string, string]> = {
 };
 type Call = { when: string; by: string | null; action: string | null; response: string | null; attempt: string | null; remark: string | null; source: 'dashboard' | 'sheet'; undone?: boolean };
 
+/** Small copy-to-clipboard button (shows a tick for a moment). */
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className="icon-btn copy-btn" title={done ? 'Copied' : label} aria-label={label}
+      onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400); }}>
+      <Icon name={done ? 'check' : 'copy'} size={12} />
+    </button>
+  );
+}
+
 /** Customer flags from their order history (same mobile number). */
 export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number };
 
@@ -132,6 +143,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
         <header className="op-head">
           <div>
             <div className="op-id">{o?.order_name ?? `#${orderKey}`}
+              <CopyButton text={o?.order_name ?? orderKey} label="Copy order ID" />
               {o ? <span className={`cd-pay ${o.payment_type === 'COD' ? 'cod' : 'pre'}`}>{o.payment_type}</span> : null}
             </div>
             <div className="op-sub">

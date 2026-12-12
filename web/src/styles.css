@@ -1012,3 +1012,8 @@ th.fit, td.fit { width: 1%; white-space: nowrap; }
 .op-orders li.this { background: color-mix(in oklab, var(--accent) 7%, transparent); border-radius: 6px; padding-left: 6px; padding-right: 6px; }
 .op-this { margin-left: 6px; font-size: 10px; font-weight: 700; color: var(--accent-ink); text-transform: uppercase; letter-spacing: .04em; }
 .op-orders li > span:first-child { white-space: nowrap; }
+button.copy-btn { width: 22px; height: 22px; padding: 0; display: inline-grid; place-items: center; border-radius: 6px; color: var(--text-3); }
+button.copy-btn:hover:not(:disabled) { color: var(--accent-ink); }
+.cd-order button.copy-btn { opacity: 0; transition: opacity .12s; margin-left: -2px; }
+tr:hover .cd-order button.copy-btn, .cd-order button.copy-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .cd-order button.copy-btn { opacity: 1; } }

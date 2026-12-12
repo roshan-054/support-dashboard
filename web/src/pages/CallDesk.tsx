@@ -4,7 +4,7 @@ import { DataTable, NOT_ATTEMPTED, Tag } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { OrderFlags, orderFlags } from '../components/OrderTags';
-import { CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
+import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
 import { useCallOptions, type CallOptions } from '../callOptions';
 
 // Callers, actions, reasons and responses come from Settings > Make calls (defaults: the call sheet's own lists).
@@ -390,7 +390,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         csvName="call-desk.csv"
         cols={[
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
               <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
