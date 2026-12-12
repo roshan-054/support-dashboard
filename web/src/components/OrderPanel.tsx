@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db } from '../api';
+import { admin, db } from '../api';
 import { Icon } from './Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { productName, useMasterNames } from './OrderTags';
@@ -8,7 +8,7 @@ type OrderRow = {
   order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; tags: string[] | null;
   financial_status: string | null; fulfillment_status: string | null; cancelled_at: string | null;
   customer_name?: string | null; phone?: string | null; address?: string | null; city?: string | null; state?: string | null;
-  pincode?: string | null; skus?: string[] | null;
+  pincode?: string | null; skus?: string[] | null; email?: string | null;
 };
 type Outcome = 'delivered' | 'in_transit' | 'not_shipped' | 'returned' | 'cancelled';
 type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean; outcome?: Outcome };
@@ -17,6 +17,17 @@ const OUTCOME: Record<Outcome, [string, string]> = {
   returned: ['Returned (RTO)', 'bad'], cancelled: ['Cancelled', 'warn'],
 };
 type Call = { when: string; by: string | null; action: string | null; response: string | null; attempt: string | null; remark: string | null; source: 'dashboard' | 'sheet'; undone?: boolean };
+
+/** Small copy-to-clipboard button (shows a tick for a moment). */
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className="icon-btn copy-btn" title={done ? 'Copied' : label} aria-label={label}
+      onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400); }}>
+      <Icon name={done ? 'check' : 'copy'} size={12} />
+    </button>
+  );
+}
 
 /** Customer flags from their order history (same mobile number). */
 export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number };
@@ -65,6 +76,8 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
   const [calls, setCalls] = useState<Call[] | null>(null);
   const [returned, setReturned] = useState<{ return_date: string | null; status: string | null; remark: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [fetching, setFetching] = useState<'' | 'busy' | 'done'>('');
+  const [blocked, setBlocked] = useState<string[]>([]);
   const master = useMasterNames();
 
   useEffect(() => {
@@ -73,7 +86,20 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
     (async () => {
       let r = await db().from('orders').select('*').eq('order_key', orderKey).maybeSingle();
       if (r.error) r = await db().from('orders').select('order_key,order_name,order_date,payment_type,total,tags,financial_status,fulfillment_status,cancelled_at').eq('order_key', orderKey).maybeSingle();
-      if (alive) setO((r.data as OrderRow) ?? null);
+      if (!alive) return;
+      const row = (r.data as OrderRow) ?? null;
+      setO(row);
+      // street address or email not stored yet: ask Shopify for this one order now
+      if (row && (!row.address || !row.email)) {
+        setFetching('busy');
+        admin<{ address: string | null; email: string | null; city: string | null; state: string | null; pincode: string | null; customer_name: string | null; phone: string | null; blocked: string[] }>('orderDetails', { orderKey }, 60000)
+          .then((d) => {
+            if (!alive) return;
+            setO((cur) => (cur ? { ...cur, address: cur.address || d.address, email: cur.email || d.email, city: cur.city || d.city, state: cur.state || d.state, pincode: cur.pincode || d.pincode, customer_name: cur.customer_name || d.customer_name, phone: cur.phone || d.phone } : cur));
+            setBlocked(d.blocked ?? []);
+            setFetching('done');
+          }, () => alive && setFetching('done'));
+      }
     })();
     db().rpc('customer_orders', { p_key: orderKey }).then(({ data, error }) => alive && setPast(error ? [] : (data as PastOrder[]) ?? []));
     db().from('returns').select('return_date,status,remark').eq('order_key', orderKey).limit(1).then(({ data }) => alive && setReturned((data?.[0] as never) ?? null));
@@ -117,6 +143,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
         <header className="op-head">
           <div>
             <div className="op-id">{o?.order_name ?? `#${orderKey}`}
+              <CopyButton text={o?.order_name ?? orderKey} label="Copy order ID" />
               {o ? <span className={`cd-pay ${o.payment_type === 'COD' ? 'cod' : 'pre'}`}>{o.payment_type}</span> : null}
             </div>
             <div className="op-sub">
@@ -142,10 +169,18 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
                   <a className="op-wa" href={`https://wa.me/${phone.tel.replace('+', '')}`} target="_blank" rel="noreferrer">WhatsApp</a>
                 </div>
               ) : <div className="muted">No phone number</div>}
+              {o.email ? <div className="op-email"><span aria-hidden="true">✉</span> <a href={`mailto:${o.email}`}>{o.email}</a></div> : null}
               <div className="op-addr">
                 <Icon name="pin" size={14} />
                 <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">Address not synced yet</span>}</span>
               </div>
+              {fetching === 'busy' ? <div className="muted op-note">Getting the full address and email from Shopify…</div> : null}
+              {blocked.length ? (
+                <div className="op-note warn">
+                  Shopify does not let this app read the customer's {blocked.includes('address') ? 'street address and email' : 'email'}. Turn on
+                  “protected customer data” ({blocked.includes('address') ? 'Name, Address, Email' : 'Email'}) for the dashboard's app in Shopify admin › Apps › Develop apps › your app › API access.
+                </div>
+              ) : null}
             </section>
 
             <section className="op-sec">
@@ -186,9 +221,9 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
               ) : null}
               {past === null ? <div className="muted">Loading…</div> : !others.length ? <div className="muted">{o.phone ? 'First order from this number.' : 'Needs the phone number to match orders.'}</div> : (
                 <ul className="op-orders">
-                  {others.slice(0, 12).map((p) => (
-                    <li key={p.order_key}>
-                      <span>{p.order_name}</span>
+                  {(past ?? []).slice(0, 15).map((p) => (
+                    <li key={p.order_key} className={p.order_key === orderKey ? 'this' : undefined}>
+                      <span>{p.order_name}{p.order_key === orderKey ? <span className="op-this">This order</span> : null}</span>
                       <span className="muted">{fmtDate(p.order_date)}</span>
                       <span className="muted">{p.payment_type}</span>
                       <span>{p.total != null ? `₹${Math.round(p.total).toLocaleString('en-IN')}` : ''}</span>

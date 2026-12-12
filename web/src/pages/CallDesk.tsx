@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AISENSY_CONFIRMED, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
+import { AISENSY_CONFIRMED, admin, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
 import { DataTable, NOT_ATTEMPTED, Tag } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { OrderFlags, orderFlags } from '../components/OrderTags';
-import { CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
+import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
 import { useCallOptions, type CallOptions } from '../callOptions';
 
 // Callers, actions, reasons and responses come from Settings > Make calls (defaults: the call sheet's own lists).
@@ -13,7 +13,7 @@ export type CallEntry = {
   id: number; order_key: string; order_name: string | null; calling_date: string; reason: string | null; call_attempt: string | null;
   customer_response: string | null; call_done_by: string | null; action: string | null; remarks: string | null; status: string | null;
   created_at: string; sheet_row: number | null; sheet_error: string | null; customer_name?: string | null; phone?: string | null;
-  undone_at?: string | null; sheet_removed_at?: string | null;
+  undone_at?: string | null; sheet_removed_at?: string | null; action_norm?: string | null;
 };
 type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
 type Queue = 'todo' | 'review' | 'today' | 'all' | 'log';
@@ -129,6 +129,14 @@ function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; 
   );
 }
 
+/** Ask Apps Script to write dashboard calls into the sheet now (instead of waiting for its timer). */
+function syncSheetNow(onError: (msg: string) => void) {
+  admin<{ added?: string; removed?: string; busy?: boolean }>('syncCalls', {}, 90000).then((r) => {
+    const bad = [r?.added, r?.removed].find((x) => typeof x === 'string' && x.startsWith('Error'));
+    if (bad) onError(`Call sheet: ${bad}`);
+  }, (e: Error) => onError(`Call sheet will update on the next sync (${e.message})`));
+}
+
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 function nextAttempt(cur: string | null | undefined) {
@@ -226,6 +234,12 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     for (const e of entries) if (!e.undone_at && !m.has(e.order_key)) m.set(e.order_key, e); // entries are newest first
     return m;
   }, [entries]);
+  // undone calls: the sheet still shows them until its row is removed, so ignore that sheet status
+  const undoneOf = useMemo(() => {
+    const m = new Map<string, CallEntry[]>();
+    for (const e of entries) if (e.undone_at) m.set(e.order_key, [...(m.get(e.order_key) ?? []), e]);
+    return m;
+  }, [entries]);
 
   const today = istToday();
   const rows: Row[] = useMemo(() => (orders ?? [])
@@ -233,6 +247,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     .map((o) => {
       const e = latestEntry.get(o.order_key);
       const useEntry = e && (!o.calling_date || e.calling_date >= o.calling_date);
+      const sheetIsUndone = !useEntry && !!o.cs_action && (undoneOf.get(o.order_key) ?? []).some((u) => (u.action_norm ?? u.action) === o.cs_action && (!o.calling_date || u.calling_date === o.calling_date));
+      if (sheetIsUndone) o = { ...o, cs_action: o.aisensy ? AISENSY_CONFIRMED : null, calling_date: null, call_attempt: null, call_done_by: null } as DrillOrder;
       const c = customers.get(o.order_key);
       const status = useEntry ? e!.action ?? '' : o.cs_action ?? (o.aisensy ? AISENSY_CONFIRMED : '');
       const hist = history.get(o.order_key);
@@ -249,7 +265,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         entry: useEntry ? e : undefined,
         flags, hist, tags,
       };
-    }), [orders, codOnly, latestEntry, customers, history]);
+    }), [orders, codOnly, latestEntry, undoneOf, customers, history]);
 
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();
@@ -272,6 +288,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     if (error) { setNote({ ok: false, text: `Could not undo: ${error.message}` }); return; }
     setEntries((cur) => cur.map((x) => (x.id === e.id ? { ...x, ...(u as CallEntry) } : x)));
     if (lastSaved?.id === e.id) setLastSaved(null);
+    syncSheetNow((m) => setNote({ ok: false, text: m }));
     setNote({ ok: true, text: `Undone: ${e.order_name ?? e.order_key} (${e.action ?? 'call'}) is back in the list.${e.sheet_row ? ' Its row is removed from the call sheet within a minute.' : ''}` });
   }
   const todayRows = rows.filter((r) => inQueue(r, 'today'));
@@ -373,7 +390,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         csvName="call-desk.csv"
         cols={[
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
               <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
@@ -413,6 +430,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
             setEntries((cur) => [e, ...cur.filter((x) => x.id !== e.id)]);
             setOpen(null);
             setLastSaved(e);
+            syncSheetNow((m) => setNote({ ok: false, text: m }));
             setNote({ ok: true, text: `Saved ${e.order_name ?? e.order_key}: ${e.action ?? 'call logged'}. It goes into the call sheet within a minute.` });
           }}
         />
