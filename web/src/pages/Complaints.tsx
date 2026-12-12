@@ -1,0 +1,339 @@
+import { useEffect, useMemo, useState } from 'react';
+import { admin, db, type DashboardData } from '../api';
+import { DataTable, Tag, type Col } from '../components/Table';
+import { Icon } from '../components/Icon';
+import { fmtDate, fmtPhone, fmtWhen } from '../lib';
+import { productName, useMasterNames } from '../components/OrderTags';
+import { CopyButton, OrderPanel } from '../components/OrderPanel';
+
+// Complaint types support picks from when adding a complaint.
+const TYPES = ['Damaged product', 'Wrong product', 'Missing item', 'Quality issue', 'Delivery delay', 'Not delivered', 'Refund / return', 'Payment issue', 'Other'];
+
+type Item = { sku: string | null; title: string | null; qty: number };
+export type Complaint = {
+  id: number; order_key: string; order_name: string | null; order_date: string | null; payment_type: string | null; total: number | null;
+  customer_name: string | null; phone: string | null; email: string | null; address: string | null; city: string | null; state: string | null;
+  pincode: string | null; items: Item[] | null; skus: string[] | null; wh_processed: boolean | null; wh_status: string | null;
+  logistic_partner: string | null; processed_date: string | null; cs_action: string | null; category: string; details: string | null;
+  status: 'open' | 'resolved'; resolution: string | null; created_by_name: string | null; created_at: string; resolved_at: string | null;
+  resolved_by_name: string | null;
+};
+type Hit = { order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; customer_name: string | null; phone: string | null };
+type OrderInfo = Hit & {
+  email?: string | null; address?: string | null; city: string | null; state: string | null; pincode: string | null; skus: string[] | null;
+  items?: Item[] | null; tags: string[] | null; cancelled_at: string | null;
+};
+type Status = { cs_action: string | null; wh_processed: boolean; wh_status: string | null; logistic_partner: string | null; processed_date: string | null };
+type Tab = 'open' | 'resolved' | 'all';
+
+const money = (n: number | null | undefined) => (n != null ? `₹${Math.round(n).toLocaleString('en-IN')}` : '');
+
+/** "Product × 2, Other product × 1" from Shopify line items, else product names from the SKUs. */
+function productsText(master: Map<string, string>, items: Item[] | null | undefined, skus: string[] | null | undefined): string {
+  if (items && items.length) return items.map((i) => `${i.title || productName(master, i.sku, undefined, i.sku) || i.sku || 'Item'} × ${i.qty}`).join(', ');
+  return [...new Set((skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))].join(', ');
+}
+const place = (c: { address?: string | null; city?: string | null; state?: string | null; pincode?: string | null }) =>
+  [c.address, c.city, c.state, c.pincode].filter(Boolean).join(', ');
+const whText = (c: { wh_processed: boolean | null; wh_status: string | null; logistic_partner: string | null; processed_date: string | null }) =>
+  c.wh_processed ? ['Processed', c.processed_date ? fmtDate(c.processed_date) : '', c.logistic_partner ?? ''].filter(Boolean).join(' · ') : (c.wh_status || 'Not processed');
+
+/** Find an order by order ID, phone or email. */
+function FindOrder({ onPick }: { onPick: (h: Hit) => void }) {
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 3) { setHits(null); return; }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      setBusy(true);
+      const digits = t.replace(/\D/g, '');
+      const safe = t.replace(/[(),*%"]/g, '');
+      const ors: string[] = [];
+      if (t.includes('@')) ors.push(`email.ilike.*${safe.toLowerCase()}*`);
+      else {
+        ors.push(`order_name.ilike.*${safe}*`);
+        if (digits.length >= 3 && digits.length <= 7) ors.push(`order_key.eq.${digits}`);
+        if (digits.length >= 6) ors.push(`phone10.like.*${digits.length > 10 ? digits.slice(-10) : digits}*`);
+      }
+      const cols = 'order_key,order_name,order_date,payment_type,total,customer_name,phone';
+      const r = await db().from('orders').select(cols).or(ors.join(',')).order('order_date', { ascending: false }).limit(10);
+      if (!alive) return;
+      setBusy(false);
+      setHits((r.data ?? []) as Hit[]);
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [q]);
+  return (
+    <section className="card cd-find">
+      <div className="cd-find-bar">
+        <Icon name="search" size={15} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find the order to add a complaint: order ID, phone number or email" aria-label="Find an order" />
+        {busy ? <span className="muted">Searching…</span> : q ? <button className="link" onClick={() => setQ('')} aria-label="Clear search"><Icon name="x" size={12} /></button> : null}
+      </div>
+      {hits ? (
+        <div className="cd-find-list">
+          {!hits.length ? <div className="muted cd-find-empty">No order matches “{q.trim()}”.</div> : null}
+          {hits.map((h) => (
+            <div key={h.order_key} className="cd-find-row">
+              <b>{h.order_name}</b>
+              <span className={`cd-pay ${h.payment_type === 'COD' ? 'cod' : 'pre'}`}>{h.payment_type}</span>
+              <span className="muted">{fmtDate(h.order_date)}</span>
+              <span className="cd-find-name">{h.customer_name || '—'}</span>
+              <span className="muted">{fmtPhone(h.phone)?.text ?? ''}</span>
+              <span>{money(h.total)}</span>
+              <span className="cd-find-tags" />
+              <button className="cd-log cp-add" onClick={() => { onPick(h); setQ(''); }}><Icon name="alert" size={12} /> Add complaint</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** How long a complaint has been open, e.g. "open 3 h" or "open 2 days". */
+function openFor(iso: string) {
+  const h = Math.max(0, (Date.now() - new Date(iso).getTime()) / 36e5);
+  if (h < 1) return 'open < 1 h';
+  if (h < 24) return `open ${Math.floor(h)} h`;
+  const d = Math.floor(h / 24);
+  return `open ${d} day${d === 1 ? '' : 's'}`;
+}
+
+/** Close a pop-up with the Escape key. */
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+}
+
+/** The new-complaint form: order details fill in by themselves, support picks a type and writes what happened. */
+function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void; onSaved: (c: Complaint) => void }) {
+  useEscape(onClose);
+  const master = useMasterNames();
+  const [o, setO] = useState<OrderInfo | null>(null);
+  const [st, setSt] = useState<Status | null>(null);
+  const [fetching, setFetching] = useState(true);
+  const [type, setType] = useState('');
+  const [details, setDetails] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    const read = async () => {
+      const cols = 'order_key,order_name,order_date,payment_type,total,customer_name,phone,city,state,pincode,skus,tags,cancelled_at';
+      let r = await db().from('orders').select(cols + ',email,address,items').eq('order_key', hit.order_key).maybeSingle();
+      if (r.error) r = await db().from('orders').select(cols).eq('order_key', hit.order_key).maybeSingle();
+      const s = await db().from('v_order_status').select('cs_action,wh_processed,wh_status,logistic_partner,processed_date').eq('order_key', hit.order_key).maybeSingle();
+      if (!alive) return;
+      if (r.data) setO(r.data as unknown as OrderInfo);
+      if (s.data) setSt(s.data as Status);
+    };
+    read();
+    // fresh address, email and products with quantity from Shopify, then read again
+    admin('orderDetails', { orderKey: hit.order_key }, 60000).then(() => { if (alive) read(); }, () => {}).finally(() => alive && setFetching(false));
+    return () => { alive = false; };
+  }, [hit.order_key]);
+
+  async function save() {
+    if (!type) { setErr('Choose the complaint type.'); return; }
+    setSaving(true);
+    setErr('');
+    const { data, error } = await db().rpc('add_complaint', { p_order_key: hit.order_key, p_category: type, p_details: details });
+    setSaving(false);
+    if (error) { setErr(/add_complaint/.test(error.message) ? 'The complaints database update is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
+    onSaved(data as Complaint);
+  }
+
+  const info = o ?? (hit as OrderInfo);
+  const phone = fmtPhone(info.phone);
+  const products = o ? productsText(master, o.items, o.skus) : '';
+  return (
+    <>
+      <div className="card-backdrop light" onClick={onClose} />
+      <section className="card order-panel cp-dialog" role="dialog" aria-modal="true" aria-label={`New complaint for ${hit.order_name}`}>
+        <header className="op-head">
+          <div>
+            <div className="op-id">New complaint · {hit.order_name} <CopyButton text={hit.order_name} label="Copy order ID" /></div>
+            <div className="op-sub">Ordered {fmtDate(hit.order_date)} · {money(hit.total)} · {hit.payment_type}</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+        </header>
+        <div className="op-body">
+          <section className="op-sec">
+            <h4>Order details {fetching ? <span className="muted cp-fetch">· getting the latest from Shopify…</span> : null}</h4>
+            <dl className="cp-kv">
+              <dt>Name</dt><dd>{info.customer_name || '—'}</dd>
+              <dt>Phone</dt><dd>{phone ? <a href={`tel:${phone.tel}`}>{phone.text}</a> : '—'}</dd>
+              <dt>Email</dt><dd>{o?.email || '—'}</dd>
+              <dt>Address</dt><dd>{o ? place(o) || '—' : '…'}</dd>
+              <dt>Products</dt><dd>{products || (fetching ? '…' : '—')}</dd>
+              <dt>Payment</dt><dd>{info.payment_type} · {money(info.total)}</dd>
+              <dt>Confirmation</dt><dd>{st ? <Tag value={st.cs_action} /> : '…'}</dd>
+              <dt>Warehouse</dt><dd>{st ? (st.wh_processed ? <span className="tag tag-good">✓ {whText(st)}</span> : <span className="tag tag-none">{whText(st)}</span>) : '…'}</dd>
+              {o?.cancelled_at ? <><dt>Shopify</dt><dd><span className="tag tag-bad">Cancelled</span></dd></> : null}
+            </dl>
+          </section>
+          <section className="op-sec">
+            <h4>Complaint</h4>
+            <div className="cp-types" role="radiogroup" aria-label="Complaint type">
+              {TYPES.map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={type === t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>{t}</button>
+              ))}
+            </div>
+            <textarea className="cp-text" rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="What did the customer say? (optional)" />
+            {err ? <p className="error">{err}</p> : null}
+          </section>
+        </div>
+        <footer className="op-foot">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary cd-save" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Add complaint'}</button>
+        </footer>
+      </section>
+    </>
+  );
+}
+
+/** Mark a complaint resolved, with what was done. */
+function Resolve({ c, onClose, onDone }: { c: Complaint; onClose: () => void; onDone: (c: Complaint) => void }) {
+  useEscape(onClose);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function go() {
+    setBusy(true);
+    const { data, error } = await db().rpc('set_complaint_status', { p_id: c.id, p_status: 'resolved', p_resolution: text });
+    setBusy(false);
+    if (error) { setErr(error.message); return; }
+    onDone(data as Complaint);
+  }
+  return (
+    <>
+      <div className="card-backdrop light" onClick={onClose} />
+      <section className="card order-panel cp-dialog cp-small" role="dialog" aria-modal="true" aria-label="Resolve complaint">
+        <header className="op-head">
+          <div>
+            <div className="op-id">Resolve · {c.order_name}</div>
+            <div className="op-sub">{c.category}{c.customer_name ? ` · ${c.customer_name}` : ''}</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+        </header>
+        <div className="op-body">
+          <textarea className="cp-text" rows={3} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="How was it resolved? e.g. replacement sent, refund done (optional)" />
+          {err ? <p className="error">{err}</p> : null}
+        </div>
+        <footer className="op-foot">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary cd-save" disabled={busy} onClick={go}>{busy ? 'Saving…' : 'Mark resolved'}</button>
+        </footer>
+      </section>
+    </>
+  );
+}
+
+type Row = Complaint & { added: string; customer: string; products: string; wh: string; age: string };
+
+export function Complaints({ data }: { data: DashboardData }) {
+  const master = useMasterNames();
+  const [list, setList] = useState<Complaint[] | null>(null);
+  const [err, setErr] = useState('');
+  const [tab, setTab] = useState<Tab>('open');
+  const [picked, setPicked] = useState<Hit | null>(null);
+  const [resolving, setResolving] = useState<Complaint | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      db().from('complaints').select('*').order('created_at', { ascending: false }).limit(5000).then(({ data: rows, error }) => {
+        if (!alive) return;
+        if (error) { setErr(/complaints/.test(error.message) ? 'The complaints database update is still being applied (within about 10 minutes).' : error.message); setList([]); return; }
+        setErr('');
+        setList((rows ?? []) as Complaint[]);
+      });
+    load();
+    const ch = db().channel('complaints').on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, () => load()).subscribe();
+    return () => { alive = false; db().removeChannel(ch); };
+  }, []);
+
+  const upsert = (c: Complaint) => setList((cur) => [c, ...(cur ?? []).filter((x) => x.id !== c.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+  async function reopen(c: Complaint) {
+    const { data: d, error } = await db().rpc('set_complaint_status', { p_id: c.id, p_status: 'open', p_resolution: null });
+    if (error) { setNote(error.message); return; }
+    upsert(d as Complaint);
+  }
+
+  // Not resolved: every open complaint, whatever the date. Resolved and All: complaints added in the date range.
+  const inRange = (c: Complaint) => { const d = new Date(new Date(c.created_at).getTime() + 330 * 60000).toISOString().slice(0, 10); return d >= data.range.from && d <= data.range.to; };
+  const all = list ?? [];
+  const open = all.filter((c) => c.status === 'open');
+  const resolved = all.filter((c) => c.status === 'resolved' && inRange(c));
+  const ranged = all.filter(inRange);
+  const shown = tab === 'open' ? open : tab === 'resolved' ? resolved : ranged;
+
+  const rows: Row[] = useMemo(() => shown.map((c) => ({
+    ...c,
+    added: c.created_at,
+    customer: [c.customer_name, fmtPhone(c.phone)?.text].filter(Boolean).join(' · '),
+    products: productsText(master, c.items, c.skus),
+    wh: whText(c),
+    age: c.status === 'resolved' ? (c.resolved_at ? fmtWhen(c.resolved_at) : '') : fmtWhen(c.created_at),
+  })), [shown, master]);
+
+  const cols: Col<Row>[] = [
+    { key: 'added', label: 'Added', render: (r) => <><div>{fmtDate(r.created_at.slice(0, 10))}</div><div className="sub">{r.created_by_name ?? ''}</div></>, csv: (r) => r.created_at },
+    { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)}>{r.order_name ?? r.order_key}</button><CopyButton text={r.order_name ?? r.order_key} label="Copy order ID" /></span> },
+    { key: 'customer', label: 'Customer', render: (r) => { const ph = fmtPhone(r.phone); return <><div>{r.customer_name || '—'}</div>{ph ? <a className="sub" href={`tel:${ph.tel}`}>{ph.text}</a> : null}</>; } },
+    { key: 'products', label: 'Products', render: (r) => <span className="cd-remark" title={r.products}>{r.products || '—'}</span> },
+    { key: 'wh', label: 'Warehouse', render: (r) => (r.wh_processed ? <span className="tag tag-good">✓ {r.wh}</span> : <span className="tag tag-none">{r.wh}</span>) },
+    { key: 'category', label: 'Complaint', render: (r) => <><span className="tag tag-warn">{r.category}</span>{r.details ? <div className="sub cd-remark" title={r.details}>{r.details}</div> : null}</>, csv: (r) => [r.category, r.details].filter(Boolean).join(': ') },
+    { key: 'status', label: 'Status', render: (r) => (r.status === 'resolved'
+      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
+      : <><span className="cp-st"><span className="tag tag-bad">Not resolved</span><button className="cd-log" onClick={() => setResolving(r)}><Icon name="check" size={12} /> Resolve</button></span><div className="sub">{openFor(r.created_at)}</div></>), csv: (r) => (r.status === 'resolved' ? `Resolved: ${r.resolution ?? ''}` : 'Not resolved') },
+  ];
+
+  return (
+    <>
+      <FindOrder onPick={setPicked} />
+      {err ? <p className="error">{err}</p> : null}
+      {note ? <p className="cp-note"><Icon name="check" size={13} /> {note} <button className="link" onClick={() => setNote('')} aria-label="Close"><Icon name="x" size={12} /></button></p> : null}
+      <div className="cd-tiles cp-tiles" role="tablist" aria-label="Complaints">
+        {([
+          ['open', 'Not resolved', 'Open complaints, any date', 'red', 'alert', open.length],
+          ['resolved', 'Resolved', 'Added in this date range', 'green', 'check', resolved.length],
+          ['all', 'All complaints', 'Added in this date range', 'grey', 'sheet', ranged.length],
+        ] as [Tab, string, string, string, string, number][]).map(([t, label, sub, tone, icon, n]) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={`cd-tile cd-${tone}${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+            <span className="cd-ico"><Icon name={icon} size={18} /></span>
+            <span className="cd-txt">
+              <span className="cd-label">{label}</span>
+              <span className="cd-num">{list === null ? '…' : n.toLocaleString('en-IN')}</span>
+              <span className="cd-sub">{sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <DataTable
+        title={tab === 'open' ? 'Complaints not resolved' : tab === 'resolved' ? 'Resolved complaints' : 'All complaints'}
+        subtitle="Find an order above and press Add complaint. Name, phone, address, products and warehouse status fill in by themselves."
+        rows={rows as (Row & Record<string, unknown>)[]}
+        cols={cols as Col<Row & Record<string, unknown>>[]}
+        search
+        pageSize={50}
+        csvName={`complaints-${tab}.csv`}
+        resetPageOn={tab}
+        empty={list === null ? 'Loading complaints…' : tab === 'open' ? 'No open complaints.' : 'No complaints in this date range.'}
+      />
+      {picked ? <NewComplaint hit={picked} onClose={() => setPicked(null)} onSaved={(c) => { upsert(c); setPicked(null); setTab('open'); setNote(`Complaint added for ${c.order_name}.`); }} /> : null}
+      {resolving ? <Resolve c={resolving} onClose={() => setResolving(null)} onDone={(c) => { upsert(c); setResolving(null); setNote(`${c.order_name}: complaint resolved.`); }} /> : null}
+      {panel ? <OrderPanel orderKey={panel} onClose={() => setPanel(null)} /> : null}
+    </>
+  );
+}

@@ -12,6 +12,7 @@ import { Processing } from './pages/Processing';
 import { Calls } from './pages/Calls';
 import { CallDesk } from './pages/CallDesk';
 import { Logistics } from './pages/Logistics';
+import { Complaints } from './pages/Complaints';
 import { Settings, type SettingsSection } from './pages/Settings';
 import { fmtWhen } from './lib';
 import { isDarkNow, useTheme } from './theme';
@@ -32,6 +33,7 @@ const PAGES: Page[] = [
   { id: 'calldesk', label: 'Make calls', icon: 'phone', group: 'Reports', title: 'Make calls' },
   { id: 'calls', label: 'Call reports', icon: 'sheet', group: 'Reports', title: 'Call reports' },
   { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns' },
+  { id: 'complaints', label: 'Complaints', icon: 'alert', group: 'Reports', title: 'Customer complaints' },
   { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
   { id: 'shopify', label: 'Shopify', icon: 'bag', group: 'Settings', section: 'shopify' },
   { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
@@ -360,6 +362,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
               {page.id === 'calls' && <Calls data={data} />}
               {page.id === 'calldesk' && <CallDesk data={data} me={me} />}
               {page.id === 'logistics' && <Logistics data={data} />}
+              {page.id === 'complaints' && <Complaints data={data} />}
             </div>
           ) : !error ? (
             <div className="skeleton" aria-label="Loading">
