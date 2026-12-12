@@ -213,8 +213,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     Promise.all(chunks.map((c) => db().rpc('customer_history', { p_keys: c }))).then((res) => {
       if (!alive) return;
       const m = new Map<string, CustomerHistory>();
-      for (const r of res) for (const x of (r.data ?? []) as { order_key: string; orders_total: number; returns_total: number; cancelled_total: number }[]) {
-        m.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total });
+      for (const r of res) for (const x of (r.data ?? []) as { order_key: string; orders_total: number; returns_total: number; cancelled_total: number; delivered_total?: number; in_transit_total?: number }[]) {
+        m.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total });
       }
       setHistory(m);
     }, () => {});

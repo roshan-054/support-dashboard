@@ -986,3 +986,18 @@ button.cd-undo { padding: 3px 9px; font-size: 11.5px; }
 
 /* columns that only take the room their content needs */
 th.fit, td.fit { width: 1%; white-space: nowrap; }
+
+/* order pop-up: customer history summary */
+.op-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.op-stat { border: 1px solid var(--card-border); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; line-height: 1.15; }
+.op-stat b { font-size: 17px; font-weight: 750; }
+.op-stat span { font-size: 11px; color: var(--text-3); }
+.op-stat.good b { color: var(--good); } .op-stat.bad b { color: var(--bad); } .op-stat.warn b { color: var(--warn); } .op-stat.info b { color: var(--prepaid); }
+.op-stat.zero b { color: var(--text-3); }
+.op-reason { font-size: 12.5px; padding: 8px 10px; border-radius: 10px; margin-bottom: 8px; line-height: 1.4; }
+.op-reason.bad { background: var(--bad-bg); color: var(--bad); }
+.op-reason.info { background: color-mix(in oklab, var(--prepaid) 10%, var(--surface)); color: var(--text); }
+.op-reason.info b { color: var(--prepaid); }
+.op-orders li { grid-template-columns: 1.1fr 1fr .8fr .7fr 104px; }
+.op-orders .tag { justify-self: end; }
+.op-orders .tag-none { background: color-mix(in oklab, var(--text) 8%, transparent); color: var(--text-2); padding-left: 8px; }
