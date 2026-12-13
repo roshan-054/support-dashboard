@@ -39,7 +39,8 @@ export function KpiRow({ children }: { children: React.ReactNode }) {
 type Item = { label: string; value: number; tone?: Tone; note?: string; onClick?: () => void };
 
 /** One compact card for a group of related numbers, with an optional share bar. */
-export function KpiGroup({ title, tone = 'neutral', items, bar }: { title: string; tone?: Tone; items: Item[]; bar?: boolean }) {
+/** extra: a smaller row under the bar that splits one figure, e.g. not processed by confirmation status. */
+export function KpiGroup({ title, tone = 'neutral', items, bar, extra }: { title: string; tone?: Tone; items: Item[]; bar?: boolean; extra?: { title: string; items: Item[] } }) {
   const parts = items.slice(1);
   const total = items[0]?.value ?? 0;
   return (
@@ -63,6 +64,24 @@ export function KpiGroup({ title, tone = 'neutral', items, bar }: { title: strin
       {bar && total > 0 ? (
         <div className="kbar" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(', ')}>
           {parts.map((p) => (p.value > 0 ? <span key={p.label} className={`kpi-${p.tone ?? 'neutral'}`} style={{ flexGrow: p.value }} title={`${p.label}: ${fmtNum(p.value)}`} /> : null))}
+        </div>
+      ) : null}
+      {extra && extra.items.length ? (
+        <div className="kgroup-extra">
+          <div className="kgroup-extra-title">{extra.title}</div>
+          <div className="kgroup-extra-items">
+            {extra.items.map((it) => (
+              <div
+                key={it.label}
+                className={`kx${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? 'neutral'}`}
+                {...(it.onClick ? { role: 'button', tabIndex: 0, title: 'See these orders', onClick: it.onClick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); it.onClick?.(); } } } : {})}
+              >
+                <span className="kx-label">{it.label}</span>
+                <span className="kx-value">{fmtNum(it.value)}</span>
+                {it.note ? <span className="kx-note">{it.note}</span> : null}
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
     </div>

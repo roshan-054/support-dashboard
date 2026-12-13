@@ -28,9 +28,12 @@ type Tab = 'open' | 'resolved' | 'all';
 
 const money = (n: number | null | undefined) => (n != null ? `₹${Math.round(n).toLocaleString('en-IN')}` : '');
 
+/** The product's short name from the Master_UE sheet (by SKU), else the Shopify title. */
+const shortName = (master: Map<string, string>, i: Item) => productName(master, i.sku, undefined, '') || i.title || i.sku || 'Item';
+
 /** "Product × 2, Other product × 1" from Shopify line items, else product names from the SKUs. */
 function productsText(master: Map<string, string>, items: Item[] | null | undefined, skus: string[] | null | undefined): string {
-  if (items && items.length) return items.map((i) => `${i.title || productName(master, i.sku, undefined, i.sku) || i.sku || 'Item'} × ${i.qty}`).join(', ');
+  if (items && items.length) return items.map((i) => `${shortName(master, i)} × ${i.qty}`).join(', ');
   return [...new Set((skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))].join(', ');
 }
 const place = (c: { address?: string | null; city?: string | null; state?: string | null; pincode?: string | null }) =>
@@ -41,7 +44,7 @@ const whText = (c: { wh_processed: boolean | null; wh_status: string | null; log
 /** The products of an order, for picking which one the complaint is about. */
 function productOptions(master: Map<string, string>, items: Item[] | null | undefined, skus: string[] | null | undefined): string[] {
   const names = items && items.length
-    ? items.map((i) => i.title || productName(master, i.sku, undefined, i.sku) || i.sku || '')
+    ? items.map((i) => shortName(master, i))
     : (skus ?? []).map((s) => productName(master, s, undefined, s) ?? s);
   return [...new Set(names.map((n) => n.trim()).filter(Boolean))];
 }
