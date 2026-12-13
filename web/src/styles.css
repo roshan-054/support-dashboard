@@ -1072,3 +1072,17 @@ button.primary.danger, button.primary.danger:hover:not(:disabled) { background: 
 .kgroups-last .kgroup:last-child .kgroup-items { gap: 6px 14px; flex-wrap: wrap; }
 .kgroups-last .kgroup:last-child .kitem-sub { padding-left: 12px; border-left: 1px solid var(--grid-line); }
 .kgroups-last .kgroup:last-child .kitem-sub ~ .kitem-sub { padding-left: 0; border-left: 0; }
+
+/* Settings > More sheets: the table fits its card; long column lists wrap to two lines */
+table.sources { table-layout: fixed; }
+table.sources col.c-name { width: 22%; }
+table.sources col.c-tab { width: 19%; }
+table.sources col.c-sync { width: 21%; }
+table.sources col.c-act { width: 116px; }
+table.sources td { white-space: normal; max-width: none; overflow-wrap: anywhere; vertical-align: top; }
+table.sources td.num { vertical-align: middle; overflow-wrap: normal; }
+table.sources td.num button { white-space: nowrap; }
+table.sources td.cols { max-width: none; }
+table.sources .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+table.sources td.cols .sub { font-size: 11.5px; margin-top: 2px; }
+@media (max-width: 900px) { table.sources { table-layout: auto; } }
