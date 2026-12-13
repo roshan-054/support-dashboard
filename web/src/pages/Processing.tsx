@@ -250,12 +250,13 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
             { label: 'COD orders', value: k.cod, onClick: show('COD orders', (o) => o.payment_type === 'COD') },
             { label: 'Processed', value: k.cod_processed, onClick: show('COD orders processed', (o) => o.payment_type === 'COD' && o.wh_processed), tone: 'good', note: pct(k.cod_processed, k.cod) },
             { label: 'Not processed (CODNP)', value: k.codnp, onClick: show('COD orders not processed (CODNP), cancelled left out', (o) => o.payment_type === 'COD' && !o.wh_processed && (k.cod_cancelled == null || !isCancelled(o))), tone: 'bad', note: pct(k.codnp, k.cod) },
-            ...(k.cod_cancelled != null ? [{ label: 'Cancelled', value: k.cod_cancelled, onClick: show('COD orders cancelled (not shipped)', (o) => o.payment_type === 'COD' && !o.wh_processed && isCancelled(o)), tone: 'warn' as const, note: pct(k.cod_cancelled, k.cod) }] : []),
             // not processed (CODNP) split by confirmation status; not part of the bar
             ...(k.cod_np_split ? NP_SPLIT.map(([label, test, tone], i) => ({
               label, value: k.cod_np_split![i], tone, noBar: true, small: true, note: `${pct(k.cod_np_split![i], k.codnp)} of NP`,
               onClick: show(`COD orders not processed · ${label}`, (o) => o.payment_type === 'COD' && !o.wh_processed && test(o)),
             })) : []),
+            // cancelled sits on the right, after the not processed split
+            ...(k.cod_cancelled != null ? [{ label: 'Cancelled', value: k.cod_cancelled, onClick: show('COD orders cancelled (not shipped)', (o) => o.payment_type === 'COD' && !o.wh_processed && isCancelled(o)), tone: 'warn' as const, sep: true, note: pct(k.cod_cancelled, k.cod) }] : []),
           ]}
         />
       </KpiGroups>
