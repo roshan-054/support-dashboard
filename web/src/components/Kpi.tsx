@@ -36,12 +36,12 @@ export function KpiRow({ children }: { children: React.ReactNode }) {
   return <div className="kpis">{children}</div>;
 }
 
-type Item = { label: string; value: number; tone?: Tone; note?: string; onClick?: () => void };
+type Item = { label: string; value: number; tone?: Tone; note?: string; onClick?: () => void; noBar?: boolean; small?: boolean };
 
 /** One compact card for a group of related numbers, with an optional share bar. */
 /** extra: a smaller row under the bar that splits one figure, e.g. not processed by confirmation status. */
 export function KpiGroup({ title, tone = 'neutral', items, bar, extra }: { title: string; tone?: Tone; items: Item[]; bar?: boolean; extra?: { title: string; items: Item[] } }) {
-  const parts = items.slice(1);
+  const parts = items.slice(1).filter((p) => !p.noBar);
   const total = items[0]?.value ?? 0;
   return (
     <div className={`kgroup kpi-${tone}`}>
@@ -52,7 +52,7 @@ export function KpiGroup({ title, tone = 'neutral', items, bar, extra }: { title
         {items.map((it, i) => (
           <div
             key={it.label}
-            className={`kitem${i === 0 ? ' kitem-main' : ''}${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? (i === 0 ? tone : 'neutral')}`}
+            className={`kitem${i === 0 ? ' kitem-main' : ''}${it.small ? ' kitem-sub' : ''}${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? (i === 0 ? tone : 'neutral')}`}
             {...(it.onClick ? { role: 'button', tabIndex: 0, title: 'See these orders', onClick: it.onClick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); it.onClick?.(); } } } : {})}
           >
             <div className="kitem-label">{it.label}</div>
