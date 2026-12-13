@@ -191,11 +191,14 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
 
   const [codConf, setCodConf] = useState('all');
   const [prepConf, setPrepConf] = useState('all');
+  // Cancelled orders are not "not processed" (they have their own Cancelled figure), unless a Cancel row was clicked.
+  const keepCancelled = /cancel/i.test(codPick?.action ?? '');
   const codPicked = (data.cod_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
-    (r) => !codPick || (r.order_date === codPick.date && (codPick.action === undefined || (r.cs_action ?? '') === codPick.action)),
+    (r) => (keepCancelled || !/cancel/i.test(r.cs_action ?? '')) &&
+      (!codPick || (r.order_date === codPick.date && (codPick.action === undefined || (r.cs_action ?? '') === codPick.action))),
   );
   const prepPicked = (data.prepaid_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
-    (r) => !prepPick || r.order_date === prepPick.date,
+    (r) => !/cancel/i.test(r.cs_action ?? '') && (!prepPick || r.order_date === prepPick.date),
   );
   const codRows = codPicked.filter((r) => confTest(codConf)(r.cs_action));
   const prepRows = prepPicked.filter((r) => confTest(prepConf)(r.cs_action));
@@ -303,6 +306,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         <div id="prepaid-np" className="anchor">
         <DataTable
           title="Prepaid orders not processed"
+          subtitle="Cancelled orders are left out."
           filterNote={prepPick ? <FilterNote pick={prepPick} onClear={() => setPrepPick(null)} /> : undefined}
           rows={prepRows}
           chips={<ConfChips rows={prepPicked} value={prepConf} onChange={setPrepConf} />}
@@ -318,6 +322,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         <div id="cod-np" className="anchor">
         <DataTable
           title="COD orders not processed"
+          subtitle={keepCancelled ? undefined : 'Cancelled orders are left out (see Cancelled on the COD card).'}
           filterNote={codPick ? <FilterNote pick={codPick} onClear={() => setCodPick(null)} /> : undefined}
           rows={codRows}
           chips={<ConfChips rows={codPicked} value={codConf} onChange={setCodConf} />}
