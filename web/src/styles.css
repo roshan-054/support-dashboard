@@ -1059,3 +1059,7 @@ td .sub.cd-remark { display: block; max-width: 240px; margin-top: 2px; }
 .kx.kpi-warn .kx-value { color: var(--warn); }
 .kx.kpi-bad .kx-value { color: var(--bad); }
 .kx-note { color: var(--text-3); font-size: 11px; }
+.cp-del { color: var(--text-3); padding: 3px; }
+.cp-del:hover { color: var(--bad); }
+.cp-undo { font-weight: 600; margin-left: 4px; }
+button.primary.danger, button.primary.danger:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: #fff; }
