@@ -143,7 +143,7 @@ export function Customers({ data }: { data: DashboardData }) {
 
       {!rep.coupons_ready ? <p className="cp-note">Coupon codes are being read from Shopify for all past orders. This first load takes a few sync runs, then the coupon cards fill in.</p> : null}
 
-      <div className="grid-2 cu-coupons">
+      <div className="cu-coupons">
         <DataTable
           title="Coupon codes"
           subtitle="Each code used on orders placed in this period: how many times, by how many customers."
@@ -151,24 +151,26 @@ export function Customers({ data }: { data: DashboardData }) {
           cols={couponCols}
           totals
           csvName={`coupons-${from}-to-${to}.csv`}
-          clickHint="Click a code to see its orders below."
-          onCellClick={(r) => setCode((c) => (c === r.code ? null : r.code))}
-          selected={(r) => r.code === code}
+          clickHint="Click a code to see its orders and customers."
+          onCellClick={(r) => setCode(r.code)}
           empty={rep.coupons_ready ? 'No coupon codes used in this period.' : 'Coupon codes are still loading from Shopify.'}
         />
+      </div>
+      {code ? (
         <DataTable
-          title="Orders with a coupon"
-          subtitle={code ? undefined : 'Every order in this period that used a coupon code. Click an order ID for the customer and order details.'}
-          filterNote={code ? <span className="filter-note">Showing {code} <button onClick={() => setCode(null)} aria-label="Clear filter">Clear</button></span> : undefined}
+          key={code}
+          startFull
+          onClose={() => setCode(null)}
+          title={`Orders with coupon ${code}`}
+          subtitle="Orders placed in this period with this code. Click an order ID for the customer and order details."
           rows={couponOrders as R<CouponOrder>[]}
           cols={couponOrderCols}
           search
-          pageSize={50}
-          csvName={`coupon-orders-${from}-to-${to}.csv`}
-          resetPageOn={code ?? ''}
-          empty={rep.coupons_ready ? 'No orders with a coupon in this period.' : 'Coupon codes are still loading from Shopify.'}
+          pageSize={100}
+          csvName={`coupon-${code}-${from}-to-${to}.csv`}
+          empty="No orders."
         />
-      </div>
+      ) : null}
 
       <DataTable
         title="Repeat customers"
