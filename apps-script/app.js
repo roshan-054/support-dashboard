@@ -500,15 +500,29 @@ var DashboardApp = function (config) {
   function syncSource(src) {
     var sheetId = props.getProperty(src.sheetProp);
     if (!sheetId) return 'skipped (sheet link not set)';
-    var ss = SpreadsheetApp.openById(sheetId);
-    var sheet = tabByName(ss, src.tab);
-    if (!sheet) throw new Error('Tab "' + src.tab + '" not found');
-    var values = sheet.getDataRange().getValues();
+    var ss, values;
+    // Google sometimes fails a read for a moment ("This operation is not supported for this document"): try once more
+    for (var attempt = 0; ; attempt++) {
+      try {
+        ss = SpreadsheetApp.openById(sheetId);
+        var sheet = tabByName(ss, src.tab);
+        if (!sheet) throw new Error('Tab "' + src.tab + '" not found');
+        values = sheet.getDataRange().getValues();
+        break;
+      } catch (e) {
+        if (attempt >= 1 || /not found/.test(e.message)) throw e;
+        Utilities.sleep(3000);
+      }
+    }
     var rows = buildRows(values, src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date());
     if (!rows.length) throw new Error('No rows found in ' + src.tab + ', nothing synced (Supabase keeps the old copy)');
 
     var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(rows)));
-    if (props.getProperty('HASH_' + src.table) === hash) return 'no changes';
+    if (props.getProperty('HASH_' + src.table) === hash) {
+      // an earlier error stays on show until the next good read: clear it
+      if (props.getProperty('ERR_' + src.table)) { setState('sheet:' + src.table, { rows: rows.length, message: 'ok' }); props.deleteProperty('ERR_' + src.table); }
+      return 'no changes';
+    }
 
     var syncId = String(Date.now());
     for (var i = 0; i < rows.length; i += CHUNK) {
@@ -520,6 +534,7 @@ var DashboardApp = function (config) {
     rest('delete', src.table + '?sync_id=is.null');
     setState('sheet:' + src.table, { rows: rows.length, message: 'ok' });
     props.setProperty('HASH_' + src.table, hash);
+    props.deleteProperty('ERR_' + src.table);
     return rows.length + ' rows';
   }
 
@@ -571,7 +586,10 @@ var DashboardApp = function (config) {
   function syncExtra(src) {
     var built = readExtra(src);
     var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(built.rows)));
-    if (props.getProperty('HASH_extra_' + src.name) === hash) return 'no changes';
+    if (props.getProperty('HASH_extra_' + src.name) === hash) {
+      if (props.getProperty('ERR_extra_' + src.name)) { setState('extra:' + src.name, { rows: built.rows.length, message: 'ok' }); props.deleteProperty('ERR_extra_' + src.name); }
+      return 'no changes';
+    }
     var syncId = String(Date.now());
     for (var i = 0; i < built.rows.length; i += CHUNK) {
       var chunk = built.rows.slice(i, i + CHUNK).map(function (r) {
@@ -592,7 +610,7 @@ var DashboardApp = function (config) {
         out['extra:' + src.name] = syncExtra(src);
       } catch (e) {
         out['extra:' + src.name] = 'Error: ' + e.message;
-        try { setState('extra:' + src.name, { message: 'Error: ' + String(e.message).slice(0, 300) }); } catch (x) {}
+        try { setState('extra:' + src.name, { message: 'Error: ' + String(e.message).slice(0, 300) }); props.setProperty('ERR_extra_' + src.name, '1'); } catch (x) {}
       }
     });
     SOURCES.forEach(function (src) {
@@ -601,7 +619,7 @@ var DashboardApp = function (config) {
       } catch (e) {
         out[src.table] = 'Error: ' + e.message;
         console.error(src.table + ': ' + e.message);
-        try { setState('sheet:' + src.table, { message: 'Error: ' + String(e.message).slice(0, 300) }); } catch (x) {}
+        try { setState('sheet:' + src.table, { message: 'Error: ' + String(e.message).slice(0, 300) }); props.setProperty('ERR_' + src.table, '1'); } catch (x) {}
       }
     });
     return out;
