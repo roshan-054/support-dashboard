@@ -1,3 +1,4 @@
+import { Customers } from './pages/Customers';
 import { OrderPopHost } from './components/OrderPop';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -35,6 +36,7 @@ const PAGES: Page[] = [
   { id: 'calls', label: 'Call reports', icon: 'sheet', group: 'Reports', title: 'Call reports' },
   { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns' },
   { id: 'complaints', label: 'Complaints', icon: 'alert', group: 'Reports', title: 'Customer complaints' },
+  { id: 'customers', label: 'Customers', icon: 'users', group: 'Reports', title: 'Customers' },
   { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
   { id: 'shopify', label: 'Shopify', icon: 'bag', group: 'Settings', section: 'shopify' },
   { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
@@ -371,6 +373,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
               {page.id === 'calldesk' && <CallDesk data={data} me={me} />}
               {page.id === 'logistics' && <Logistics data={data} />}
               {page.id === 'complaints' && <Complaints data={data} />}
+              {page.id === 'customers' && <Customers data={data} />}
             </div>
           ) : !error ? (
             <div className="skeleton" aria-label="Loading">

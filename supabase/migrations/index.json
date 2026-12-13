@@ -22,5 +22,6 @@
   "20261212070000_call_attempts.sql",
   "20261212080000_complaints.sql",
   "20261212090000_complaint_issues.sql",
-  "20261213040000_complaint_remove.sql"
+  "20261213040000_complaint_remove.sql",
+  "20261213060000_customers.sql"
 ]

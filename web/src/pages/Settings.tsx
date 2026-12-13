@@ -30,6 +30,7 @@ const SOURCE_NAMES: Record<string, string> = {
   'shopify:backfill': 'Shopify address + SKU (last 120 days)',
   'shopify:backfill3': 'Shopify street address (last 60 days)',
   'shopify:backfill4': 'Shopify customer email (last 60 days)',
+  'shopify:coupons': 'Shopify coupon codes (all orders)',
 };
 
 function useAction() {
