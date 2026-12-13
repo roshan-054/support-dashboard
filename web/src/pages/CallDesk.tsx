@@ -4,6 +4,7 @@ import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { OrderFlags, isAisensyConfirmedTag, orderFlags } from '../components/OrderTags';
+import { LOG_FOR } from '../components/OrderPop';
 import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
 import { useCallOptions, type CallOptions } from '../callOptions';
 
@@ -269,6 +270,14 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       };
     }), [orders, latestEntry, undoneOf, customers, history]);
   const rows = useMemo(() => (codOnly ? allRows.filter((r) => r.payment_type === 'COD') : allRows), [allRows, codOnly]);
+  // "Log call" from an order pop-up on another page: open the call form for that order here
+  useEffect(() => {
+    const k = sessionStorage.getItem(LOG_FOR);
+    if (!k || !rows.length) return;
+    sessionStorage.removeItem(LOG_FOR);
+    const r = rows.find((x) => x.order_key === k);
+    if (r) setOpen(r); else setPanel(k);
+  }, [rows]);
 
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();

@@ -1,3 +1,4 @@
+import { OrderPopHost } from './components/OrderPop';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
@@ -377,6 +378,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
             </div>
           ) : null}
         </main>
+        <OrderPopHost />
       </div>
     </div>
   );

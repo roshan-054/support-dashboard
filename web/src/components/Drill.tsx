@@ -1,3 +1,4 @@
+import { OrderLink } from './OrderPop';
 import { useCallback, useState } from 'react';
 import { loadDrillCached, type DrillCall, type DrillOrder } from '../api';
 import { downloadCsv, fmtDate } from '../lib';
@@ -12,7 +13,7 @@ const yesNo = (v: unknown) => (v ? 'Yes' : 'No');
 
 export const ORDER_COLS: Col<DrillOrder & Row>[] = [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
-  { key: 'order_name', label: 'Order ID' },
+  { key: 'order_name', label: 'Order ID', render: (r) => <OrderLink orderKey={r.order_key} name={r.order_name} />, csv: (r) => r.order_name ?? '' },
   { key: 'payment_type', label: 'Type' },
   { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
   { key: 'calls', label: 'Calls', num: true, sum: false },
@@ -31,7 +32,7 @@ export const ORDER_COLS: Col<DrillOrder & Row>[] = [
 
 const CALL_COLS: Col<DrillCall & Row>[] = [
   { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
-  { key: 'order_name', label: 'Order ID' },
+  { key: 'order_name', label: 'Order ID', render: (r) => <OrderLink orderKey={r.order_key} name={r.order_name} />, csv: (r) => r.order_name ?? '' },
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
   { key: 'payment_type', label: 'Type' },
   { key: 'reason', label: 'Reason to call' },

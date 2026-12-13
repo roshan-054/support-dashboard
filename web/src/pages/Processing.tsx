@@ -7,10 +7,11 @@ import { Icon } from '../components/Icon';
 import { downloadOrders, useDrill } from '../components/Drill';
 import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
+import { OrderLink } from '../components/OrderPop';
 
 const orderCols = (withResponse: boolean): Col<OrderLine & Record<string, unknown>>[] => [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
-  { key: 'order_name', label: 'Order ID' },
+  { key: 'order_name', label: 'Order ID', render: (r) => <OrderLink orderKey={r.order_key} name={r.order_name} />, csv: (r) => r.order_name },
   { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
   { key: 'call_attempt', label: 'Call attempt' },
   { key: 'call_done_by', label: 'Call done by' },
