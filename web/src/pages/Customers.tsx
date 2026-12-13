@@ -80,7 +80,7 @@ export function Customers({ data }: { data: DashboardData }) {
     { key: 'last_date', label: 'Last order', render: (r) => fmtDate(r.last_date), csv: (r) => r.last_date, sum: false },
   ];
   const couponCols: Col<R<Coupon>>[] = [
-    { key: 'code', label: 'Coupon code', render: (r) => <b>{r.code}</b>, csv: (r) => r.code, width: '130px' },
+    { key: 'code', label: 'Coupon code', render: (r) => <b>{r.code}</b>, csv: (r) => r.code, width: '38%' },
     { key: 'uses', label: 'Used', num: true, heat: 'blue' },
     { key: 'customers', label: 'Customers', num: true },
     { key: 'revenue', label: 'Value', num: true, render: (r) => money(r.revenue), csv: (r) => r.revenue },
