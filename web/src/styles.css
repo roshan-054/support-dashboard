@@ -1063,3 +1063,12 @@ td .sub.cd-remark { display: block; max-width: 240px; margin-top: 2px; }
 .cp-del:hover { color: var(--bad); }
 .cp-undo { font-weight: 600; margin-left: 4px; }
 button.primary.danger, button.primary.danger:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: #fff; }
+/* Order processing: All orders and Prepaid take only the width they need; COD (with the CODNP split) gets the rest */
+@media (min-width: 1600px) { .kgroups-last { grid-template-columns: max-content max-content minmax(0, 1fr); } }
+/* narrower screens: All orders and Prepaid side by side, COD across the full width below, each on one line */
+@media (min-width: 900px) and (max-width: 1599px) { .kgroups-last { grid-template-columns: 1fr 1fr; } .kgroups-last .kgroup:last-child { grid-column: 1 / -1; } }
+.kgroups-last .kitem-label { white-space: nowrap; }
+.kgroups-last .kgroup-items { flex-wrap: nowrap; }
+.kgroups-last .kgroup:last-child .kgroup-items { gap: 6px 14px; flex-wrap: wrap; }
+.kgroups-last .kgroup:last-child .kitem-sub { padding-left: 12px; border-left: 1px solid var(--grid-line); }
+.kgroups-last .kgroup:last-child .kitem-sub ~ .kitem-sub { padding-left: 0; border-left: 0; }
