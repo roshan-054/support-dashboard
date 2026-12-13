@@ -519,24 +519,63 @@ var DashboardApp = function (config) {
     }
   }
 
+  /**
+   * Reads a whole tab through the Sheets REST API instead of SpreadsheetApp. Used when SpreadsheetApp refuses the
+   * document ("This operation is not supported for this document"), e.g. because a Drive file chip sits in a cell.
+   * Dates come back as serial numbers, which toIsoDate understands.
+   */
+  function readTabApi(sheetId, tab) {
+    var range = encodeURIComponent("'" + String(tab).replace(/'/g, "''") + "'");
+    var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + sheetId + '/values/' + range +
+      '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&majorDimension=ROWS';
+    var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+    if (res.getResponseCode() !== 200) {
+      var msg = res.getContentText();
+      try { msg = JSON.parse(msg).error.message; } catch (e) { /* keep text */ }
+      throw new Error('Sheets API ' + res.getResponseCode() + ': ' + String(msg).slice(0, 200));
+    }
+    var rows = JSON.parse(res.getContentText()).values || [];
+    var width = rows.reduce(function (w, r) { return Math.max(w, r.length); }, 0);
+    return rows.map(function (r) { while (r.length < width) r.push(''); return r; });
+  }
+
+  /** The real tab name (tabs may carry stray spaces), found via the API when SpreadsheetApp can't open the file. */
+  function tabNameApi(sheetId, tab) {
+    var res = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + sheetId + '?fields=sheets.properties.title',
+      { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+    if (res.getResponseCode() !== 200) return tab;
+    var want = String(tab).trim().toLowerCase();
+    var hit = (JSON.parse(res.getContentText()).sheets || []).map(function (x) { return x.properties.title; })
+      .filter(function (t) { return String(t).trim().toLowerCase() === want; })[0];
+    return hit || tab;
+  }
+
   function syncSource(src) {
     var sheetId = props.getProperty(src.sheetProp);
     if (!sheetId) return 'skipped (sheet link not set)';
-    var ss, values;
-    // Google sometimes fails a read for a moment ("This operation is not supported for this document"): try once more
+    var ss, values, tz = TIME_ZONE;
+    // Google sometimes fails a read for a moment ("This operation is not supported for this document"): try once more,
+    // then read the tab through the Sheets API, which isn't affected.
     for (var attempt = 0; ; attempt++) {
       try {
         ss = SpreadsheetApp.openById(sheetId);
         var sheet = tabByName(ss, src.tab);
         if (!sheet) throw new Error('Tab "' + src.tab + '" not found');
         values = readTab(sheet);
+        tz = ss.getSpreadsheetTimeZone() || TIME_ZONE;
         break;
       } catch (e) {
-        if (attempt >= 1 || /not found/.test(e.message)) throw e;
+        if (/not found/.test(e.message)) throw e;
+        if (attempt >= 1) {
+          try { values = readTabApi(sheetId, tabNameApi(sheetId, src.tab)); }
+          catch (x) { throw new Error(e.message + ' (API read also failed: ' + x.message + ')'); }
+          console.warn(src.tab + ': read through the Sheets API after: ' + e.message);
+          break;
+        }
         Utilities.sleep(3000);
       }
     }
-    var rows = buildRows(values, src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date());
+    var rows = buildRows(values, src, tz, new Date());
     if (!rows.length) throw new Error('No rows found in ' + src.tab + ', nothing synced (Supabase keeps the old copy)');
 
     var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(rows)));
@@ -574,10 +613,17 @@ var DashboardApp = function (config) {
         var sheetId = props.getProperty(src.sheetProp);
         if (!sheetId) { item.error = 'sheet link not set'; }
         else {
-          var ss = SpreadsheetApp.openById(sheetId);
-          var sh = tabByName(ss, src.tab);
-          if (!sh) item.error = 'tab not found';
-          else item.sheet = buildRows(readTab(sh), src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date()).length;
+          var vals = null, ss = null;
+          try {
+            ss = SpreadsheetApp.openById(sheetId);
+            var sh = tabByName(ss, src.tab);
+            if (!sh) item.error = 'tab not found';
+            else vals = readTab(sh);
+          } catch (x) {
+            if (!/not supported/i.test(x.message)) throw x;
+            vals = readTabApi(sheetId, tabNameApi(sheetId, src.tab));
+          }
+          if (vals) item.sheet = buildRows(vals, src, (ss && ss.getSpreadsheetTimeZone()) || TIME_ZONE, new Date()).length;
         }
       } catch (e) { item.error = e.message; }
       list.push(item);
