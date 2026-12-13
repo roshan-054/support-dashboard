@@ -32,6 +32,9 @@ const PATHS: Record<string, string> = {
   alert: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   brush: 'M14 4l6 6-9 9H5v-6zM12 6l6 6M5 19l-2 2',
   key: 'M15 7a4 4 0 11-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0115 7zM16 9h.01',
+  video: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
+  play: 'M7 4l13 8-13 8z',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
 };
 

@@ -1,5 +1,6 @@
 import { Customers } from './pages/Customers';
 import { OrderPopHost } from './components/OrderPop';
+import { VideoPopHost } from './components/Videos';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
@@ -382,6 +383,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           ) : null}
         </main>
         <OrderPopHost />
+        <VideoPopHost />
       </div>
     </div>
   );

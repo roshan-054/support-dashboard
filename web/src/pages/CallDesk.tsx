@@ -7,6 +7,7 @@ import { OrderFlags, isAisensyConfirmedTag, orderFlags } from '../components/Ord
 import { LOG_FOR } from '../components/OrderPop';
 import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
 import { useCallOptions, type CallOptions } from '../callOptions';
+import { VideoButton } from '../components/Videos';
 
 // Callers, actions, reasons and responses come from Settings > Make calls (defaults: the call sheet's own lists).
 
@@ -109,7 +110,7 @@ function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; 
             const ai = (h.tags ?? []).some(isAisensyConfirmedTag);
             return (
               <div key={h.order_key} className="cd-find-row">
-                <button className="cd-oid" onClick={() => { toRow(h); onOpen(h.order_key); }}>{h.order_name}</button>
+                <span className="cd-order"><button className="cd-oid" onClick={() => { toRow(h); onOpen(h.order_key); }}>{h.order_name}</button><VideoButton orderKey={h.order_key} name={h.order_name} /></span>
                 <span className={`cd-pay ${h.payment_type === 'COD' ? 'cod' : 'pre'}`}>{h.payment_type}</span>
                 <span className="muted">{fmtDate(h.order_date)}</span>
                 <span className="cd-find-name">{h.customer_name || '—'}</span>
@@ -362,7 +363,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           rowClass={(e) => (e.undone_at ? 'cd-row-undone' : undefined)}
           cols={[
             { key: 'created_at', label: 'Saved', render: (e) => fmtWhen(e.created_at) },
-            { key: 'order_name', label: 'Order ID', render: (e) => <button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button>, csv: (e) => e.order_name ?? e.order_key },
+            { key: 'order_name', label: 'Order ID', render: (e) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button><VideoButton orderKey={e.order_key} name={e.order_name} /></span>, csv: (e) => e.order_name ?? e.order_key },
             { key: 'customer_name', label: 'Customer', render: (e) => (
               <span className="cd-who">
                 <span className="cd-name">{e.customer_name || '—'}</span>
@@ -402,7 +403,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         csvName="call-desk.csv"
         cols={([
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><VideoButton orderKey={r.order_key} name={r.order_name} /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
               <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
