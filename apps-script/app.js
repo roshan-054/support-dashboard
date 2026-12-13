@@ -1091,6 +1091,24 @@ var DashboardApp = function (config) {
       // a new place: write every complaint there again
       try { rest('patch', 'complaints?sheet_dirty=is.false', { sheet_dirty: true, sheet_row: null }); } catch (e) { /* table not there yet */ }
     }
+    // rows deleted or lost in the sheet by hand (e.g. while tidying the tab): write them again. Checked every 5 min.
+    var now = Date.now();
+    if (now - Number(props.getProperty('COMPLAINTS_CHECK_AT') || 0) > 5 * 60000) {
+      props.setProperty('COMPLAINTS_CHECK_AT', String(now));
+      try {
+        var all = rest('get', 'complaints?select=id&deleted_at=is.null&sheet_dirty=is.false&limit=5000', null, 'return=representation') || [];
+        if (all.length) {
+          var chk = complaintsSheet(target).sheet, hdr = complaintHeaders(chk, target.headerRow), ic = hdr.indexOf('Complaint ID');
+          var lastRow = chk.getLastRow(), have = {};
+          if (ic >= 0 && lastRow > target.headerRow) {
+            chk.getRange(target.headerRow + 1, ic + 1, lastRow - target.headerRow, 1).getValues()
+              .forEach(function (r) { have[String(r[0]).trim()] = true; });
+          }
+          var lost = all.filter(function (c) { return !have['C-' + c.id]; }).map(function (c) { return c.id; });
+          if (lost.length) rest('patch', 'complaints?id=in.(' + lost.join(',') + ')', { sheet_dirty: true, sheet_row: null });
+        }
+      } catch (e) { console.warn('complaints check: ' + e.message); }
+    }
     var pending;
     try {
       pending = rest('get', 'complaints?select=*&sheet_dirty=is.true&order=id&limit=200', null, 'return=representation') || [];

@@ -349,7 +349,8 @@ function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved
       </header>
       {old ? <p className="sub">This option appears once Apps Script picks up the latest code (within about 10 minutes).</p> : null}
       {list && list.length ? (
-        <table className="plain stack">
+        <table className="plain stack sources">
+          <colgroup><col className="c-name" /><col className="c-tab" /><col /><col className="c-sync" /><col className="c-act" /></colgroup>
           <thead><tr><th>Name</th><th>Sheet and tab</th><th>Columns</th><th>Last sync</th><th /></tr></thead>
           <tbody>
             {list.map((x) => {
@@ -358,7 +359,7 @@ function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved
                 <tr key={x.name}>
                   <td><b>{x.label}</b><div className="sub mono">{x.name}</div></td>
                   <td><a href={`https://docs.google.com/spreadsheets/d/${x.sheetId}/edit`} target="_blank" rel="noreferrer">Open sheet</a> · {x.tab}{x.headerRow > 1 ? ` (header row ${x.headerRow})` : ''}</td>
-                  <td className="cols" title={(x.columns ?? []).join(', ')}>{(x.columns ?? []).slice(0, 6).join(', ')}{(x.columns?.length ?? 0) > 6 ? ` +${(x.columns?.length ?? 0) - 6}` : ''}</td>
+                  <td className="cols" title={(x.columns ?? []).join(', ')}><span className="clamp2">{(x.columns ?? []).join(', ')}</span>{x.columns?.length ? <div className="sub">{x.columns.length} columns</div> : null}</td>
                   <td>{st ? `${fmtWhen(st.at)}${st.rows != null ? ` · ${st.rows} rows` : ''}` : 'not synced yet'}{st?.message?.startsWith('Error') ? <div className="error">{st.message}</div> : null}</td>
                   <td className="num"><button className="ghost" disabled={!!a.busy} onClick={() => remove(x)}>Remove</button></td>
                 </tr>
