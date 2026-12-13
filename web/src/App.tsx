@@ -49,14 +49,8 @@ function pageFromHash(): Page {
   return PAGES.find((p) => p.id === id) ?? PAGES[0];
 }
 
-// Last dashboard answer, so a reload shows numbers at once while fresh ones load.
-const DATA_KEY = 'dashboard.lastData';
-function cachedData(r: Range): DashboardData | null {
-  try {
-    const c = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
-    return c && c.from === r.from && c.to === r.to ? c.data : null;
-  } catch { return null; }
-}
+// Old saved copy of the numbers: no longer shown (it showed stale, incomplete figures on load), so remove it.
+try { localStorage.removeItem('dashboard.lastData'); } catch { /* blocked */ }
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -127,7 +121,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     if (page.id === 'processing') setOrderFilter(NO_FILTER);
     setResetKey((k) => ({ n: k.n + 1, dirty: false }));
   }, [page.id]);
-  const [data, setData] = useState<DashboardData | null>(() => cachedData(initialRange()));
+  const [data, setData] = useState<DashboardData | null>(null);
   const online = useOnline();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -174,7 +168,6 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     try {
       const d = await loadDashboard(range.from, range.to);
       setData(d);
-      try { localStorage.setItem(DATA_KEY, JSON.stringify({ from: range.from, to: range.to, data: d })); } catch { /* too big or blocked */ }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -222,8 +215,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   }, []);
 
   useEffect(() => {
-    const c = cachedData(range);
-    if (c) setData(c);
+    setData(null); // never show another range's numbers while this one loads
     load();
   }, [range, load]);
 

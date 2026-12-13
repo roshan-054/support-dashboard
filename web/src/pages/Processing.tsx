@@ -159,6 +159,14 @@ export function Processing({ data, filter = NO_FILTER }: { data: DashboardData; 
   const matching = useMemo(() => (orders ? (filtered ? orders.filter((o) => matchOrder(o, filter)) : orders) : null), [filtered, orders, filter]);
   const view = useMemo(() => (matching ? derive(data, matching) : quickCancelled(data)), [data, matching]);
 
+  // Wait for the fresh order rows: the summary alone has no AiSensy or Confirmed / Under review split.
+  if (!orders && !err) {
+    return (
+      <div className="skeleton" aria-label="Loading">
+        <div className="sk sk-row" /><div className="sk sk-row" /><div className="sk sk-big" />
+      </div>
+    );
+  }
   if (!filtered) return <ProcessingView data={view} filter={filter} />;
   return (
     <>
