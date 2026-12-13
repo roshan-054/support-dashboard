@@ -5,7 +5,7 @@ import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { downloadOrders, useDrill } from '../components/Drill';
-import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
+import { dailySeries, daysBetween, fmtDate, fmtNum, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
 import { OrderLink } from '../components/OrderPop';
 
@@ -300,6 +300,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           groupFirst
           clickHint="Click a date or confirmation status to filter the list below, or a number to see those orders."
           onCellClick={(r, col) => {
+            if (col === 'processed' && /cancel/i.test(r.action) && !r.processed) return;
             if (col === 'total' || col === 'processed') {
               drill.open({
                 kind: 'orders',
@@ -320,7 +321,12 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
             { key: 'day', label: 'Order date', csv: (r) => r.date },
             { key: 'action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => csText(r.cs_action) },
             { key: 'total', label: 'Total COD orders', num: true, heat: 'blue' },
-            { key: 'processed', label: 'COD processed', num: true, heat: 'orange' },
+            {
+              key: 'processed', label: 'COD processed', num: true, heat: 'orange',
+              // a cancelled order is never processed, so a 0 there isn't pending work
+              render: (r) => (/cancel/i.test(r.action) && !r.processed ? <span className="muted" title="Cancelled orders aren't processed">—</span> : fmtNum(r.processed)),
+              csv: (r) => (/cancel/i.test(r.action) && !r.processed ? '' : r.processed),
+            },
           ]}
         />
       </div>
