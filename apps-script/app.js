@@ -217,9 +217,11 @@ var COMPLAINT_HEADERS = ['S.NO', 'Complaint Date', 'Complaint ID', 'Order Id', '
   'Resolved Date', 'Added By', 'Resolved By'];
 
 /** A dashboard complaint -> the cells of its sheet row, by header name. */
-function complaintCells(c, tz) {
+function complaintCells(c, tz, master) {
   var when = function (iso) { return iso ? Utilities.formatDate(new Date(iso), tz || 'Asia/Kolkata', 'd-MMM-yyyy HH:mm') : ''; };
-  var items = (c.items || []).map(function (i) { return (i.title || i.sku || 'Item') + ' x ' + (i.qty || 1); }).join(', ');
+  // short product names from the Master_UE sheet (SKU -> name), else the Shopify title
+  var short = function (i) { return (master && master[String(i.sku || '').trim().toUpperCase()]) || i.title || i.sku || 'Item'; };
+  var items = (c.items || []).map(function (i) { return short(i) + ' x ' + (i.qty || 1); }).join(', ');
   var wh = c.wh_processed ? ['Processed', sheetDate(c.processed_date), c.logistic_partner || ''].filter(Boolean).join(' · ') : (c.wh_status || 'Not processed');
   return {
     'Complaint Date': when(c.created_at),
@@ -230,7 +232,7 @@ function complaintCells(c, tz) {
     'Mobile No.': c.phone || '',
     'Email Id': c.email || '',
     'Address': [c.address, c.city, c.state, c.pincode].filter(Boolean).join(', '),
-    'Products': items || (c.skus || []).join(', '),
+    'Products': items || (c.skus || []).map(function (k) { return short({ sku: k }); }).join(', '),
     'Product': c.product || '',
     'Issue': c.issue || '',
     'Complaint Type': c.category || '',
@@ -952,6 +954,23 @@ var DashboardApp = function (config) {
     return { book: book, sheet: sheet };
   }
 
+  /** SKU -> short product name from the Master_UE More-sheets source (same rule as the dashboard). */
+  function masterNames() {
+    var rows;
+    try { rows = rest('get', 'sheet_rows?select=data&source=ilike.*master*&limit=5000', null, 'return=representation') || []; } catch (e) { return {}; }
+    if (!rows.length) return {};
+    var keys = Object.keys(rows[0].data || {});
+    var skuKey = keys.filter(function (k) { return /^\s*(product\s*)?sku\s*(code|id)?\s*$/i.test(k); })[0] || keys.filter(function (k) { return /sku/i.test(k); })[0];
+    var nameKey = keys.filter(function (k) { return /product\s*name|item\s*name|^\s*name\s*$|title/i.test(k); })[0] || keys.filter(function (k) { return /product/i.test(k) && k !== skuKey; })[0];
+    var out = {};
+    if (!skuKey || !nameKey) return out;
+    rows.forEach(function (r) {
+      var sku = String((r.data || {})[skuKey] || '').trim().toUpperCase(), name = String((r.data || {})[nameKey] || '').trim();
+      if (sku && name && !out[sku]) out[sku] = name;
+    });
+    return out;
+  }
+
   /** The header row of the complaints tab, with any of our columns that are missing added at the end. A row that
    *  has none of our columns (empty, or just a title) gets our headers from column A. */
   function complaintHeaders(sheet, hr) {
@@ -965,6 +984,11 @@ var DashboardApp = function (config) {
       if (sheet.getMaxColumns() < header.length + missing.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), header.length + missing.length - sheet.getMaxColumns());
       sheet.getRange(hr, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold');
       header = header.concat(missing);
+    }
+    // a second copy of the headers right below (left from an earlier header row setting) is removed
+    if (sheet.getLastRow() > hr) {
+      var below = sheet.getRange(hr + 1, 1, 1, header.length).getValues()[0].map(function (h) { return String(h).trim(); });
+      if (COMPLAINT_HEADERS.filter(function (h) { return below.indexOf(h) >= 0; }).length >= 5) sheet.deleteRow(hr + 1);
     }
     return header;
   }
@@ -991,38 +1015,54 @@ var DashboardApp = function (config) {
     var opened = complaintsSheet(target), sheet = opened.sheet, hr = target.headerRow;
     var tz = opened.book.getSpreadsheetTimeZone() || 'Asia/Kolkata';
     var header = complaintHeaders(sheet, hr);
-    var idCol = header.indexOf('Complaint ID'), snoCol = header.indexOf('S.NO');
-    var lastRow = sheet.getLastRow(), first = hr + 1;
-    var ids = lastRow >= first ? sheet.getRange(first, idCol + 1, lastRow - hr, 1).getValues().map(function (r) { return String(r[0]).trim(); }) : [];
+    var master = masterNames();
+    var idCol = header.indexOf('Complaint ID'), snoCol = header.indexOf('S.NO'), first = hr + 1;
+    var readIds = function () {
+      var last = sheet.getLastRow();
+      return last >= first ? sheet.getRange(first, idCol + 1, last - hr, 1).getValues().map(function (r) { return String(r[0]).trim(); }) : [];
+    };
+    var done = function (c, at) {
+      rest('patch', 'complaints?id=eq.' + c.id + '&updated_at=eq.' + encodeURIComponent(c.updated_at),
+        { sheet_dirty: false, sheet_row: at, sheet_at: new Date().toISOString(), sheet_error: null });
+    };
+    var failed = function (c, e) {
+      rest('patch', 'complaints?id=eq.' + c.id, { sheet_error: String(e.message || e).slice(0, 300), sheet_at: new Date().toISOString() });
+    };
+    // removed in the dashboard: delete their rows (bottom first)
+    var ids = readIds(), removed = 0;
+    var gone = pending.filter(function (c) { return c.deleted_at; });
+    gone.map(function (c) { return { c: c, at: ids.indexOf('C-' + c.id) >= 0 ? ids.indexOf('C-' + c.id) + first : 0 }; })
+      .sort(function (a, b) { return b.at - a.at; })
+      .forEach(function (x) {
+        try { if (x.at) { sheet.deleteRow(x.at); removed++; } done(x.c, null); } catch (e) { failed(x.c, e); }
+      });
+    // added or changed: write their rows
+    if (removed) ids = readIds();
     var lastUsed = hr;
     for (var i = ids.length - 1; i >= 0; i--) { if (ids[i] !== '') { lastUsed = i + first; break; } }
-    var count = ids.filter(function (x) { return x !== ''; }).length;
     var added = 0, updated = 0;
-    pending.forEach(function (c) {
+    pending.filter(function (c) { return !c.deleted_at; }).forEach(function (c) {
       try {
         var key = 'C-' + c.id;
         var at = ids.indexOf(key) >= 0 ? ids.indexOf(key) + first : 0;
-        var cells = complaintCells(c, tz);
-        if (!at) {
-          at = ++lastUsed;
-          ids[at - first] = key;
-          count++;
-          if (snoCol >= 0) cells['S.NO'] = count;
-          added++;
-        } else {
-          updated++;
-        }
+        var cells = complaintCells(c, tz, master);
+        if (!at) { at = ++lastUsed; ids[at - first] = key; added++; } else { updated++; }
         header.forEach(function (h, k) {
           if (Object.prototype.hasOwnProperty.call(cells, h)) sheet.getRange(at, k + 1).setValue(cells[h]);
         });
-        rest('patch', 'complaints?id=eq.' + c.id + '&updated_at=eq.' + encodeURIComponent(c.updated_at),
-          { sheet_dirty: false, sheet_row: at, sheet_at: new Date().toISOString(), sheet_error: null });
+        done(c, at);
       } catch (e) {
-        rest('patch', 'complaints?id=eq.' + c.id, { sheet_error: String(e.message || e).slice(0, 300), sheet_at: new Date().toISOString() });
+        failed(c, e);
       }
     });
+    // S.NO: 1, 2, 3… down the rows that hold a complaint, shown as plain numbers
+    if (snoCol >= 0 && ids.length) {
+      var n = 0;
+      var snos = ids.map(function (x) { return [x ? ++n : '']; });
+      sheet.getRange(first, snoCol + 1, snos.length, 1).setNumberFormat('0').setValues(snos);
+    }
     SpreadsheetApp.flush();
-    return added + ' added, ' + updated + ' updated in the complaints tab';
+    return added + ' added, ' + updated + ' updated, ' + removed + ' removed in the complaints tab';
   }
 
   /** Calls undone in the dashboard -> their rows are deleted from the call sheet (bottom row first). An undone call

@@ -16,7 +16,7 @@ export type Complaint = {
   pincode: string | null; items: Item[] | null; skus: string[] | null; wh_processed: boolean | null; wh_status: string | null;
   logistic_partner: string | null; processed_date: string | null; cs_action: string | null; category: string; details: string | null;
   status: 'open' | 'resolved'; resolution: string | null; created_by_name: string | null; created_at: string; resolved_at: string | null;
-  resolved_by_name: string | null; product?: string | null; issue?: string | null; sheet_row?: number | null; sheet_error?: string | null;
+  resolved_by_name: string | null; product?: string | null; issue?: string | null; sheet_row?: number | null; sheet_error?: string | null; deleted_at?: string | null;
 };
 type Hit = { order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; customer_name: string | null; phone: string | null };
 type OrderInfo = Hit & {
@@ -334,6 +334,30 @@ function EditIssue({ c, known, onClose, onDone }: { c: Complaint; known: Complai
   );
 }
 
+/** Ask before removing a complaint. */
+function ConfirmRemove({ c, onClose, onYes }: { c: Complaint; onClose: () => void; onYes: () => void }) {
+  useEscape(onClose);
+  return (
+    <>
+      <div className="card-backdrop light" onClick={onClose} />
+      <section className="card order-panel cp-dialog cp-small" role="alertdialog" aria-modal="true" aria-label="Remove complaint">
+        <header className="op-head">
+          <div>
+            <div className="op-id">Remove this complaint?</div>
+            <div className="op-sub">{c.order_name} · {c.category}{c.customer_name ? ` · ${c.customer_name}` : ''}</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+        </header>
+        <div className="op-body"><p className="muted">It disappears from the dashboard and its row is deleted from the complaints sheet. You can undo it right after.</p></div>
+        <footer className="op-foot">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary danger" autoFocus onClick={onYes}>Remove</button>
+        </footer>
+      </section>
+    </>
+  );
+}
+
 type Pick = { product: string; issue?: string } | null;
 type IssueRow = { key: string; product: string; issue: string; complaints: number; open: number; share: string };
 type ProductRow = { product: string; complaints: number; open: number; issues: number };
@@ -349,6 +373,8 @@ export function Complaints({ data }: { data: DashboardData }) {
   const [resolving, setResolving] = useState<Complaint | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [removing, setRemoving] = useState<Complaint | null>(null);
+  const [undoId, setUndoId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Complaint | null>(null);
   const [pick, setPick] = useState<Pick>(null);
 
@@ -367,6 +393,14 @@ export function Complaints({ data }: { data: DashboardData }) {
   }, []);
 
   const upsert = (c: Complaint) => setList((cur) => [c, ...(cur ?? []).filter((x) => x.id !== c.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+  async function remove(c: Complaint, yes: boolean) {
+    const { data: d, error } = await db().rpc('remove_complaint', { p_id: c.id, p_remove: yes });
+    if (error) { setNote(/remove_complaint/.test(error.message) ? 'The database update for removing complaints is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
+    pushToSheet();
+    upsert(d as Complaint);
+    setUndoId(yes ? c.id : null);
+    setNote(yes ? `${c.order_name}: complaint removed.` : `${c.order_name}: complaint brought back.`);
+  }
   async function reopen(c: Complaint) {
     const { data: d, error } = await db().rpc('set_complaint_status', { p_id: c.id, p_status: 'open', p_resolution: null });
     if (error) { setNote(error.message); return; }
@@ -376,7 +410,7 @@ export function Complaints({ data }: { data: DashboardData }) {
 
   // Not resolved: every open complaint, whatever the date. Resolved and All: complaints added in the date range.
   const inRange = (c: Complaint) => { const d = new Date(new Date(c.created_at).getTime() + 330 * 60000).toISOString().slice(0, 10); return d >= data.range.from && d <= data.range.to; };
-  const all = list ?? [];
+  const all = (list ?? []).filter((c) => !c.deleted_at);
   const open = all.filter((c) => c.status === 'open');
   const resolved = all.filter((c) => c.status === 'resolved' && inRange(c));
   const ranged = all.filter(inRange);
@@ -435,15 +469,15 @@ export function Complaints({ data }: { data: DashboardData }) {
       </>), csv: (r) => [r.product, r.issue, r.category, r.details].filter(Boolean).join(' | ') },
 
     { key: 'status', label: 'Status', render: (r) => (r.status === 'resolved'
-      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
-      : <><span className="cp-st"><span className="tag tag-bad">Not resolved</span><button className="cd-log" onClick={() => setResolving(r)}><Icon name="check" size={12} /> Resolve</button></span><div className="sub">{openFor(r.created_at)}</div></>), csv: (r) => (r.status === 'resolved' ? `Resolved: ${r.resolution ?? ''}` : 'Not resolved') },
+      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
+      : <><span className="cp-st"><span className="tag tag-bad">Not resolved</span><button className="cd-log" onClick={() => setResolving(r)}><Icon name="check" size={12} /> Resolve</button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span><div className="sub">{openFor(r.created_at)}</div></>), csv: (r) => (r.status === 'resolved' ? `Resolved: ${r.resolution ?? ''}` : 'Not resolved') },
   ];
 
   return (
     <>
       <FindOrder onPick={setPicked} />
       {err ? <p className="error">{err}</p> : null}
-      {note ? <p className="cp-note"><Icon name="check" size={13} /> {note} <button className="link" onClick={() => setNote('')} aria-label="Close"><Icon name="x" size={12} /></button></p> : null}
+      {note ? <p className="cp-note"><Icon name="check" size={13} /> {note} {undoId != null ? <button className="link cp-undo" onClick={() => { const c = (list ?? []).find((x) => x.id === undoId); if (c) remove(c, false); }}>Undo</button> : null} <button className="link" onClick={() => setNote('')} aria-label="Close"><Icon name="x" size={12} /></button></p> : null}
       <div className="cd-tiles cp-tiles" role="tablist" aria-label="Complaints">
         {([
           ['open', 'Not resolved', 'Open complaints, any date', 'red', 'alert', open.length],
@@ -520,6 +554,7 @@ export function Complaints({ data }: { data: DashboardData }) {
       />
       {picked ? <NewComplaint hit={picked} known={all} onClose={() => setPicked(null)} onSaved={(c) => { upsert(c); setPicked(null); setTab('open'); setNote(`Complaint added for ${c.order_name}.`); }} /> : null}
       {resolving ? <Resolve c={resolving} onClose={() => setResolving(null)} onDone={(c) => { upsert(c); setResolving(null); setNote(`${c.order_name}: complaint resolved.`); }} /> : null}
+      {removing ? <ConfirmRemove c={removing} onClose={() => setRemoving(null)} onYes={() => { const c = removing; setRemoving(null); remove(c, true); }} /> : null}
       {editing ? <EditIssue c={editing} known={all} onClose={() => setEditing(null)} onDone={(c) => { upsert(c); setEditing(null); }} /> : null}
       {panel ? <OrderPanel orderKey={panel} onClose={() => setPanel(null)} /> : null}
     </>
