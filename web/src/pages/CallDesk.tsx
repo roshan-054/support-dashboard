@@ -428,7 +428,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'remark', label: 'Remarks', render: (r) => (r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r) => r.remark },
           { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
           { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
-        ] as Col<Row>[]).filter((c) => queue !== 'all' || (c.key !== 'attempts' && c.key !== 'entry')) as never}
+        ] as Col<Row>[]).filter((c) => (queue !== 'all' || (c.key !== 'attempts' && c.key !== 'entry')) && (c.key !== 'entry' || shown.some((r) => r.entry))) as never}
       />
       )}
       {panel ? (
