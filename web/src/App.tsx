@@ -145,12 +145,27 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   }, []);
 
   useEffect(() => {
-    const loadMe = () =>
+    // Who is signed in (name, role). Shown at once from the last good copy; a failed read is retried and never
+    // turns an admin into a non-admin (that hid Settings when one request timed out).
+    const key = `dashboard.me.${session.user.id}`;
+    try { const saved = localStorage.getItem(key); if (saved) setMe(JSON.parse(saved) as Staff); } catch { /* ignore */ }
+    let alive = true, timer = 0;
+    const loadMe = (tries = 0) => {
       db().from('staff').select('user_id,email,name,role,active').eq('user_id', session.user.id).maybeSingle()
-        .then(({ data }) => setMe((data as Staff) ?? null));
+        .then(({ data, error }) => {
+          if (!alive) return;
+          if (error) {
+            if (tries < 5) timer = window.setTimeout(() => loadMe(tries + 1), 2000 * (tries + 1));
+            return;
+          }
+          setMe((data as Staff) ?? null);
+          try { if (data) localStorage.setItem(key, JSON.stringify(data)); else localStorage.removeItem(key); } catch { /* ignore */ }
+        }, () => { if (alive && tries < 5) timer = window.setTimeout(() => loadMe(tries + 1), 2000 * (tries + 1)); });
+    };
     loadMe();
-    window.addEventListener('staff-changed', loadMe);
-    return () => window.removeEventListener('staff-changed', loadMe);
+    const again = () => loadMe();
+    window.addEventListener('staff-changed', again);
+    return () => { alive = false; clearTimeout(timer); window.removeEventListener('staff-changed', again); };
   }, [session.user.id]);
 
   const load = useCallback(async (quiet?: boolean) => {
