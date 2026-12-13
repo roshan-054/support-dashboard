@@ -1089,3 +1089,11 @@ table.sources td.cols .sub { font-size: 11.5px; margin-top: 2px; }
 
 /* a figure set apart on the right of a card (COD Cancelled) */
 .kitem-sep { padding-left: 12px; border-left: 1px solid var(--grid-line); }
+
+/* compact cards: each card only as wide as its figures, side by side (Call reports) */
+@media (min-width: 900px) {
+  .kgroups-fit { display: flex; flex-wrap: wrap; align-items: stretch; }
+  .kgroups-fit > .kgroup { flex: 0 0 auto; min-width: 240px; }
+  .kgroups-fit .kitem-label { white-space: nowrap; }
+  .kgroups-fit .kgroup-items { flex-wrap: nowrap; gap: 6px 22px; }
+}

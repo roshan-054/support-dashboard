@@ -25,7 +25,7 @@ export function Calls({ data }: { data: DashboardData }) {
 
   return (
     <>
-      <KpiGroups wideMiddle>
+      <KpiGroups fit>
         <KpiGroup
           title="Orders"
           bar
