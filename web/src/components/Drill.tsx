@@ -2,7 +2,7 @@ import { OrderLink } from './OrderPop';
 import { useCallback, useState } from 'react';
 import { loadDrillCached, type DrillCall, type DrillOrder } from '../api';
 import { downloadCsv, fmtDate } from '../lib';
-import { DataTable, NOT_ATTEMPTED, Tag, type Col } from './Table';
+import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from './Table';
 
 type Row = Record<string, unknown>;
 export type DrillSpec =
@@ -15,7 +15,7 @@ export const ORDER_COLS: Col<DrillOrder & Row>[] = [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
   { key: 'order_name', label: 'Order ID', render: (r) => <OrderLink orderKey={r.order_key} name={r.order_name} />, csv: (r) => r.order_name ?? '' },
   { key: 'payment_type', label: 'Type' },
-  { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
+  { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => csText(r.cs_action) },
   { key: 'calls', label: 'Calls', num: true, sum: false },
   { key: 'call_attempt', label: 'Last attempt' },
   { key: 'call_done_by', label: 'Call done by' },
@@ -23,7 +23,7 @@ export const ORDER_COLS: Col<DrillOrder & Row>[] = [
   { key: 'customer_response', label: 'Customer response' },
   { key: 'cs_remark', label: 'Call remark' },
   { key: 'aisensy', label: 'AiSensy', render: (r) => (r.aisensy ? <span className="tag tag-good">✓ Confirmed</span> : ''), csv: (r) => yesNo(r.aisensy) },
-  { key: 'wh_processed', label: 'Warehouse', render: (r) => (r.wh_processed ? <Tag value="Processed" /> : <span className="sub">Not processed</span>), csv: (r) => yesNo(r.wh_processed) },
+  { key: 'wh_processed', label: 'Warehouse', render: (r) => (r.wh_processed ? <span className="tag tag-good"><span aria-hidden="true">✓</span>Processed</span> : <span className="sub">Not processed</span>), csv: (r) => yesNo(r.wh_processed) },
   { key: 'wh_status', label: 'Warehouse status' },
   { key: 'logistic_partner', label: 'Courier' },
   { key: 'processed_date', label: 'Processed on', render: (r) => fmtDate(r.processed_date), csv: (r) => r.processed_date },

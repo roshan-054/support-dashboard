@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AISENSY_CONFIRMED, admin, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
-import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
+import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { OrderFlags, isAisensyConfirmedTag, orderFlags } from '../components/OrderTags';
@@ -417,7 +417,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
             </span>
           ), csv: (r) => [r.customer, fmtPhone(r.phone)?.text, r.flags].filter(Boolean).join(' · ') },
           { key: 'amount', label: 'Amount', num: true, sum: false, render: (r) => (r.amount == null ? '—' : `₹${Math.round(r.amount).toLocaleString('en-IN')}`) },
-          { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => r.status || NOT_ATTEMPTED },
+          { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => csText(r.status) },
           { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
           { key: 'last', label: 'Last call', render: (r) => r.last || '—' },
           ...(queue === 'all' ? [

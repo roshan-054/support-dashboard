@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AISENSY_CONFIRMED, loadDrillCached, type DashboardData, type DrillOrder, type OrderLine } from '../api';
 import { NO_FILTER, describe, isFiltered, matchOrder, type OrderFilter } from '../components/StatusFilter';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
-import { DataTable, NOT_ATTEMPTED, Tag, type Col } from '../components/Table';
+import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { downloadOrders, useDrill } from '../components/Drill';
 import { dailySeries, daysBetween, fmtDate, pct, todayIso } from '../lib';
@@ -12,7 +12,7 @@ import { OrderLink } from '../components/OrderPop';
 const orderCols = (withResponse: boolean): Col<OrderLine & Record<string, unknown>>[] => [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
   { key: 'order_name', label: 'Order ID', render: (r) => <OrderLink orderKey={r.order_key} name={r.order_name} />, csv: (r) => r.order_name },
-  { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
+  { key: 'cs_action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => csText(r.cs_action) },
   { key: 'call_attempt', label: 'Call attempt' },
   { key: 'call_done_by', label: 'Call done by' },
   { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
@@ -31,7 +31,7 @@ function FilterNote({ pick, onClear }: { pick: Pick; onClear: () => void }) {
   if (!pick) return null;
   return (
     <span className="filter-note">
-      Showing {fmtDate(pick.date)}{pick.action !== undefined ? ` · ${pick.action || NOT_ATTEMPTED}` : ''}
+      Showing {fmtDate(pick.date)}{pick.action !== undefined ? ` · ${csText(pick.action)}` : ''}
       <button onClick={onClear} aria-label="Clear filter"><Icon name="x" size={12} /> Clear</button>
     </span>
   );
@@ -48,7 +48,7 @@ const CONF_CHIPS: { key: string; label: string; test: (a: string | null) => bool
   { key: 'none', label: NOT_ATTEMPTED, test: (a) => !a },
   { key: 'Under Review', label: 'Under review', test: (a) => a === 'Under Review' },
   { key: 'Cancel', label: 'Cancel', test: (a) => a === 'Cancel' },
-  { key: 'Processed', label: 'Processed', test: (a) => a === 'Processed' },
+  { key: 'Processed', label: CS_CONFIRMED, test: (a) => a === 'Processed' },
   { key: 'AiSensy confirmed', label: 'AiSensy confirmed', test: (a) => a === 'AiSensy confirmed' },
   { key: 'other', label: 'Other', test: (a) => !!a && !['Under Review', 'Cancel', 'Processed', 'AiSensy confirmed'].includes(a) },
 ];
@@ -78,7 +78,7 @@ const isCancelled = (o: DrillOrder) => /cancel/i.test(o.cs_action ?? '');
 
 // How the not processed COD orders split by their confirmation status (from the latest call, or AiSensy).
 const NP_SPLIT: [string, (o: DrillOrder) => boolean, 'good' | 'warn' | 'neutral' | 'bad'][] = [
-  ['Confirmed', (o) => /^processed$/i.test((o.cs_action ?? '').trim()), 'good'],
+  [CS_CONFIRMED, (o) => /^processed$/i.test((o.cs_action ?? '').trim()), 'good'],
   ['Under review', (o) => /under\s*review/i.test(o.cs_action ?? ''), 'warn'],
   ['Not attempted', (o) => !(o.cs_action ?? '').trim() && !o.aisensy, 'neutral'],
 ];
@@ -303,7 +303,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
             if (col === 'total' || col === 'processed') {
               drill.open({
                 kind: 'orders',
-                title: `COD orders, ${fmtDate(r.date)} · ${r.cs_action || NOT_ATTEMPTED}${col === 'processed' ? ', processed' : ''}`,
+                title: `COD orders, ${fmtDate(r.date)} · ${csText(r.cs_action)}${col === 'processed' ? ', processed by warehouse' : ''}`,
                 filter: (o) => matchOrder(o, filter) && o.payment_type === 'COD' && o.order_date === r.date && (o.cs_action ?? '') === r.action && (col === 'total' || o.wh_processed),
               });
               return;
@@ -318,7 +318,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           csvName="cod-processed-status.csv"
           cols={[
             { key: 'day', label: 'Order date', csv: (r) => r.date },
-            { key: 'action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => r.cs_action || NOT_ATTEMPTED },
+            { key: 'action', label: 'Confirmation status', render: (r) => <Tag value={r.cs_action} />, csv: (r) => csText(r.cs_action) },
             { key: 'total', label: 'Total COD orders', num: true, heat: 'blue' },
             { key: 'processed', label: 'COD processed', num: true, heat: 'orange' },
           ]}
