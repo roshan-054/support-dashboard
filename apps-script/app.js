@@ -497,6 +497,28 @@ var DashboardApp = function (config) {
 
   // ---- Sheet sync ----------------------------------------------------------------------------
 
+  /** All values of a tab. If Google refuses the whole range ("This operation is not supported for this document",
+   *  e.g. because a cell holds an inserted file chip), read column by column and leave the refused columns blank. */
+  function readTab(sheet) {
+    try {
+      return sheet.getDataRange().getValues();
+    } catch (e) {
+      if (!/not supported/i.test(e.message)) throw e;
+      var rows = sheet.getLastRow(), cols = sheet.getLastColumn();
+      var out = [];
+      for (var r = 0; r < rows; r++) out.push(new Array(cols).fill(''));
+      var skipped = 0;
+      for (var c = 1; c <= cols; c++) {
+        var col;
+        try { col = sheet.getRange(1, c, rows, 1).getValues(); } catch (x) { skipped++; continue; }
+        for (var i = 0; i < rows; i++) out[i][c - 1] = col[i][0];
+      }
+      if (skipped === cols) throw e;
+      console.warn(sheet.getName() + ': ' + skipped + ' column(s) could not be read and were left blank');
+      return out;
+    }
+  }
+
   function syncSource(src) {
     var sheetId = props.getProperty(src.sheetProp);
     if (!sheetId) return 'skipped (sheet link not set)';
@@ -507,7 +529,7 @@ var DashboardApp = function (config) {
         ss = SpreadsheetApp.openById(sheetId);
         var sheet = tabByName(ss, src.tab);
         if (!sheet) throw new Error('Tab "' + src.tab + '" not found');
-        values = sheet.getDataRange().getValues();
+        values = readTab(sheet);
         break;
       } catch (e) {
         if (attempt >= 1 || /not found/.test(e.message)) throw e;
@@ -555,7 +577,7 @@ var DashboardApp = function (config) {
           var ss = SpreadsheetApp.openById(sheetId);
           var sh = tabByName(ss, src.tab);
           if (!sh) item.error = 'tab not found';
-          else item.sheet = buildRows(sh.getDataRange().getValues(), src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date()).length;
+          else item.sheet = buildRows(readTab(sh), src, ss.getSpreadsheetTimeZone() || TIME_ZONE, new Date()).length;
         }
       } catch (e) { item.error = e.message; }
       list.push(item);
@@ -580,7 +602,7 @@ var DashboardApp = function (config) {
     var ss = SpreadsheetApp.openById(src.sheetId);
     var sheet = tabByName(ss, src.tab);
     if (!sheet) throw new Error('Tab "' + src.tab + '" not found in that sheet');
-    return buildExtraRows(sheet.getDataRange().getValues(), src.headerRow || 1, ss.getSpreadsheetTimeZone() || TIME_ZONE, !!src.includePersonal);
+    return buildExtraRows(readTab(sheet), src.headerRow || 1, ss.getSpreadsheetTimeZone() || TIME_ZONE, !!src.includePersonal);
   }
 
   function syncExtra(src) {
