@@ -3,6 +3,7 @@ import { admin, db } from '../api';
 import { Icon } from './Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { isAisensyConfirmedTag, productName, useMasterNames } from './OrderTags';
+import { OrderVideos, VideoButton } from './Videos';
 
 type OrderRow = {
   order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; tags: string[] | null;
@@ -144,6 +145,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
           <div>
             <div className="op-id">{o?.order_name ?? `#${orderKey}`}
               <CopyButton text={o?.order_name ?? orderKey} label="Copy order ID" />
+              <VideoButton orderKey={orderKey} name={o?.order_name} />
               {o ? <span className={`cd-pay ${o.payment_type === 'COD' ? 'cod' : 'pre'}`}>{o.payment_type}</span> : null}
             </div>
             <div className="op-sub">
@@ -194,6 +196,8 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
                 {returned ? <><span>Returned</span><b className="bad">{fmtDate(returned.return_date)}{returned.status ? ` · ${returned.status}` : ''}</b></> : null}
               </div>
             </section>
+
+            <OrderVideos orderKey={orderKey} />
 
             {products.length ? (
               <section className="op-sec">
