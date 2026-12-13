@@ -77,7 +77,7 @@ const isCancelled = (o: DrillOrder) => /cancel/i.test(o.cs_action ?? '');
 
 // How the not processed COD orders split by their confirmation status (from the latest call, or AiSensy).
 const NP_SPLIT: [string, (o: DrillOrder) => boolean, 'good' | 'warn' | 'neutral' | 'bad'][] = [
-  ['Processed (confirmed)', (o) => /^processed$/i.test((o.cs_action ?? '').trim()), 'good'],
+  ['Confirmed', (o) => /^processed$/i.test((o.cs_action ?? '').trim()), 'good'],
   ['Under review', (o) => /under\s*review/i.test(o.cs_action ?? ''), 'warn'],
   ['Not attempted', (o) => !(o.cs_action ?? '').trim() && !o.aisensy, 'neutral'],
 ];
@@ -213,7 +213,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
 
   return (
     <>
-      <KpiGroups>
+      <KpiGroups wideLast={!!k.cod_np_split}>
         <KpiGroup
           title="All orders"
           bar
@@ -245,7 +245,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
             ...(k.cod_cancelled != null ? [{ label: 'Cancelled', value: k.cod_cancelled, onClick: show('COD orders cancelled (not shipped)', (o) => o.payment_type === 'COD' && !o.wh_processed && isCancelled(o)), tone: 'warn' as const, note: pct(k.cod_cancelled, k.cod) }] : []),
             // not processed (CODNP) split by confirmation status; not part of the bar
             ...(k.cod_np_split ? NP_SPLIT.map(([label, test, tone], i) => ({
-              label, value: k.cod_np_split![i], tone, noBar: true, small: true, note: `${pct(k.cod_np_split![i], k.codnp)} of CODNP`,
+              label, value: k.cod_np_split![i], tone, noBar: true, small: true, note: `${pct(k.cod_np_split![i], k.codnp)} of NP`,
               onClick: show(`COD orders not processed · ${label}`, (o) => o.payment_type === 'COD' && !o.wh_processed && test(o)),
             })) : []),
           ]}
