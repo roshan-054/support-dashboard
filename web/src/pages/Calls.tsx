@@ -25,7 +25,7 @@ export function Calls({ data }: { data: DashboardData }) {
 
   return (
     <>
-      <KpiGroups wideMiddle>
+      <KpiGroups fit>
         <KpiGroup
           title="Orders"
           bar
@@ -76,7 +76,7 @@ export function Calls({ data }: { data: DashboardData }) {
         />
         <DataTable
           title="Daily calls by calling date"
-          subtitle="Calls counts every attempt (Call Attempt 1, 2, 3…). Before 12 Dec the sheet only kept each order's latest attempt, so older repeat calls are counted on that latest date."
+          subtitle="Number of calls the support team made on each date."
           rows={calls}
           totals
           clickHint="Click a number to see those calls."
@@ -87,9 +87,7 @@ export function Calls({ data }: { data: DashboardData }) {
           csvName="daily-calls.csv"
           cols={[
             { key: 'day', label: 'Calling date', csv: (r) => r.date },
-            { key: 'orders', label: 'Orders called', num: true },
-            { key: 'repeat_calls', label: 'Repeat calls', num: true },
-            { key: 'calls', label: 'Calls (all attempts)', num: true, heat: 'blue' },
+            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
           ]}
         />
       </div>

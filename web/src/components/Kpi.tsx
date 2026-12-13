@@ -88,6 +88,6 @@ export function KpiGroup({ title, tone = 'neutral', items, bar, extra }: { title
   );
 }
 
-export function KpiGroups({ children, wideMiddle, wideLast }: { children: React.ReactNode; wideMiddle?: boolean; wideLast?: boolean }) {
-  return <div className={`kgroups${wideMiddle ? ' kgroups-mid' : ''}${wideLast ? ' kgroups-last' : ''}`}>{children}</div>;
+export function KpiGroups({ children, wideMiddle, wideLast, fit }: { children: React.ReactNode; wideMiddle?: boolean; wideLast?: boolean; fit?: boolean }) {
+  return <div className={`kgroups${wideMiddle ? ' kgroups-mid' : ''}${wideLast ? ' kgroups-last' : ''}${fit ? ' kgroups-fit' : ''}`}>{children}</div>;
 }
