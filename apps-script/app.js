@@ -581,7 +581,12 @@ var DashboardApp = function (config) {
     var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(rows)));
     if (props.getProperty('HASH_' + src.table) === hash) {
       // an earlier error stays on show until the next good read: clear it
-      if (props.getProperty('ERR_' + src.table)) { setState('sheet:' + src.table, { rows: rows.length, message: 'ok' }); props.deleteProperty('ERR_' + src.table); }
+      // OK_ marks that "ok" was written by this code: an error saved by older code (no ERR_ flag) is cleared too
+      if (props.getProperty('ERR_' + src.table) || props.getProperty('OK_' + src.table) !== '1') {
+        setState('sheet:' + src.table, { rows: rows.length, message: 'ok' });
+        props.deleteProperty('ERR_' + src.table);
+        props.setProperty('OK_' + src.table, '1');
+      }
       return 'no changes';
     }
 
@@ -596,6 +601,7 @@ var DashboardApp = function (config) {
     setState('sheet:' + src.table, { rows: rows.length, message: 'ok' });
     props.setProperty('HASH_' + src.table, hash);
     props.deleteProperty('ERR_' + src.table);
+    props.setProperty('OK_' + src.table, '1');
     return rows.length + ' rows';
   }
 
@@ -687,7 +693,7 @@ var DashboardApp = function (config) {
       } catch (e) {
         out[src.table] = 'Error: ' + e.message;
         console.error(src.table + ': ' + e.message);
-        try { setState('sheet:' + src.table, { message: 'Error: ' + String(e.message).slice(0, 300) }); props.setProperty('ERR_' + src.table, '1'); } catch (x) {}
+        try { setState('sheet:' + src.table, { message: 'Error: ' + String(e.message).slice(0, 300) }); props.setProperty('ERR_' + src.table, '1'); props.deleteProperty('OK_' + src.table); } catch (x) {}
       }
     });
     return out;
