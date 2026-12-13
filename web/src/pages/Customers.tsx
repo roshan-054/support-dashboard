@@ -23,7 +23,7 @@ type Report = {
     coupon_orders: number; coupon_customers: number; coupon_codes: number;
     suspicious_all: number; suspicious_range: number; suspicious_returns_range: number;
   };
-  repeat: Customer[]; coupons: Coupon[]; coupon_orders: CouponOrder[]; suspicious: Customer[];
+  customers?: Customer[]; repeat: Customer[]; coupons: Coupon[]; coupon_orders: CouponOrder[]; suspicious: Customer[];
 };
 type R<T> = T & Record<string, unknown>;
 
@@ -46,7 +46,8 @@ export function Customers({ data }: { data: DashboardData }) {
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState('');
   const [code, setCode] = useState<string | null>(null);
-  const [susRange, setSusRange] = useState(false);
+  // a score card number opens its list in a pop-up
+  const [pop, setPop] = useState<null | { kind: 'customers' | 'suspicious'; title: string; rows: Customer[] } | { kind: 'orders'; title: string; rows: CouponOrder[] } | { kind: 'coupons'; title: string }>(null);
 
   useEffect(() => {
     let alive = true;
@@ -60,13 +61,14 @@ export function Customers({ data }: { data: DashboardData }) {
   }, [from, to, data]);
 
   const couponOrders = useMemo(() => (rep?.coupon_orders ?? []).filter((o) => !code || o.codes.includes(code)), [rep, code]);
-  const suspicious = useMemo(() => (rep?.suspicious ?? []).filter((c) => !susRange || c.orders_range > 0), [rep, susRange]);
 
   if (err) return <p className="sub">{err}</p>;
   if (!rep) {
     return <div className="skeleton" aria-label="Loading"><div className="sk sk-row" /><div className="sk sk-row" /><div className="sk sk-big" /></div>;
   }
   const s = rep.summary;
+  // older database (before this update) has no full list: fall back to the repeat list
+  const inRange = rep.customers ?? rep.repeat;
 
   const repeatCols: Col<R<Customer>>[] = [
     { key: 'name', label: 'Customer', render: (r) => <Who name={r.name} phone10={r.phone10} orderKey={r.last_key} />, csv: (r) => r.name ?? '' },
@@ -116,27 +118,27 @@ export function Customers({ data }: { data: DashboardData }) {
         <KpiGroup
           title="Customers (this period)"
           items={[
-            { label: 'Customers', value: s.customers_range },
-            { label: 'New', value: s.new_range, tone: 'prepaid', note: pct(s.new_range, s.customers_range) },
-            { label: 'Repeat', value: s.repeat_range, tone: 'good', note: pct(s.repeat_range, s.customers_range) },
+            { label: 'Customers', value: s.customers_range, onClick: () => setPop({ kind: 'customers', title: 'Customers who ordered in this period', rows: inRange }) },
+            { label: 'New', value: s.new_range, tone: 'prepaid', note: pct(s.new_range, s.customers_range), onClick: () => setPop({ kind: 'customers', title: 'New customers (first order in this period)', rows: inRange.filter((c) => c.first_date >= from) }) },
+            { label: 'Repeat', value: s.repeat_range, tone: 'good', note: pct(s.repeat_range, s.customers_range), onClick: () => setPop({ kind: 'customers', title: 'Repeat customers (2 or more orders in total)', rows: rep.repeat }) },
           ]}
         />
         <KpiGroup
           title="Coupons (this period)"
           tone="warn"
           items={[
-            { label: 'Orders with a coupon', value: s.coupon_orders },
-            { label: 'Customers', value: s.coupon_customers },
-            { label: 'Codes used', value: s.coupon_codes },
+            { label: 'Orders with a coupon', value: s.coupon_orders, onClick: () => setPop({ kind: 'orders', title: 'Orders with a coupon', rows: rep.coupon_orders }) },
+            { label: 'Customers', value: s.coupon_customers, onClick: () => setPop({ kind: 'orders', title: 'Customers who used a coupon (their coupon orders)', rows: rep.coupon_orders.filter((o) => o.phone10) }) },
+            { label: 'Codes used', value: s.coupon_codes, onClick: () => setPop({ kind: 'coupons', title: 'Coupon codes' }) },
           ]}
         />
         <KpiGroup
           title="Suspicious customers"
           tone="bad"
           items={[
-            { label: 'Lifetime', value: s.suspicious_all, note: `of ${fmtNum(s.customers_all)} customers` },
-            { label: 'Ordered this period', value: s.suspicious_range, tone: 'bad', note: pct(s.suspicious_range, s.suspicious_all) },
-            { label: 'Returns this period', value: s.suspicious_returns_range, tone: 'warn' },
+            { label: 'Lifetime', value: s.suspicious_all, note: `of ${fmtNum(s.customers_all)} customers`, onClick: () => setPop({ kind: 'suspicious', title: 'Suspicious customers (lifetime)', rows: rep.suspicious }) },
+            { label: 'Ordered this period', value: s.suspicious_range, tone: 'bad', note: pct(s.suspicious_range, s.suspicious_all), onClick: () => setPop({ kind: 'suspicious', title: 'Suspicious customers who ordered in this period', rows: rep.suspicious.filter((c) => c.orders_range > 0) }) },
+            { label: 'Returns this period', value: s.suspicious_returns_range, tone: 'warn', onClick: () => setPop({ kind: 'suspicious', title: 'Suspicious customers with returns in this period', rows: rep.suspicious.filter((c) => (c.returns_range ?? 0) > 0) }) },
           ]}
         />
       </KpiGroups>
@@ -172,34 +174,31 @@ export function Customers({ data }: { data: DashboardData }) {
         />
       ) : null}
 
-      <DataTable
-        title="Repeat customers"
-        subtitle="Customers (same mobile number) who ordered in this period and have 2 or more orders in total. Click a name for their details and order history."
-        rows={rep.repeat as R<Customer>[]}
-        cols={repeatCols}
-        search
-        pageSize={50}
-        csvName={`repeat-customers-${from}-to-${to}.csv`}
-        empty="No repeat customers in this period."
-      />
-
-      <DataTable
-        title="Suspicious customers (keep returning)"
-        subtitle="From all order history: 2 or more returns, or 2 or more orders with a return. The period columns compare with the dates picked above."
-        chips={
-          <>
-            <button className={`chip${!susRange ? ' on' : ''}`} onClick={() => setSusRange(false)}>Lifetime ({fmtNum(rep.suspicious.length)})</button>
-            <button className={`chip${susRange ? ' on' : ''}`} onClick={() => setSusRange(true)}>Ordered this period ({fmtNum(s.suspicious_range)})</button>
-          </>
-        }
-        rows={suspicious as R<Customer>[]}
-        cols={susCols}
-        search
-        pageSize={50}
-        csvName={`suspicious-customers-${from}-to-${to}.csv`}
-        resetPageOn={String(susRange)}
-        empty="No customers match."
-      />
+      {pop?.kind === 'customers' ? (
+        <DataTable key={pop.title} startFull onClose={() => setPop(null)} title={pop.title}
+          subtitle="Click a name for the customer's details and order history."
+          rows={pop.rows as R<Customer>[]} cols={repeatCols} search pageSize={100}
+          csvName={`customers-${from}-to-${to}.csv`} empty="No customers." />
+      ) : null}
+      {pop?.kind === 'suspicious' ? (
+        <DataTable key={pop.title} startFull onClose={() => setPop(null)} title={pop.title}
+          subtitle="From all order history: 2 or more returns, or 2 or more orders with a return. Period columns use the dates picked above."
+          rows={pop.rows as R<Customer>[]} cols={susCols} search pageSize={100}
+          csvName={`suspicious-customers-${from}-to-${to}.csv`} empty="No customers match." />
+      ) : null}
+      {pop?.kind === 'orders' ? (
+        <DataTable key={pop.title} startFull onClose={() => setPop(null)} title={pop.title}
+          subtitle="Click an order ID for the customer and order details."
+          rows={pop.rows as R<CouponOrder>[]} cols={couponOrderCols} search pageSize={100}
+          csvName={`coupon-orders-${from}-to-${to}.csv`} empty="No orders." />
+      ) : null}
+      {pop?.kind === 'coupons' ? (
+        <DataTable key={pop.title} startFull onClose={() => setPop(null)} title={pop.title}
+          subtitle="Click a code to see its orders."
+          rows={rep.coupons as R<Coupon>[]} cols={couponCols} totals
+          onCellClick={(r) => { setPop(null); setCode(r.code); }}
+          csvName={`coupons-${from}-to-${to}.csv`} empty="No coupon codes used in this period." />
+      ) : null}
     </>
   );
 }
