@@ -246,9 +246,13 @@ export function DataTable<T extends Record<string, unknown>>(props: {
 }
 
 export const NOT_ATTEMPTED = 'Not attempted';
+/** CS writes "Processed" in the call sheet when the customer confirms. That is not warehouse processing, so show it as "Confirmed by CS". */
+export const CS_CONFIRMED = 'Confirmed by CS';
+export const csText = (v: string | null | undefined) => (!v ? NOT_ATTEMPTED : /^\s*processed\s*$/i.test(v) ? CS_CONFIRMED : v);
 
 export function Tag({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="tag tag-idle">{NOT_ATTEMPTED}</span>;
+  value = csText(value);
   const v = value.toLowerCase();
   const tone = v.includes('cancel') ? 'bad' : v.includes('review') ? 'warn' : v.includes('process') || v.includes('confirm') ? 'good' : 'none';
   const icon = tone === 'bad' ? '✕' : tone === 'warn' ? '!' : tone === 'good' ? '✓' : '';

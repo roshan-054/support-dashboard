@@ -41,7 +41,7 @@ export function Calls({ data }: { data: DashboardData }) {
           bar
           items={[
             { label: 'Orders called', value: k.called_orders, note: `${pct(k.called_orders, k.cod)} of COD` },
-            { label: 'Processed', value: k.cs_processed, tone: 'good', note: pct(k.cs_processed, k.called_orders) },
+            { label: 'Confirmed by CS', value: k.cs_processed, tone: 'good', note: pct(k.cs_processed, k.called_orders) },
             { label: 'Cancel', value: k.cs_cancel, tone: 'bad', note: pct(k.cs_cancel, k.called_orders) },
             { label: 'Under review', value: k.under_review, tone: 'warn', note: pct(k.under_review, k.called_orders) },
           ]}

@@ -14,7 +14,7 @@ export const NO_FILTER: OrderFilter = { pay: 'all', wh: 'all', cs: [] };
 export const isFiltered = (f: OrderFilter) => f.pay !== 'all' || f.wh !== 'all' || f.cs.length > 0;
 
 const CS_OPTIONS: [CsValue, string][] = [
-  ['Processed', 'Processed'], ['Cancel', 'Cancel'], ['Under Review', 'Under review'], ['AiSensy confirmed', 'AiSensy confirmed'],
+  ['Processed', 'Confirmed by CS'], ['Cancel', 'Cancel'], ['Under Review', 'Under review'], ['AiSensy confirmed', 'AiSensy confirmed'],
   ['none', 'Not attempted'], ['other', 'Other status'],
 ];
 const csLabel = (v: CsValue) => CS_OPTIONS.find((x) => x[0] === v)?.[1] ?? v;
