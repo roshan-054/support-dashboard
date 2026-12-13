@@ -334,6 +334,9 @@ function mapOrder(n, includeCustomer, includeAddress, includeItems) {
     shopify_updated_at: n.updatedAt,
     synced_at: new Date().toISOString()
   };
+  if (n.discountCodes !== undefined) {
+    row.discount_codes = (n.discountCodes || []).map(function (c) { return String(c || '').trim().toUpperCase(); }).filter(Boolean);
+  }
   if (includeItems) {
     var items = (n.lineItems && n.lineItems.nodes) || [];
     row.skus = items.map(function (x) { return x && x.sku ? String(x.sku).trim() : ''; }).filter(Boolean);
@@ -802,7 +805,51 @@ var DashboardApp = function (config) {
       (addr.length ? ' shippingAddress { ' + addr.join(' ') + ' }' : '') +
       (includeCustomer ? ' customer { displayName phone }' : '') +
       (includeCustomer && emailReady() ? ' email' : '') +
-      (includeItems ? ' lineItems(first: 10) { nodes { sku } }' : '');
+      (includeItems ? ' lineItems(first: 10) { nodes { sku } }' : '') +
+      (couponsReady() ? ' discountCodes' : '');
+  }
+
+  /** Coupon codes are stored once the database has the discount_codes column. */
+  function couponsReady() {
+    if (props.getProperty('COUPON_COLUMN') === '1') return true;
+    try {
+      rest('get', 'orders?select=discount_codes&limit=1', null, 'return=representation');
+      props.setProperty('COUPON_COLUMN', '1');
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** One pass over every order since the first sync, saving the coupon codes of orders that used one. */
+  function backfillCoupons(maxMillis) {
+    if (!couponsReady() || props.getProperty('COUPONS_BACKFILL_DONE') === '1') return 'not needed';
+    var started = Date.now();
+    var since = props.getProperty('COUPONS_CURSOR') || SHOPIFY_FIRST_SYNC_FROM;
+    var query = 'query($q: String!, $after: String) { orders(first: 250, after: $after, query: $q, sortKey: CREATED_AT) {' +
+      ' pageInfo { hasNextPage endCursor } nodes { name createdAt discountCodes } } }';
+    var token = shopifyToken(), after = null, more = true, total = 0, found = 0;
+    while (more && Date.now() - started < maxMillis) {
+      var json = shopifyQuery(token, query, { q: "created_at:>='" + since + "'", after: after });
+      var page = json.data.orders, list = [];
+      page.nodes.forEach(function (n) {
+        var codes = (n.discountCodes || []).filter(function (c) { return c && String(c).trim(); });
+        var d = String(n.name || '').match(/(\d+)\s*$/);
+        if (codes.length && d) list.push({ k: d[1], c: codes });
+      });
+      if (list.length) rest('post', 'rpc/set_discount_codes', { p: list });
+      found += list.length;
+      total += page.nodes.length;
+      more = page.pageInfo.hasNextPage;
+      after = page.pageInfo.endCursor;
+      var last = page.nodes.length ? page.nodes[page.nodes.length - 1].createdAt : null;
+      if (last) props.setProperty('COUPONS_CURSOR', last);
+      setState('shopify:coupons', { rows: found, message: more ? 'in progress' : 'done' });
+      var t = json.extensions && json.extensions.cost && json.extensions.cost.throttleStatus;
+      if (more && t && t.currentlyAvailable < 600) Utilities.sleep(Math.ceil((600 - t.currentlyAvailable) / t.restoreRate) * 1000);
+    }
+    if (!more) props.setProperty('COUPONS_BACKFILL_DONE', '1');
+    return found + ' coupon orders of ' + total + (more ? ' (more next run)' : ' (done)');
   }
 
   /** Line-item SKUs are stored once the database has the skus column (product names come from Master_UE). */
@@ -1268,6 +1315,10 @@ var DashboardApp = function (config) {
         }
         if (left > 60000) {
           try { out.addresses = backfillAddresses(left - 45000); } catch (e) { out.addresses = 'Error: ' + e.message; console.error(e); }
+        }
+        left = 300000 - (Date.now() - started);
+        if (left > 60000) {
+          try { out.coupons = backfillCoupons(left - 45000); } catch (e) { out.coupons = 'Error: ' + e.message; console.error(e); }
         }
         props.setProperty('LAST_SHOPIFY_RUN', String(Date.now()));
       }
