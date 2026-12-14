@@ -22,6 +22,9 @@ export function Calls({ data }: { data: DashboardData }) {
     cod_called: r.cod_called ?? r.called,
     cod_not_called: r.cod_not_called ?? r.remaining,
   })) as (OrderCallsDay & { day: string } & Record<string, unknown>)[];
+  // AiSensy confirmed COD orders need no call (after the database update adds cod_aisensy)
+  const hasAi = byOrder.some((r) => r.cod_aisensy !== undefined);
+  const toCall = (r: Record<string, unknown>) => Number(r.cod) - Number(r.cod_aisensy ?? 0);
 
   return (
     <>
@@ -95,7 +98,7 @@ export function Calls({ data }: { data: DashboardData }) {
       <DataTable
         title="Calls by order date"
         subtitle={detailed
-          ? 'Orders by the date they were placed. For COD orders: how many were called, how many are left, and what the latest call decided.'
+          ? 'Orders by the date they were placed. For COD orders: how many were called, how many are left (AiSensy confirmed orders need no call), and what the latest call decided.'
           : 'Orders by the date they were placed: how many COD orders were called and how many are left. The call outcome columns appear after the next database update (within about 10 minutes).'}
         rows={byOrder}
         totals
@@ -104,7 +107,7 @@ export function Calls({ data }: { data: DashboardData }) {
         onCellClick={(r, col) => {
           if (col === 'day' || col === 'called_pct') return;
           const titles: Record<string, string> = {
-            orders: 'All orders', prepaid: 'Prepaid orders', cod: 'COD orders', cod_called: 'COD orders called', cod_not_called: 'COD orders not called yet',
+            orders: 'All orders', prepaid: 'Prepaid orders', cod: 'COD orders', cod_called: 'COD orders called', cod_not_called: 'COD orders not called yet (AiSensy confirmed left out)', cod_aisensy: 'COD orders confirmed on AiSensy, no call needed',
             cod_confirmed: 'COD orders confirmed on the call', cod_cancelled: 'COD orders cancelled on the call', cod_review: 'COD orders under review',
             cod_other: 'COD orders called, other or no status', prepaid_called: 'Prepaid orders called',
           };
@@ -115,7 +118,8 @@ export function Calls({ data }: { data: DashboardData }) {
             prepaid_called: (o) => o.payment_type === 'Prepaid' && o.calls > 0,
             cod: (o) => o.payment_type === 'COD',
             cod_called: (o) => o.payment_type === 'COD' && o.calls > 0,
-            cod_not_called: (o) => o.payment_type === 'COD' && o.calls === 0,
+            cod_not_called: (o) => o.payment_type === 'COD' && o.calls === 0 && (!hasAi || !o.aisensy),
+            cod_aisensy: (o) => o.payment_type === 'COD' && o.calls === 0 && !!o.aisensy,
             cod_confirmed: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Processed',
             cod_cancelled: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Cancel',
             cod_review: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Under Review',
@@ -133,7 +137,8 @@ export function Calls({ data }: { data: DashboardData }) {
           { key: 'cod', label: 'COD', num: true },
           { key: 'cod_called', label: 'COD called', num: true, heat: 'orange' },
           { key: 'cod_not_called', label: 'Not called yet', num: true, heat: 'blue' },
-          { key: 'called_pct', label: '% called', num: true, sum: false as const, render: (r) => (r.cod ? `${Math.round((Number(r.cod_called) / Number(r.cod)) * 100)}%` : '—'), csv: (r) => (r.cod ? Math.round((Number(r.cod_called) / Number(r.cod)) * 100) : '') },
+          ...(hasAi ? [{ key: 'cod_aisensy', label: 'AiSensy confirmed', num: true }] : []),
+          { key: 'called_pct', label: '% called', num: true, sum: false as const, render: (r) => (toCall(r) ? `${Math.round((Number(r.cod_called) / toCall(r)) * 100)}%` : '—'), csv: (r) => (toCall(r) ? Math.round((Number(r.cod_called) / toCall(r)) * 100) : '') },
           ...(detailed ? [
             { key: 'cod_confirmed', label: 'Confirmed', num: true },
             { key: 'cod_cancelled', label: 'Cancelled', num: true },
