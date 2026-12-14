@@ -1,9 +1,8 @@
-import { Customers } from './pages/Customers';
 import { OrderPopHost } from './components/OrderPop';
 import { VideoPopHost } from './components/Videos';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { connect, db, loadDashboard, type DashboardData, type Staff } from './api';
+import { connect, db, loadDashboard, loadDrillCached, type DashboardData, type Staff } from './api';
 import { loadConnection } from './config';
 import { DateRange, presets, type Range } from './components/DateRange';
 import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
@@ -12,12 +11,21 @@ import { MyPassword } from './components/MyPassword';
 import { Login, NotConnected, SetNewPassword } from './pages/Login';
 import { defaultIcon, useBranding, type Brand } from './branding';
 import { Processing } from './pages/Processing';
-import { Calls } from './pages/Calls';
-import { CallDesk } from './pages/CallDesk';
-import { Logistics } from './pages/Logistics';
-import { Complaints } from './pages/Complaints';
-import { Settings, type SettingsSection } from './pages/Settings';
+import type { SettingsSection } from './pages/Settings';
 import { fmtWhen } from './lib';
+
+// Pages load on first use, so the first screen downloads only what it shows.
+const Calls = lazy(() => import('./pages/Calls').then((m) => ({ default: m.Calls })));
+const CallDesk = lazy(() => import('./pages/CallDesk').then((m) => ({ default: m.CallDesk })));
+const Logistics = lazy(() => import('./pages/Logistics').then((m) => ({ default: m.Logistics })));
+const Complaints = lazy(() => import('./pages/Complaints').then((m) => ({ default: m.Complaints })));
+const Customers = lazy(() => import('./pages/Customers').then((m) => ({ default: m.Customers })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Skeleton = () => (
+  <div className="skeleton" aria-label="Loading">
+    <div className="sk sk-row" /><div className="sk sk-row" /><div className="sk sk-big" />
+  </div>
+);
 import { isDarkNow, useTheme } from './theme';
 
 // A "forgot password" email link lands here with #access_token=…&type=recovery (or #error=… when it expired).
@@ -166,11 +174,15 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     return () => { alive = false; clearTimeout(timer); window.removeEventListener('staff-changed', again); };
   }, [session.user.id]);
 
+  const pageRef = useRef(page.id);
+  pageRef.current = page.id;
   const load = useCallback(async (quiet?: boolean) => {
     if (!quiet) setLoading(true);
     setError('');
     try {
-      const d = await loadDashboard(range.from, range.to);
+      const pending = loadDashboard(range.from, range.to);
+      if (pageRef.current === 'processing' || pageRef.current === 'calldesk') loadDrillCached(range.from, range.to).catch(() => {});
+      const d = await pending;
       setData(d);
     } catch (e) {
       setError((e as Error).message);
@@ -195,8 +207,10 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           setData((d) => (d ? { ...d, sync: { ...d.sync, heartbeat: { at: row.synced_at ?? new Date().toISOString(), rows: null, message: 'ok' } } } : d));
           return;
         }
+        // extra sheets that feed no figures (e.g. the packing video log) don't need a reload
+        if (/^extra:/.test(row.source) && !/aisensy|return|master|complaint/i.test(row.source)) return;
         clearTimeout(timer);
-        timer = setTimeout(() => loadRef.current(true), 1500);
+        timer = setTimeout(() => loadRef.current(true), 4000);
       })
       .subscribe((st) => setLive(st === 'SUBSCRIBED'));
     return () => { clearTimeout(timer); db().removeChannel(ch); };
@@ -365,6 +379,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
         <main>
           {error ? <p className="error">{error}</p> : null}
+          <Suspense fallback={<Skeleton />}>
           {page.section ? (
             isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
           ) : data ? (
@@ -376,11 +391,8 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
               {page.id === 'complaints' && <Complaints data={data} />}
               {page.id === 'customers' && <Customers data={data} />}
             </div>
-          ) : !error ? (
-            <div className="skeleton" aria-label="Loading">
-              <div className="sk sk-row" /><div className="sk sk-row" /><div className="sk sk-big" />
-            </div>
-          ) : null}
+          ) : !error ? <Skeleton /> : null}
+          </Suspense>
         </main>
         <OrderPopHost />
         <VideoPopHost />

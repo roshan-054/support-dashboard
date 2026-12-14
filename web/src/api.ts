@@ -103,7 +103,10 @@ export function peekDrill(from: string, to: string): DrillData | null {
 }
 function keepDrill(key: string, d: DrillData) {
   lastDrill.set(key, d);
-  try { localStorage.setItem(DRILL_KEEP, JSON.stringify({ key, data: d })); } catch { /* too big for storage: memory only */ }
+  // writing ~1 MB to storage blocks the page: do it when the browser is idle, and only for the latest copy
+  const save = () => { if (lastDrill.get(key) !== d) return; try { localStorage.setItem(DRILL_KEEP, JSON.stringify({ key, data: d })); } catch { /* too big for storage: memory only */ } };
+  const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (idle) idle(save, { timeout: 5000 }); else setTimeout(save, 1500);
 }
 /** The order and call rows for a range, shared by every page until the dashboard reloads. */
 export function loadDrillCached(from: string, to: string): Promise<DrillData> {
