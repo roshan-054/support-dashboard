@@ -16,5 +16,18 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version) },
   base: process.env.BASE_PATH ?? '/',
   plugins: [react()],
-  build: { outDir: '../dist', emptyOutDir: true },
+  build: {
+    outDir: '../dist',
+    emptyOutDir: true,
+    // libraries in their own files: they rarely change, so browsers keep them cached across our frequent deploys
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          if (/node_modules\/@supabase\//.test(id)) return 'supabase';
+          if (id.includes('node_modules')) return 'vendor';
+        },
+      },
+    },
+  },
 });
