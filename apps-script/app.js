@@ -680,9 +680,12 @@ var DashboardApp = function (config) {
     return built.rows.length + ' rows';
   }
 
-  function syncSheets() {
+  var EXTRA_EVERY_MS = 10 * 60000;
+  function syncSheets(force) {
     var out = {};
-    extraSources().forEach(function (src) {
+    var extraDue = force || Date.now() - Number(props.getProperty('EXTRA_SYNC_AT') || 0) >= EXTRA_EVERY_MS;
+    if (extraDue) props.setProperty('EXTRA_SYNC_AT', String(Date.now()));
+    (extraDue ? extraSources() : []).forEach(function (src) {
       try {
         out['extra:' + src.name] = syncExtra(src);
       } catch (e) {
@@ -1261,7 +1264,7 @@ var DashboardApp = function (config) {
    *  Uses the loader's own helpers (Code.gs is loaded in the same global scope) when they are there. */
   function refreshCode() {
     var now = Date.now();
-    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < 50000) return 'checked recently';
+    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < 110000) return 'checked recently';
     props.setProperty('CODE_CHECK_AT', String(now));
     var base = typeof REPO_RAW_ === 'string' ? REPO_RAW_ : 'https://raw.githubusercontent.com/roshan-054/support-dashboard/main/';
     var r = UrlFetchApp.fetch(base + 'apps-script/app.js?t=' + now, { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
@@ -1283,7 +1286,7 @@ var DashboardApp = function (config) {
   // Runs on the timer (catch-up) and, within seconds, whenever someone edits a synced sheet
   // (the sheets get an "on change" trigger that calls tick). Edits that arrive while a sync is
   // running are queued and picked up by the same run.
-  var TRIGGERS_VERSION = '2';
+  var TRIGGERS_VERSION = '3';
 
   function tick() {
     var lock = LockService.getScriptLock();
@@ -1300,7 +1303,11 @@ var DashboardApp = function (config) {
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
       try { out.code = refreshCode(); } catch (e) { out.code = 'Error: ' + e.message; }
-      out.calls = syncCallsNow();
+      // dashboard calls/complaints -> sheet: at most every 30 s (each check is a few web requests)
+      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > 30000) {
+        out.calls = syncCallsNow();
+        props.setProperty('CALLS_PUSH_AT', String(Date.now()));
+      }
       do {
         props.deleteProperty('SYNC_PENDING');
         out.sheets = syncSheets();
@@ -1323,8 +1330,14 @@ var DashboardApp = function (config) {
         props.setProperty('LAST_SHOPIFY_RUN', String(Date.now()));
       }
       props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: out }));
-      try { setState('heartbeat', { message: 'ok' }); } catch (e) { /* table may be missing on the very first run */ }
-      publishSettings();
+      // heartbeat at most once a minute, settings copy every 5 minutes: both cost web requests on every run
+      if (Date.now() - Number(props.getProperty('HEARTBEAT_AT') || 0) > 55000) {
+        try { setState('heartbeat', { message: 'ok' }); props.setProperty('HEARTBEAT_AT', String(Date.now())); } catch (e) { /* table may be missing on the very first run */ }
+      }
+      if (Date.now() - Number(props.getProperty('SETTINGS_AT') || 0) > 5 * 60000) {
+        publishSettings();
+        props.setProperty('SETTINGS_AT', String(Date.now()));
+      }
       try { publishLinkToSheet(); } catch (e) { console.error('Dashboard link tab: ' + e.message); }
       try { allowResetLinks(); } catch (e) { console.error('Password reset links: ' + e.message); }
       return out;
@@ -1366,8 +1379,9 @@ var DashboardApp = function (config) {
     props.setProperty('SYNC_EVERY_MIN', String(m));
     // near real time: every synced sheet calls tick when someone changes it
     var ids = {};
+    // Only the two main sheets: an extra sheet written by another app all day (the VMS log) fired a run on every
+    // write and used up the daily UrlFetch quota. Extra sheets sync on the timer.
     ['CALLS_SHEET_ID', 'WAREHOUSE_SHEET_ID'].forEach(function (k) { var id = props.getProperty(k); if (id) ids[id] = true; });
-    extraSources().forEach(function (x) { if (x.sheetId) ids[x.sheetId] = true; });
     var live = [];
     Object.keys(ids).forEach(function (id) {
       try {
@@ -1625,7 +1639,7 @@ var DashboardApp = function (config) {
     resyncSheets: function () {
       SOURCES.forEach(function (s) { props.deleteProperty('HASH_' + s.table); });
       extraSources().forEach(function (x) { props.deleteProperty('HASH_extra_' + x.name); });
-      var result = syncSheets();
+      var result = syncSheets(true);
       return { result: result, compare: compareSheets() };
     },
 
