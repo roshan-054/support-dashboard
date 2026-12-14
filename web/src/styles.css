@@ -1123,3 +1123,4 @@ button.vid-btn.gone { background: transparent; color: var(--text-3); opacity: .7
 button.vid-row { display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; padding: 0; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
 button.vid-row svg { color: #7c3aed; }
 button.vid-row:disabled { cursor: default; color: var(--text-3); }
+label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical-align: middle; }

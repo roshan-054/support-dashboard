@@ -155,6 +155,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [open, setOpen] = useState<Row | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
   const [flag, setFlag] = useState<Flag>('all');
+  const [day, setDay] = useState(''); // one date picked in the list's date dropdown ('' = all dates)
   const [history, setHistory] = useState<Map<string, CustomerHistory>>(new Map());
   const [undoing, setUndoing] = useState<number | null>(null);
   const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
@@ -165,6 +166,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
   const rangeKey = `${data.range.from}|${data.range.to}`;
+  useEffect(() => { setDay(''); }, [rangeKey, queue]);
   const [loadErr, setLoadErr] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => { setOrders(peekDrill(data.range.from, data.range.to)?.orders ?? null); }, [rangeKey]);
@@ -292,7 +294,11 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
   const inList = queue === 'all' || queue === 'log' ? allRows : rows.filter((r) => inQueue(r, queue));
   const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: allRows.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: allRows.filter((r) => hasFlag(r, 'cancelled')).length }; // AiSensy-confirmed orders never wait in To call, so this counts all orders in range
-  const shown = inList.filter((r) => hasFlag(r, flag));
+  const flagged = inList.filter((r) => hasFlag(r, flag));
+  const shown = day ? flagged.filter((r) => r.order_date === day) : flagged;
+  // Logged calls by the day they were saved (India time)
+  const savedDay = (e: CallEntry) => new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const loggedShown = day ? logged.filter((e) => savedDay(e) === day) : logged;
 
   async function undo(e: CallEntry) {
     setUndoing(e.id);
@@ -353,9 +359,10 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       {queue === 'log' ? (
         <DataTable
           title="Logged calls"
+          chips={<DayPick label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />}
           subtitle="Every call saved on this page in this range, newest first. Undo takes the call back: the order returns to its list and the row is removed from the call sheet."
-          rows={logged as (CallEntry & Record<string, unknown>)[]}
-          resetPageOn={`${rangeKey}|log`}
+          rows={loggedShown as (CallEntry & Record<string, unknown>)[]}
+          resetPageOn={`${rangeKey}|log|${day}`}
           search
           pageSize={50}
           empty={tableReady ? 'No calls logged here in this range yet.' : 'Waiting for the database update.'}
@@ -387,6 +394,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         title={queue === 'all' ? 'All orders' : 'Orders to call'}
         subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : 'Orders placed in this range.'} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
         chips={<>
+          <DayPick label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
           {queue === 'all' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
             {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy], ['cancelled', '✕ Cancelled', flagCounts.cancelled]] as [Flag, string, number][]).map(([k, label, n]) => (
@@ -395,7 +403,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           </span>
         </>}
         rows={shown as (Row & Record<string, unknown>)[]}
-        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}`}
+        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day}`}
         rowClass={(r) => (/Suspicious/.test(r.flags) ? 'cd-row-sus' : undefined)}
         search
         pageSize={50}
@@ -551,5 +559,22 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
         </div>
       </section>
     </>
+  );
+}
+
+/** One date of the list, newest first, with how many rows each date has. */
+function DayPick({ label, days, value, onChange }: { label: string; days: string[]; value: string; onChange: (d: string) => void }) {
+  const counts = new Map<string, number>();
+  for (const d of days) if (d) counts.set(d, (counts.get(d) ?? 0) + 1);
+  const list = [...counts.keys()].sort().reverse();
+  return (
+    <label className="conf-select cd-daypick">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">All dates ({days.length})</option>
+        {value && !counts.has(value) ? <option value={value}>{fmtDate(value)} (0)</option> : null}
+        {list.map((d) => <option key={d} value={d}>{fmtDate(d)} ({counts.get(d)})</option>)}
+      </select>
+    </label>
   );
 }
