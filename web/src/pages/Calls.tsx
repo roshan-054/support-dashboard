@@ -1,4 +1,4 @@
-import type { DashboardData, DrillOrder, OrderLine, OrderCallsDay } from '../api';
+import { AISENSY_CONFIRMED, type DashboardData, type DrillOrder, type OrderLine, type OrderCallsDay } from '../api';
 import { useDrill } from '../components/Drill';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
@@ -24,6 +24,8 @@ export function Calls({ data }: { data: DashboardData }) {
   })) as (OrderCallsDay & { day: string } & Record<string, unknown>)[];
   // AiSensy confirmed COD orders need no call (after the database update adds cod_aisensy)
   const hasAi = byOrder.some((r) => r.cod_aisensy !== undefined);
+  // confirmed on AiSensy and no call outcome (no call, or a call-sheet row without an action)
+  const aiOnly = (o: DrillOrder) => o.cs_action === AISENSY_CONFIRMED;
   const toCall = (r: Record<string, unknown>) => Number(r.cod) - Number(r.cod_aisensy ?? 0);
 
   return (
@@ -117,13 +119,13 @@ export function Calls({ data }: { data: DashboardData }) {
             prepaid: (o) => o.payment_type === 'Prepaid',
             prepaid_called: (o) => o.payment_type === 'Prepaid' && o.calls > 0,
             cod: (o) => o.payment_type === 'COD',
-            cod_called: (o) => o.payment_type === 'COD' && o.calls > 0,
-            cod_not_called: (o) => o.payment_type === 'COD' && o.calls === 0 && (!hasAi || !o.aisensy),
-            cod_aisensy: (o) => o.payment_type === 'COD' && o.calls === 0 && !!o.aisensy,
+            cod_called: (o) => o.payment_type === 'COD' && o.calls > 0 && !(hasAi && aiOnly(o)),
+            cod_not_called: (o) => o.payment_type === 'COD' && o.calls === 0 && !(hasAi && aiOnly(o)),
+            cod_aisensy: (o) => o.payment_type === 'COD' && aiOnly(o),
             cod_confirmed: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Processed',
             cod_cancelled: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Cancel',
             cod_review: (o) => o.payment_type === 'COD' && o.calls > 0 && o.cs_action === 'Under Review',
-            cod_other: (o) => o.payment_type === 'COD' && o.calls > 0 && !known.includes(o.cs_action ?? ''),
+            cod_other: (o) => o.payment_type === 'COD' && o.calls > 0 && !known.includes(o.cs_action ?? '') && !(hasAi && aiOnly(o)),
           };
           const t = test[col];
           if (!t) return;
