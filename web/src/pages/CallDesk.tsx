@@ -156,6 +156,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [panel, setPanel] = useState<string | null>(null);
   const [flag, setFlag] = useState<Flag>('all');
   const [day, setDay] = useState(''); // one date picked in the list's date dropdown ('' = all dates)
+  const [logStatus, setLogStatus] = useState(''); // Logged calls status dropdown ('' = all)
   const [history, setHistory] = useState<Map<string, CustomerHistory>>(new Map());
   const [undoing, setUndoing] = useState<number | null>(null);
   const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
@@ -166,7 +167,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
   const rangeKey = `${data.range.from}|${data.range.to}`;
-  useEffect(() => { setDay(''); }, [rangeKey, queue]);
+  useEffect(() => { setDay(''); setLogStatus(''); }, [rangeKey, queue]);
   const [loadErr, setLoadErr] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => { setOrders(peekDrill(data.range.from, data.range.to)?.orders ?? null); }, [rangeKey]);
@@ -298,7 +299,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const shown = day ? flagged.filter((r) => r.order_date === day) : flagged;
   // Logged calls by the day they were saved (India time)
   const savedDay = (e: CallEntry) => new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const loggedShown = day ? logged.filter((e) => savedDay(e) === day) : logged;
+  const logLabel = (e: CallEntry) => (e.undone_at ? 'Undone' : csText(e.action) || '—');
+  const loggedOnDay = day ? logged.filter((e) => savedDay(e) === day) : logged;
+  const loggedShown = logStatus ? loggedOnDay.filter((e) => logLabel(e) === logStatus) : loggedOnDay;
 
   async function undo(e: CallEntry) {
     setUndoing(e.id);
@@ -359,17 +362,20 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       {queue === 'log' ? (
         <DataTable
           title="Logged calls"
-          chips={<DayPick label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />}
+          chips={<>
+            <DayPick label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />
+            <ValuePick label="Status" values={loggedOnDay.map(logLabel)} value={logStatus} onChange={setLogStatus} />
+          </>}
           subtitle="Every call saved on this page in this range, newest first. Undo takes the call back: the order returns to its list and the row is removed from the call sheet."
           rows={loggedShown as (CallEntry & Record<string, unknown>)[]}
-          resetPageOn={`${rangeKey}|log|${day}`}
+          resetPageOn={`${rangeKey}|log|${day}|${logStatus}`}
           search
           pageSize={50}
           empty={tableReady ? 'No calls logged here in this range yet.' : 'Waiting for the database update.'}
           csvName="logged-calls.csv"
           rowClass={(e) => (e.undone_at ? 'cd-row-undone' : undefined)}
           cols={[
-            { key: 'created_at', label: 'Saved', render: (e) => fmtWhen(e.created_at) },
+            { key: 'created_at', label: 'Saved on', render: (e) => <span title={fmtWhen(e.created_at)}>{fmtSaved(e.created_at)}</span>, csv: (e) => fmtSaved(e.created_at) },
             { key: 'order_name', label: 'Order ID', render: (e) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button><VideoButton orderKey={e.order_key} name={e.order_name} /></span>, csv: (e) => e.order_name ?? e.order_key },
             { key: 'customer_name', label: 'Customer', render: (e) => (
               <span className="cd-who">
@@ -559,6 +565,29 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
         </div>
       </section>
     </>
+  );
+}
+
+/** "14 Dec 2026, 3:42 pm" in India time. */
+function fmtSaved(iso: string): string {
+  const d = new Date(iso);
+  return `${fmtDate(d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }))}, ${d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}`;
+}
+
+/** Filter by one value (e.g. status), most common first, with counts. */
+function ValuePick({ label, values, value, onChange }: { label: string; values: string[]; value: string; onChange: (v: string) => void }) {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  const list = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
+  return (
+    <label className="conf-select cd-daypick">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">All ({values.length})</option>
+        {value && !counts.has(value) ? <option value={value}>{value} (0)</option> : null}
+        {list.map((v) => <option key={v} value={v}>{v} ({counts.get(v)})</option>)}
+      </select>
+    </label>
   );
 }
 
