@@ -294,7 +294,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
   const inList = queue === 'all' || queue === 'log' ? allRows : rows.filter((r) => inQueue(r, queue));
-  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: allRows.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: allRows.filter((r) => hasFlag(r, 'cancelled')).length }; // AiSensy-confirmed orders never wait in To call, so this counts all orders in range
+  const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: inList.filter((r) => hasFlag(r, 'cancelled')).length }; // every count follows the selected card
   const flagged = inList.filter((r) => hasFlag(r, flag));
   const shown = day ? flagged.filter((r) => r.order_date === day) : flagged;
   // Logged calls by the day they were saved (India time)
@@ -397,14 +397,14 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         />
       ) : (
       <DataTable
-        title={queue === 'all' ? 'All orders' : 'Orders to call'}
-        subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : 'Orders placed in this range.'} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
+        title={QUEUE_TITLE[queue]}
+        subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : QUEUE_SUB[queue]} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
         chips={<>
           <DayPick label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
           {queue === 'all' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
             {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy], ['cancelled', '✕ Cancelled', flagCounts.cancelled]] as [Flag, string, number][]).map(([k, label, n]) => (
-              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => { setFlag(k); if ((k === 'aisensy' || k === 'cancelled') && queue !== 'all') setQueue('all'); }} title={k === 'aisensy' ? 'Confirmed by AiSensy, not called by support' : k === 'cancelled' ? 'Orders support marked Cancel' : undefined}>{label}<span className="cd-fn">{n}</span></button>
+              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)} title={k === 'aisensy' ? 'Confirmed by AiSensy, not called by support' : k === 'cancelled' ? 'Orders support marked Cancel' : undefined}>{label}<span className="cd-fn">{n}</span></button>
             ))}
           </span>
         </>}
@@ -591,6 +591,14 @@ function ValuePick({ label, values, value, onChange }: { label: string; values: 
     </label>
   );
 }
+
+const QUEUE_TITLE: Record<string, string> = { todo: 'Orders to call', review: 'Follow up', today: 'Called today', all: 'All orders', log: 'Logged calls' };
+const QUEUE_SUB: Record<string, string> = {
+  todo: 'Orders placed in this range that nobody has called yet.',
+  review: 'Orders under review or on hold that the warehouse has not shipped yet.',
+  today: 'Orders called today (by calling date), with the result of the call.',
+  all: '', log: '',
+};
 
 /** One date of the list, newest first, with how many rows each date has. */
 function DayPick({ label, days, value, onChange }: { label: string; days: string[]; value: string; onChange: (d: string) => void }) {
