@@ -1134,3 +1134,7 @@ label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical
 .cd-phone svg { color: var(--accent-ink); }
 .cd-phone:hover { color: var(--accent-ink); }
 .op-orders .cd-oid { font-size: inherit; }
+.op-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12px; }
+.op-st-l { color: var(--text-3); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.op-st-l + .tag, .op-st-l + .muted { margin-right: 10px; }
+.op-calls .tag { margin-right: 2px; }
