@@ -5,6 +5,7 @@ import { customerFlag, type CustomerHistory } from './OrderPanel';
 // Repeat / suspicious customer flag beside any order ID (same rule as Make calls, matched by mobile number).
 // Every flag asks for its order; the asks are batched into customer_history calls.
 const cache = new Map<string, CustomerHistory | null>();
+const tagCache = new Map<string, string[]>(); // Shopify tags per order (for the Bad address filter)
 const queue = new Set<string>();
 const subs = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -18,7 +19,11 @@ async function flush() {
   queue.clear();
   for (let i = 0; i < keys.length; i += 300) {
     const part = keys.slice(i, i + 300);
-    const r = await db().rpc('customer_history', { p_keys: part });
+    const [r, t] = await Promise.all([
+      db().rpc('customer_history', { p_keys: part }),
+      db().from('orders').select('order_key,tags').in('order_key', part),
+    ]);
+    for (const x of (t.data ?? []) as { order_key: string; tags: string[] | null }[]) tagCache.set(x.order_key, x.tags ?? []);
     const by = new Map<string, CustomerHistory>();
     for (const x of (r.data ?? []) as Raw[]) {
       by.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total });
@@ -48,4 +53,16 @@ export function CustomerFlagIcon({ orderKey }: { orderKey: string | null | undef
       <span aria-hidden="true">{bad ? '⚠' : '↻'}</span>{bad ? `${h.returns}/${h.orders}` : `×${h.orders}`}
     </span>
   );
+}
+
+/** History and Shopify tags for a list of orders (for list filters). Loads what is missing, in batches. */
+export function useOrderFacts(keys: string[]): { hist: (k: string) => CustomerHistory | undefined; tags: (k: string) => string[]; ready: boolean } {
+  useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => version);
+  const sig = keys.join(',');
+  useEffect(() => { for (const k of keys) want(k); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  return {
+    hist: (k) => cache.get(k) ?? undefined,
+    tags: (k) => tagCache.get(k) ?? [],
+    ready: keys.every((k) => cache.has(k)),
+  };
 }
