@@ -50,7 +50,8 @@ const CONF_CHIPS: { key: string; label: string; test: (a: string | null) => bool
   { key: 'Cancel', label: 'Cancel', test: (a) => a === 'Cancel' },
   { key: 'Processed', label: CS_CONFIRMED, test: (a) => a === 'Processed' },
   { key: 'AiSensy confirmed', label: 'AiSensy confirmed', test: (a) => a === 'AiSensy confirmed' },
-  { key: 'other', label: 'Other', test: (a) => !!a && !['Under Review', 'Cancel', 'Processed', 'AiSensy confirmed'].includes(a) },
+  { key: 'Prepaid confirmed', label: 'Prepaid confirmed', test: (a) => a === 'Prepaid confirmed' },
+  { key: 'other', label: 'Other', test: (a) => !!a && !['Under Review', 'Cancel', 'Processed', 'AiSensy confirmed', 'Prepaid confirmed'].includes(a) },
 ];
 function confTest(key: string) {
   return (CONF_CHIPS.find((c) => c.key === key) ?? CONF_CHIPS[0]).test;
