@@ -8,6 +8,8 @@ import { downloadOrders, useDrill } from '../components/Drill';
 import { dailySeries, daysBetween, fmtDate, fmtNum, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
 import { OrderLink } from '../components/OrderPop';
+import { useOrderFacts } from '../components/CustomerFlags';
+import { customerFlag } from '../components/OrderPanel';
 
 const orderCols = (withResponse: boolean): Col<OrderLine & Record<string, unknown>>[] => [
   { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
@@ -35,6 +37,44 @@ function FilterNote({ pick, onClear }: { pick: Pick; onClear: () => void }) {
       <button onClick={onClear} aria-label="Clear filter"><Icon name="x" size={12} /> Clear</button>
     </span>
   );
+}
+
+/** Order date dropdown and customer chips for a not-processed list (same chips as Make calls). */
+type LFlag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'remark';
+type LFilter = { day: string; flag: LFlag };
+function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
+  const [f, setF] = useState<LFilter>({ day: '', flag: 'all' });
+  const facts = useOrderFacts(rows.map((r) => r.order_key));
+  const test = (r: OrderLine, flag: LFlag) => {
+    if (flag === 'all') return true;
+    if (flag === 'remark') return !!r.wh_remark;
+    if (flag === 'badaddr') return facts.tags(r.order_key).some((t) => /address/i.test(t));
+    const cf = customerFlag(facts.hist(r.order_key))?.label;
+    return flag === 'suspicious' ? cf === 'Suspicious' : cf === 'Repeat customer';
+  };
+  const onDay = f.day ? rows.filter((r) => r.order_date === f.day) : rows;
+  const out = onDay.filter((r) => test(r, f.flag));
+  const days = new Map<string, number>();
+  for (const r of rows) days.set(r.order_date, (days.get(r.order_date) ?? 0) + 1);
+  const chips = (
+    <>
+      <label className="conf-select">
+        <span>Order date</span>
+        <select value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })}>
+          <option value="">All dates ({rows.length})</option>
+          {[...days.keys()].sort().reverse().map((d) => <option key={d} value={d}>{fmtDate(d)} ({days.get(d)})</option>)}
+        </select>
+      </label>
+      <span className="cd-flagbar" role="group" aria-label="Customer filters">
+        {([['all', 'Everyone'], ['repeat', '↻ Repeat customers'], ['suspicious', '⚠ Suspicious'], ['badaddr', '! Bad address'], ['remark', '✎ Warehouse remark']] as [LFlag, string][]).map(([k, label]) => (
+          <button key={k} className={`chip cd-fchip cd-f-${k}${f.flag === k ? ' on' : ''}`} onClick={() => setF({ ...f, flag: k })}>
+            {label}<span className="cd-fn">{k === 'all' || k === 'remark' || facts.ready ? onDay.filter((r) => test(r, k)).length : '…'}</span>
+          </button>
+        ))}
+      </span>
+    </>
+  );
+  return { rows: out, chips, key: `${f.day}|${f.flag}`, active: !!f.day || f.flag !== 'all' };
 }
 
 function RemarkCount({ rows }: { rows: { wh_remark?: string | null }[] }) {
@@ -218,8 +258,12 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
   const prepPicked = (data.prepaid_not_processed as (OrderLine & Record<string, unknown>)[]).filter(
     (r) => !/cancel/i.test(r.cs_action ?? '') && (!prepPick || r.order_date === prepPick.date),
   );
-  const codRows = codPicked.filter((r) => confTest(codConf)(r.cs_action));
-  const prepRows = prepPicked.filter((r) => confTest(prepConf)(r.cs_action));
+  const codConfRows = codPicked.filter((r) => confTest(codConf)(r.cs_action));
+  const prepConfRows = prepPicked.filter((r) => confTest(prepConf)(r.cs_action));
+  const codF = useListFilter(codConfRows);
+  const prepF = useListFilter(prepConfRows);
+  const codRows = codF.rows;
+  const prepRows = prepF.rows;
 
   return (
     <>
@@ -339,14 +383,14 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           subtitle="Cancelled orders are left out."
           filterNote={prepPick ? <FilterNote pick={prepPick} onClear={() => setPrepPick(null)} /> : undefined}
           rows={prepRows}
-          chips={<ConfChips rows={prepPicked} value={prepConf} onChange={setPrepConf} />}
+          chips={<><ConfChips rows={prepPicked} value={prepConf} onChange={setPrepConf} />{prepF.chips}</>}
           rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
           footNote={<RemarkCount rows={prepRows} />}
           cols={orderCols(false)}
           pageSize={50}
           search
           csvName="prepaid-not-processed.csv"
-          empty={prepPick || prepConf !== 'all' ? 'No unprocessed prepaid orders for this selection.' : 'Every prepaid order in this range is processed.'}
+          empty={prepPick || prepConf !== 'all' || prepF.active ? 'No unprocessed prepaid orders for this selection.' : 'Every prepaid order in this range is processed.'}
         />
         </div>
         <div id="cod-np" className="anchor">
@@ -355,14 +399,14 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           subtitle={keepCancelled ? undefined : 'Cancelled orders are left out (see Cancelled on the COD card).'}
           filterNote={codPick ? <FilterNote pick={codPick} onClear={() => setCodPick(null)} /> : undefined}
           rows={codRows}
-          chips={<ConfChips rows={codPicked} value={codConf} onChange={setCodConf} />}
+          chips={<><ConfChips rows={codPicked} value={codConf} onChange={setCodConf} />{codF.chips}</>}
           rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
           footNote={<RemarkCount rows={codRows} />}
           cols={orderCols(true)}
           pageSize={50}
           search
           csvName="cod-not-processed.csv"
-          empty={codPick || codConf !== 'all' ? 'No unprocessed COD orders for this selection.' : 'Every COD order in this range is processed.'}
+          empty={codPick || codConf !== 'all' || codF.active ? 'No unprocessed COD orders for this selection.' : 'Every COD order in this range is processed.'}
         />
         </div>
       </div>
