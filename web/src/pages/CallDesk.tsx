@@ -449,6 +449,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         <OrderPanel
           orderKey={panel}
           onClose={() => setPanel(null)}
+          onOpenOrder={setPanel}
           onLogCall={rows.some((r) => r.order_key === panel) ? () => { setOpen(rows.find((r) => r.order_key === panel)!); setPanel(null); } : found.current.has(panel) ? () => { setOpen(found.current.get(panel)!); setPanel(null); } : undefined}
         />
       ) : null}
