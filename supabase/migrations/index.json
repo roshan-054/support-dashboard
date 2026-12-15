@@ -27,5 +27,6 @@
   "20261213070000_customers_list.sql",
   "20261213080000_order_videos.sql",
   "20261214010000_calls_by_order_date_aisensy.sql",
-  "20261214020000_calls_by_order_date_aisensy_rows.sql"
+  "20261214020000_calls_by_order_date_aisensy_rows.sql",
+  "20261215010000_sync_skip_unchanged.sql"
 ]
