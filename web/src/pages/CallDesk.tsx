@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AISENSY_CONFIRMED, admin, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
+import { AISENSY_CONFIRMED, defaultConfirmation, admin, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
 import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
@@ -253,9 +253,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       const e = latestEntry.get(o.order_key);
       const useEntry = e && (!o.calling_date || e.calling_date >= o.calling_date);
       const sheetIsUndone = !useEntry && !!o.cs_action && (undoneOf.get(o.order_key) ?? []).some((u) => (u.action_norm ?? u.action) === o.cs_action && (!o.calling_date || u.calling_date === o.calling_date));
-      if (sheetIsUndone) o = { ...o, cs_action: o.aisensy ? AISENSY_CONFIRMED : null, calling_date: null, call_attempt: null, call_done_by: null } as DrillOrder;
+      if (sheetIsUndone) o = { ...o, cs_action: defaultConfirmation(o), calling_date: null, call_attempt: null, call_done_by: null } as DrillOrder;
       const c = customers.get(o.order_key);
-      const status = useEntry ? e!.action ?? '' : o.cs_action ?? (o.aisensy ? AISENSY_CONFIRMED : '');
+      const status = useEntry ? e!.action ?? '' : o.cs_action ?? defaultConfirmation(o) ?? '';
       const hist = history.get(o.order_key);
       const tags = c?.tags ?? [];
       const flags = [customerFlag(hist)?.label, ...orderFlags(tags).filter((f) => f.tone === 'bad').map((f) => f.label)].filter(Boolean).join(', ');
@@ -424,7 +424,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
               <span className="cd-who">
                 <span className="cd-nameline">
                   <span className="cd-name">{r.customer || 'Unknown customer'}</span>
-                  <CustomerFlag h={r.hist} />
+                  <CustomerFlag h={r.hist} compact />
                   <OrderFlags tags={r.tags.filter((t) => /address/i.test(t))} />
                 </span>
                 {fmtPhone(r.phone) ? <a className="cd-phone" href={`tel:${fmtPhone(r.phone)!.tel}`}><Icon name="phone" size={11} /> {fmtPhone(r.phone)!.text}</a> : <span className="cd-phone muted">No phone</span>}

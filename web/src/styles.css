@@ -1125,3 +1125,11 @@ button.vid-row svg { color: #7c3aed; }
 button.vid-row:disabled { cursor: default; color: var(--text-3); }
 label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical-align: middle; }
 .cf-icon { gap: 3px; font-size: 10.5px; font-weight: 700; padding: 0 6px; line-height: 17px; margin-left: 2px; white-space: nowrap; cursor: help; }
+/* Make calls customer cell: room between avatar, name and phone (PR 105) */
+.cd-cust { gap: 10px; padding: 2px 0; }
+.cd-avatar { width: 28px; height: 28px; font-size: 10.5px; }
+.cd-who { gap: 3px; line-height: 1.25; }
+.cd-nameline { gap: 6px; }
+.cd-phone { color: var(--text-2); font-size: 11.5px; }
+.cd-phone svg { color: var(--accent-ink); }
+.cd-phone:hover { color: var(--accent-ink); }

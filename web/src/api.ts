@@ -125,12 +125,20 @@ export async function loadDrill(from: string, to: string): Promise<DrillData> {
   if (error) throw new Error(/drill/.test(error.message) ? 'The database update for this is still being applied (within about 10 minutes). Try again shortly.' : error.message);
   const d = data as DrillData;
   // Orders confirmed on AiSensy (WhatsApp) need no call: show that as their confirmation status.
-  for (const o of d.orders ?? []) if (!o.cs_action && (o as { aisensy?: boolean }).aisensy) o.cs_action = AISENSY_CONFIRMED;
+  // Prepaid orders are paid already and need no call unless CS logged one.
+  for (const o of d.orders ?? []) if (!o.cs_action) o.cs_action = defaultConfirmation(o);
   keepDrill(`${from}|${to}`, d);
   return d;
 }
 
 export const AISENSY_CONFIRMED = 'AiSensy confirmed';
+export const PREPAID_CONFIRMED = 'Prepaid confirmed';
+/** Confirmation status of an order nobody called: AiSensy confirmed, Prepaid confirmed, or null (Not attempted). */
+export function defaultConfirmation(o: { payment_type?: string | null; aisensy?: boolean | null }): string | null {
+  if (o.aisensy) return AISENSY_CONFIRMED;
+  if (o.payment_type && o.payment_type !== 'COD') return PREPAID_CONFIRMED;
+  return null;
+}
 
 export type OrderLine = {
   order_date: string;

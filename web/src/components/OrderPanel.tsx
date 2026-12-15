@@ -58,9 +58,14 @@ export function customerFlag(h: CustomerHistory | undefined): { label: string; t
   return null;
 }
 
-export function CustomerFlag({ h }: { h: CustomerHistory | undefined }) {
+export function CustomerFlag({ h, compact }: { h: CustomerHistory | undefined; compact?: boolean }) {
   const f = customerFlag(h);
   if (!f || !h) return null;
+  if (compact) return (
+    <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cf-icon`} title={f.title} aria-label={f.title}>
+      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.tone === 'bad' ? `${h.returns}/${h.orders}` : `×${h.orders}`}
+    </span>
+  );
   return (
     <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cd-flag`} title={f.title}>
       <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.label}
