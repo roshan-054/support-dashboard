@@ -1124,3 +1124,4 @@ button.vid-row { display: inline-flex; align-items: center; gap: 7px; border: 0;
 button.vid-row svg { color: #7c3aed; }
 button.vid-row:disabled { cursor: default; color: var(--text-3); }
 label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical-align: middle; }
+.cf-icon { gap: 3px; font-size: 10.5px; font-weight: 700; padding: 0 6px; line-height: 17px; margin-left: 2px; white-space: nowrap; cursor: help; }
