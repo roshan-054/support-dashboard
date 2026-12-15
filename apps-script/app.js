@@ -599,8 +599,10 @@ var DashboardApp = function (config) {
       rest('post', src.table + '?on_conflict=row_num', chunk, 'resolution=merge-duplicates,return=minimal');
     }
     // rows deleted or emptied in the sheet
-    rest('delete', src.table + '?sync_id=neq.' + syncId);
-    rest('delete', src.table + '?sync_id=is.null');
+    if (!pruneRows(src.table, rows, null)) {
+      rest('delete', src.table + '?sync_id=neq.' + syncId);
+      rest('delete', src.table + '?sync_id=is.null');
+    }
     setState('sheet:' + src.table, { rows: rows.length, message: 'ok' });
     props.setProperty('HASH_' + src.table, hash);
     props.deleteProperty('ERR_' + src.table);
@@ -660,6 +662,18 @@ var DashboardApp = function (config) {
     return buildExtraRows(readTab(sheet), src.headerRow || 1, ss.getSpreadsheetTimeZone() || TIME_ZONE, !!src.includePersonal);
   }
 
+  /** Deletes rows gone from the sheet by row number (the database skips rewriting unchanged rows, so their
+   *  sync_id stays old). False when the database doesn't have sync_prune yet: then delete by sync_id as before. */
+  function pruneRows(table, rows, source) {
+    try {
+      rest('post', 'rpc/sync_prune', { p_table: table, p_rows: rows.map(function (r) { return r.row_num; }), p_source: source });
+      return true;
+    } catch (e) {
+      if (/sync_prune|PGRST202|404/.test(e.message)) return false;
+      throw e;
+    }
+  }
+
   function syncExtra(src) {
     var built = readExtra(src);
     var hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(built.rows)));
@@ -674,7 +688,9 @@ var DashboardApp = function (config) {
       });
       rest('post', 'sheet_rows?on_conflict=source,row_num', chunk, 'resolution=merge-duplicates,return=minimal');
     }
-    rest('delete', 'sheet_rows?source=eq.' + encodeURIComponent(src.name) + '&sync_id=neq.' + syncId);
+    if (!pruneRows('sheet_rows', built.rows, src.name)) {
+      rest('delete', 'sheet_rows?source=eq.' + encodeURIComponent(src.name) + '&sync_id=neq.' + syncId);
+    }
     setState('extra:' + src.name, { rows: built.rows.length, message: 'ok' });
     props.setProperty('HASH_extra_' + src.name, hash);
     return built.rows.length + ' rows';
