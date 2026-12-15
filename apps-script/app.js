@@ -667,11 +667,29 @@ var DashboardApp = function (config) {
   function pruneRows(table, rows, source) {
     try {
       rest('post', 'rpc/sync_prune', { p_table: table, p_rows: rows.map(function (r) { return r.row_num; }), p_source: source });
+      props.setProperty('PRUNE_OK', '1');
       return true;
     } catch (e) {
       if (/sync_prune|PGRST202|404/.test(e.message)) return false;
       throw e;
     }
+  }
+
+  /** One-time clean-up after the full-sheet rewrites (every edit rewrote thousands of rows, leaving the tables
+   *  full of dead row copies that every report had to read through). VACUUM can't run inside a transaction, so
+   *  each table is its own statement. */
+  var MAINT_VERSION = '1';
+  function maintainDb() {
+    if (props.getProperty('MAINT_DONE') === MAINT_VERSION) return 'not needed';
+    props.setProperty('MAINT_DONE', MAINT_VERSION); // once only, even if this run is cut short
+    var done = [];
+    ['cs_calls', 'wh_orders', 'rto_calls', 'sheet_rows', 'orders', 'call_attempts', 'returns', 'sync_state'].forEach(function (t) {
+      try { runSql('vacuum (full, analyze) public.' + t); done.push(t); }
+      catch (e) { done.push(t + ' (' + String(e.message).slice(0, 80) + ')'); }
+    });
+    var msg = 'cleaned: ' + done.join(', ');
+    try { setState('maintenance', { message: msg }); } catch (e) { /* ignore */ }
+    return msg;
   }
 
   function syncExtra(src) {
@@ -797,8 +815,10 @@ var DashboardApp = function (config) {
         if (rows.length) rest('post', 'orders?on_conflict=order_key', rows, 'resolution=merge-duplicates,return=minimal');
         page.nodes.forEach(function (n) { if (n.updatedAt > newest) newest = n.updatedAt; });
         total += rows.length;
-        // save progress after every page, so a long first sync continues where it stopped
-        if (rows.length || page.pageInfo.hasNextPage) {
+        // save progress after every page, so a long first sync continues where it stopped. The newest order is
+        // fetched again every run (updated_at >= since): only a newer one counts as new data, so open pages
+        // don't all reload every minute for nothing.
+        if (page.pageInfo.hasNextPage || newest > since) {
           setState('shopify:orders', { cursor: newest, rows: total, message: page.pageInfo.hasNextPage ? 'in progress' : 'ok' });
         }
         more = page.pageInfo.hasNextPage;
@@ -980,7 +1000,11 @@ var DashboardApp = function (config) {
       done += rows.length;
     }
     if (done >= todo.length || todo.length === 0) props.setProperty('RETURNS_FILL_AT', String(Date.now()));
-    setState('shopify:returns', { rows: done, message: todo.length ? done + ' of ' + todo.length + ' returned orders updated' : 'ok' });
+    var retMsg = todo.length ? done + ' of ' + todo.length + ' returned orders updated' : 'ok';
+    if (done || props.getProperty('RETURNS_MSG') !== retMsg) { // nothing new: no write (each write wakes every open page)
+      setState('shopify:returns', { rows: done, message: retMsg });
+      props.setProperty('RETURNS_MSG', retMsg);
+    }
     return done + ' of ' + todo.length + ' returned orders';
   }
 
@@ -1319,6 +1343,10 @@ var DashboardApp = function (config) {
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
       try { out.code = refreshCode(); } catch (e) { out.code = 'Error: ' + e.message; }
+      // after the database update that stops full rewrites (sync_prune exists), clean the tables once
+      if (props.getProperty('MAINT_DONE') !== MAINT_VERSION && props.getProperty('PRUNE_OK') === '1') {
+        try { out.maintenance = maintainDb(); } catch (e) { out.maintenance = 'Error: ' + e.message; }
+      }
       // dashboard calls/complaints -> sheet: at most every 30 s (each check is a few web requests)
       if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > 30000) {
         out.calls = syncCallsNow();

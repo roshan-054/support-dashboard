@@ -35,6 +35,7 @@ const recoveryError = authHash.get('error_description') || (authHash.get('error'
 if (recoveryError) history.replaceState(null, '', location.pathname + location.search);
 
 const conn = loadConnection();
+const LIVE_GAP = 120000; // live reloads: at most one every 2 minutes per open page
 if (conn) connect(conn);
 
 type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Settings'; section?: SettingsSection; title?: string };
@@ -176,7 +177,14 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
   const pageRef = useRef(page.id);
   pageRef.current = page.id;
+  const inFlight = useRef(false);
+  const lastLoadAt = useRef(0);
+  const hiddenChange = useRef(false); // live data changed while the tab was hidden
   const load = useCallback(async (quiet?: boolean) => {
+    // a quiet (live) reload never stacks on one still running: piled-up reports were what slowed the database
+    if (quiet && inFlight.current) return;
+    inFlight.current = true;
+    lastLoadAt.current = Date.now();
     if (!quiet) setLoading(true);
     setError('');
     try {
@@ -187,6 +195,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   }, [range]);
@@ -207,10 +216,18 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           setData((d) => (d ? { ...d, sync: { ...d.sync, heartbeat: { at: row.synced_at ?? new Date().toISOString(), rows: null, message: 'ok' } } } : d));
           return;
         }
-        // extra sheets that feed no figures (e.g. the packing video log) don't need a reload
+        // extra sheets that feed no figures (e.g. the packing video log) and Shopify housekeeping don't need a reload
         if (/^extra:/.test(row.source) && !/aisensy|return|master|complaint/i.test(row.source)) return;
-        clearTimeout(timer);
-        timer = setTimeout(() => loadRef.current(true), 4000);
+        if (/^shopify:(returns|coupons|backfill)/.test(row.source)) return;
+        // at most one live reload every 2 minutes per open page, and none while the tab is hidden
+        // (it reloads when shown again): every open page reloading on every sheet edit overloaded the database
+        if (timer) return;
+        const wait = Math.max(4000, LIVE_GAP - (Date.now() - lastLoadAt.current));
+        timer = setTimeout(() => {
+          timer = undefined;
+          if (document.visibilityState === 'visible') loadRef.current(true);
+          else hiddenChange.current = true;
+        }, wait);
       })
       .subscribe((st) => setLive(st === 'SUBSCRIBED'));
     return () => { clearTimeout(timer); db().removeChannel(ch); };
@@ -227,7 +244,12 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
         setTick((n) => n + 1);
       });
     const iv = setInterval(beat, 60000);
-    const onShow = () => { if (document.visibilityState === 'visible') { beat(); loadRef.current(true); } };
+    const onShow = () => {
+      if (document.visibilityState !== 'visible') return;
+      beat();
+      // reload only if something changed while hidden, or the numbers are over 2 minutes old
+      if (hiddenChange.current || Date.now() - lastLoadAt.current > LIVE_GAP) { hiddenChange.current = false; loadRef.current(true); }
+    };
     document.addEventListener('visibilitychange', onShow);
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onShow); };
   }, []);
