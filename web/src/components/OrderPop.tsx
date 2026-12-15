@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { OrderPanel, CopyButton } from './OrderPanel';
 import { VideoButton } from './Videos';
+import { CustomerFlagIcon } from './CustomerFlags';
 
 // One order details pop-up for every page: any order ID button calls openOrder(key).
 const EVT = 'open-order';
@@ -19,6 +20,7 @@ export function OrderLink({ orderKey, name }: { orderKey: string | null | undefi
       <button className="cd-oid" onClick={(e) => { e.stopPropagation(); openOrder(orderKey); }} title="View order details">{label}</button>
       <CopyButton text={label} label="Copy order ID" />
       <VideoButton orderKey={orderKey} name={label} />
+      <CustomerFlagIcon orderKey={orderKey} />
     </span>
   );
 }

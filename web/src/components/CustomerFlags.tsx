@@ -1,0 +1,51 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import { db } from '../api';
+import { customerFlag, type CustomerHistory } from './OrderPanel';
+
+// Repeat / suspicious customer flag beside any order ID (same rule as Make calls, matched by mobile number).
+// Every flag asks for its order; the asks are batched into customer_history calls.
+const cache = new Map<string, CustomerHistory | null>();
+const queue = new Set<string>();
+const subs = new Set<() => void>();
+let timer: ReturnType<typeof setTimeout> | null = null;
+let version = 0;
+
+type Raw = { order_key: string; orders_total: number; returns_total: number; cancelled_total: number; delivered_total?: number; in_transit_total?: number };
+
+async function flush() {
+  timer = null;
+  const keys = [...queue];
+  queue.clear();
+  for (let i = 0; i < keys.length; i += 300) {
+    const part = keys.slice(i, i + 300);
+    const r = await db().rpc('customer_history', { p_keys: part });
+    const by = new Map<string, CustomerHistory>();
+    for (const x of (r.data ?? []) as Raw[]) {
+      by.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total });
+    }
+    part.forEach((k) => cache.set(k, by.get(k) ?? null));
+  }
+  version++;
+  subs.forEach((f) => f());
+}
+
+function want(key: string) {
+  if (cache.has(key) || queue.has(key)) return;
+  queue.add(key);
+  if (!timer) timer = setTimeout(flush, 40);
+}
+
+/** Small chip: ↻ ×3 for a repeat customer, ⚠ 1/2 for a suspicious one. Hover for the full history. */
+export function CustomerFlagIcon({ orderKey }: { orderKey: string | null | undefined }) {
+  useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => version);
+  useEffect(() => { if (orderKey) want(orderKey); }, [orderKey]);
+  const h = orderKey ? cache.get(orderKey) ?? undefined : undefined;
+  const f = customerFlag(h);
+  if (!f || !h) return null;
+  const bad = f.tone === 'bad';
+  return (
+    <span className={`tag tag-${bad ? 'bad' : 'info'} cf-icon`} title={f.title} aria-label={f.title}>
+      <span aria-hidden="true">{bad ? '⚠' : '↻'}</span>{bad ? `${h.returns}/${h.orders}` : `×${h.orders}`}
+    </span>
+  );
+}
