@@ -556,7 +556,7 @@ export function Complaints({ data }: { data: DashboardData }) {
       {resolving ? <Resolve c={resolving} onClose={() => setResolving(null)} onDone={(c) => { upsert(c); setResolving(null); setNote(`${c.order_name}: complaint resolved.`); }} /> : null}
       {removing ? <ConfirmRemove c={removing} onClose={() => setRemoving(null)} onYes={() => { const c = removing; setRemoving(null); remove(c, true); }} /> : null}
       {editing ? <EditIssue c={editing} known={all} onClose={() => setEditing(null)} onDone={(c) => { upsert(c); setEditing(null); }} /> : null}
-      {panel ? <OrderPanel orderKey={panel} onClose={() => setPanel(null)} /> : null}
+      {panel ? <OrderPanel orderKey={panel} onClose={() => setPanel(null)} onOpenOrder={setPanel} /> : null}
     </>
   );
 }

@@ -39,6 +39,7 @@ export function OrderPopHost() {
     <OrderPanel
       orderKey={key}
       onClose={() => setKey(null)}
+      onOpenOrder={setKey}
       onLogCall={onCallDesk ? undefined : () => { sessionStorage.setItem(LOG_FOR, key); setKey(null); location.hash = '#calldesk'; }}
     />
   );

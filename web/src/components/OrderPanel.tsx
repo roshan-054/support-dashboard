@@ -76,7 +76,7 @@ export function CustomerFlag({ h, compact }: { h: CustomerHistory | undefined; c
 
 /** Slide-in panel with everything about one order: customer, phone, address, Shopify tags, products, the customer's
  *  other orders and every call for this order. */
-export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string; onClose: () => void; onLogCall?: () => void }) {
+export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orderKey: string; onClose: () => void; onLogCall?: () => void; onOpenOrder?: (key: string) => void }) {
   const [o, setO] = useState<OrderRow | null | undefined>(undefined);
   const [past, setPast] = useState<PastOrder[] | null>(null);
   const [calls, setCalls] = useState<Call[] | null>(null);
@@ -233,7 +233,9 @@ export function OrderPanel({ orderKey, onClose, onLogCall }: { orderKey: string;
                   <li className="head" aria-hidden="true"><span>Order ID</span><span>Order date</span><span>Payment</span><span>Amount</span><span>Status</span></li>
                   {(past ?? []).slice(0, 15).map((p) => (
                     <li key={p.order_key} className={p.order_key === orderKey ? 'this' : undefined}>
-                      <span>{p.order_name}{p.order_key === orderKey ? <span className="op-this">This order</span> : null}</span>
+                      <span>{p.order_key === orderKey || !onOpenOrder ? p.order_name : (
+                        <button className="cd-oid" title="Open this order" onClick={() => { onOpenOrder(p.order_key); document.querySelector('.order-panel .op-body')?.scrollTo({ top: 0 }); }}>{p.order_name}</button>
+                      )}{p.order_key === orderKey ? <span className="op-this">This order</span> : null}</span>
                       <span className="muted">{fmtDate(p.order_date)}</span>
                       <span className="muted">{p.payment_type}</span>
                       <span>{p.total != null ? `₹${Math.round(p.total).toLocaleString('en-IN')}` : ''}</span>

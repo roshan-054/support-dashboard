@@ -1133,3 +1133,4 @@ label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical
 .cd-phone { color: var(--text-2); font-size: 11.5px; }
 .cd-phone svg { color: var(--accent-ink); }
 .cd-phone:hover { color: var(--accent-ink); }
+.op-orders .cd-oid { font-size: inherit; }
