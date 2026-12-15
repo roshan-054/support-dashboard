@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { admin, db } from '../api';
+import { admin, db, defaultConfirmation } from '../api';
+import { Tag } from './Table';
 import { Icon } from './Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { isAisensyConfirmedTag, productName, useMasterNames } from './OrderTags';
@@ -80,6 +81,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const [o, setO] = useState<OrderRow | null | undefined>(undefined);
   const [past, setPast] = useState<PastOrder[] | null>(null);
   const [calls, setCalls] = useState<Call[] | null>(null);
+  const [wh, setWh] = useState<{ processed: boolean; process_status: string | null; logistic_partner: string | null; processed_date: string | null } | null | undefined>(undefined);
   const [returned, setReturned] = useState<{ return_date: string | null; status: string | null; remark: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
   const [fetching, setFetching] = useState<'' | 'busy' | 'done'>('');
@@ -88,7 +90,10 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
 
   useEffect(() => {
     let alive = true;
-    setO(undefined); setPast(null); setCalls(null); setReturned(null);
+    setO(undefined); setPast(null); setCalls(null); setReturned(null); setWh(undefined);
+    db().from('wh_orders').select('processed,process_status,logistic_partner,processed_date').eq('order_key', orderKey)
+      .order('processed', { ascending: false }).order('row_num', { ascending: false }).limit(1)
+      .then(({ data }) => alive && setWh((data?.[0] as never) ?? null), () => alive && setWh(null));
     (async () => {
       let r = await db().from('orders').select('*').eq('order_key', orderKey).maybeSingle();
       if (r.error) r = await db().from('orders').select('order_key,order_name,order_date,payment_type,total,tags,financial_status,fulfillment_status,cancelled_at').eq('order_key', orderKey).maybeSingle();
@@ -156,6 +161,16 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
             <div className="op-sub">
               {o ? <>Ordered {fmtDate(o.order_date)}{o.total != null ? <> · <b>₹{Math.round(o.total).toLocaleString('en-IN')}</b></> : null}{o.cancelled_at ? <> · <span className="tag tag-bad">Cancelled</span></> : null}</> : o === null ? 'Not found in Shopify data' : 'Loading…'}
             </div>
+            {o ? (
+              <div className="op-status">
+                <span className="op-st-l">Confirmation</span>
+                {calls === null ? <span className="muted">…</span> : <Tag value={calls.find((c) => !c.undone && c.action)?.action ?? defaultConfirmation({ payment_type: o.payment_type, aisensy: (o.tags ?? []).some(isAisensyConfirmedTag) })} />}
+                <span className="op-st-l">Warehouse</span>
+                {wh === undefined ? <span className="muted">…</span> : wh?.processed
+                  ? <span className="tag tag-good">✓ Processed{wh.processed_date ? ` · ${fmtDate(wh.processed_date)}` : ''}{wh.logistic_partner ? ` · ${wh.logistic_partner}` : ''}</span>
+                  : <span className="tag tag-idle">{wh?.process_status || 'Not processed'}</span>}
+              </div>
+            ) : null}
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
         </header>
@@ -252,7 +267,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                 <ol className="op-calls">
                   {calls.map((c, i) => (
                     <li key={i} className={c.undone ? 'undone' : ''}>
-                      <div><b>{c.action ?? 'Call'}</b>{c.undone ? <span className="tag tag-warn">Undone</span> : null}<span className="muted"> · {c.source === 'dashboard' ? fmtWhen(c.when) : fmtDate(c.when)}{c.by ? ` · ${c.by}` : ''}</span></div>
+                      <div>{c.action ? <Tag value={c.action} /> : <b>Call</b>}{c.undone ? <span className="tag tag-warn">Undone</span> : null}<span className="muted"> · {c.source === 'dashboard' ? fmtWhen(c.when) : fmtDate(c.when)}{c.by ? ` · ${c.by}` : ''}</span></div>
                       {c.response || c.remark || c.attempt ? <div className="muted">{[c.attempt, c.response, c.remark].filter(Boolean).join(' · ')}</div> : null}
                     </li>
                   ))}
