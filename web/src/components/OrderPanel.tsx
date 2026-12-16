@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { admin, db, defaultConfirmation } from '../api';
+import { admin, db, defaultConfirmation, numberAttempts } from '../api';
 import { Tag } from './Table';
 import { Icon } from './Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
@@ -125,7 +125,11 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
       const sheet: Call[] = ((b.data ?? []) as { calling_date: string | null; call_done_by: string | null; action: string | null; customer_response: string | null; call_attempt: string | null; remarks: string | null }[])
         .filter((c) => !mine.some((m) => !m.undone && m.action === c.action && m.by === c.call_done_by && m.when.slice(0, 10) === c.calling_date))
         .map((c) => ({ when: c.calling_date ?? '', by: c.call_done_by, action: c.action, response: c.customer_response, attempt: c.call_attempt, remark: c.remarks, source: 'sheet' }));
-      setCalls([...mine, ...sheet].sort((x, y) => (y.when > x.when ? 1 : y.when < x.when ? -1 : 0)));
+      const all = [...mine, ...sheet].sort((x, y) => (y.when > x.when ? 1 : y.when < x.when ? -1 : 0));
+      // number the calls that stand (undone ones keep their own label) by date, so no attempt repeats
+      const numbered = numberAttempts(all.filter((c) => !c.undone).reverse()).reverse();
+      let i = 0;
+      setCalls(all.map((c) => (c.undone ? c : numbered[i++])));
     }, () => alive && setCalls([]));
     return () => { alive = false; };
   }, [orderKey]);
