@@ -158,6 +158,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [day, setDay] = useState(''); // one date picked in the list's date dropdown ('' = all dates)
   const [logStatus, setLogStatus] = useState(''); // Logged calls status dropdown ('' = all)
   const [remarkWho, setRemarkWho] = useState(''); // Remarks list: who left the remark ('' = anyone)
+  const [listStatus, setListStatus] = useState(''); // Called today / All orders: one confirmation status from the score card ('' = all)
   const [history, setHistory] = useState<Map<string, CustomerHistory>>(new Map());
   const [undoing, setUndoing] = useState<number | null>(null);
   const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
@@ -178,7 +179,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
   const rangeKey = `${data.range.from}|${data.range.to}`;
-  useEffect(() => { setDay(''); setLogStatus(''); setRemarkWho(''); }, [rangeKey, queue]);
+  useEffect(() => { setDay(''); setLogStatus(''); setRemarkWho(''); setListStatus(''); }, [rangeKey, queue]);
   const [loadErr, setLoadErr] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => { setOrders(peekDrill(data.range.from, data.range.to)?.orders ?? null); }, [rangeKey]);
@@ -321,18 +322,19 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? allRows.filter(showSolved ? (r) => anyRemark(r) && isSolved(r) : hasRemark).filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
   const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: inList.filter((r) => hasFlag(r, 'cancelled')).length }; // every count follows the selected card
   const flagged = inList.filter((r) => hasFlag(r, flag));
-  const shown = day ? flagged.filter((r) => r.order_date === day) : flagged;
+  const onDayRows = day ? flagged.filter((r) => r.order_date === day) : flagged;
+  // Called today / All orders score card: orders by confirmation status and by caller, following the filters above
+  const statusOf = (r: Row) => csText(r.status) || NOT_ATTEMPTED;
+  const withScore = queue === 'today' || queue === 'all';
+  const shown = withScore && listStatus ? onDayRows.filter((r) => statusOf(r) === listStatus) : onDayRows;
+  const scoreStatus = withScore ? countBy(onDayRows, statusOf) : [];
+  const scoreCallers = withScore ? countBy(shown.filter((r) => r.entry?.call_done_by || r.call_done_by), (r) => (r.entry?.call_done_by || r.call_done_by)!) : [];
   // Logged calls by the day they were saved (India time)
   const savedDay = (e: CallEntry) => new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const logLabel = (e: CallEntry) => (e.undone_at ? 'Undone' : csText(e.action) || '—');
   const loggedOnDay = day ? logged.filter((e) => savedDay(e) === day) : logged;
   const loggedShown = logStatus ? loggedOnDay.filter((e) => logLabel(e) === logStatus) : loggedOnDay;
   // Summary of the calls on the picked day: totals by outcome (click one to filter) and by caller.
-  const countBy = (list: CallEntry[], key: (e: CallEntry) => string) => {
-    const m = new Map<string, number>();
-    list.forEach((e) => { const k = key(e); m.set(k, (m.get(k) ?? 0) + 1); });
-    return [...m.entries()].sort((x, y) => y[1] - x[1]);
-  };
   const liveOnDay = loggedOnDay.filter((e) => !e.undone_at);
   const logByStatus = countBy(liveOnDay, logLabel);
   const logByCaller = countBy(loggedShown.filter((e) => !e.undone_at), (e) => e.call_done_by || '—');
@@ -467,9 +469,10 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
               <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)} title={k === 'aisensy' ? 'Confirmed by AiSensy, not called by support' : k === 'cancelled' ? 'Orders support marked Cancel' : undefined}>{label}<span className="cd-fn">{n}</span></button>
             ))}
           </span>
+          {withScore ? <ScoreCard totalLabel={queue === 'today' ? 'Total calls' : 'Total orders'} total={onDayRows.length} items={scoreStatus} callers={scoreCallers} value={listStatus} onChange={setListStatus} /> : null}
         </>}
         rows={shown as (Row & Record<string, unknown>)[]}
-        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day}`}
+        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day}|${listStatus}`}
         rowClass={(r) => (/Suspicious/.test(r.flags) ? 'cd-row-sus' : undefined)}
         search
         pageSize={50}
@@ -657,6 +660,39 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
 }
 
 /** "14 Dec 2026, 3:42 pm" in India time. */
+/** [value, count] pairs, most common first. */
+function countBy<T>(list: T[], key: (x: T) => string): [string, number][] {
+  const m = new Map<string, number>();
+  list.forEach((x) => { const k = key(x); m.set(k, (m.get(k) ?? 0) + 1); });
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/** Score card: total, each status with count and % (click to filter), and counts by caller. */
+function ScoreCard({ totalLabel, total, items, callers, value, onChange }: {
+  totalLabel: string; total: number; items: [string, number][]; callers: [string, number][]; value: string; onChange: (v: string) => void;
+}) {
+  if (!total) return null;
+  const tone = (k: string) => (/confirm/i.test(k) ? 'good' : /cancel/i.test(k) ? 'bad' : /review|hold|follow/i.test(k) ? 'warn' : 'none');
+  return (
+    <div className="log-sum" aria-label="Summary">
+      <span className="log-sum-row">
+        <button type="button" className={`chip cd-fchip${!value ? ' on' : ''}`} onClick={() => onChange('')}>{totalLabel}<span className="cd-fn">{total}</span></button>
+        {items.map(([k, n]) => (
+          <button key={k} type="button" className={`chip cd-fchip log-st log-st-${tone(k)}${value === k ? ' on' : ''}`} onClick={() => onChange(value === k ? '' : k)} title={`${Math.round((100 * n) / total)}% of ${totalLabel.toLowerCase()}`}>
+            {k}<span className="cd-fn">{n}</span><span className="log-pct">{Math.round((100 * n) / total)}%</span>
+          </button>
+        ))}
+        {callers.length ? (
+          <span className="log-callers">
+            <span className="muted">By</span>
+            {callers.map(([k, n]) => <span key={k} className="log-caller">{k} <b>{n}</b></span>)}
+          </span>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 function fmtSaved(iso: string): string {
   const d = new Date(iso);
   return `${fmtDate(d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }))}, ${d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}`;
