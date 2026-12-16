@@ -59,9 +59,10 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
     lost: known.filter(isLost).length,
   };
   const processed = ret.partners.reduce((n, r) => n + r.processed, 0);
+  const shownProcessed = ret.partners.filter((r) => r.partner !== 'Unknown').reduce((n, r) => n + r.processed, 0); // share % of the table's Grand total
   const partners = ret.partners
     .filter((r) => r.partner !== 'Unknown')
-    .map((r) => ({ ...r, rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
+    .map((r) => ({ ...r, share: shownProcessed ? pct(r.processed, shownProcessed) : '—', rto_pct: r.processed ? pct(r.returns_in_range, r.processed) : '—' }));
   const retTags = useOrderTags(known.map((r) => r.order_key));
   const retCalls = useCallDone(known.map((r) => r.order_key));
   const groupOf = (r: ReturnLine) => tagGroup(r.order_key ? retTags.get(r.order_key) : undefined, !!(r.order_key && retCalls.has(r.order_key)));
@@ -116,6 +117,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           cols={[
             { key: 'partner', label: 'Logistic partner' },
             { key: 'processed', label: 'Processed', num: true, heat: 'orange' },
+            { key: 'share', label: 'Share %', num: true, sum: false, render: (r) => r.share, sortValue: (r) => r.processed, csv: (r) => r.share },
             { key: 'returns_in_range', label: 'Returns', num: true, heat: 'blue' },
             { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
           ]}
@@ -203,8 +205,8 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
 
 /** Before the returns sheet is added (or before the database update lands): the RTO Calls tab as before. */
 function OldLogistics({ data, waiting }: { data: DashboardData; waiting: boolean }) {
-  const rows = data.logistics.map((r) => ({ ...r, rto_pct: pct(r.rto, r.processed) }));
   const processed = data.logistics.reduce((n, r) => n + r.processed, 0);
+  const rows = data.logistics.map((r) => ({ ...r, share: processed ? pct(r.processed, processed) : '—', rto_pct: pct(r.rto, r.processed) }));
   const rto = data.logistics.reduce((n, r) => n + r.rto, 0);
   return (
     <div className="narrow">
@@ -226,6 +228,7 @@ function OldLogistics({ data, waiting }: { data: DashboardData; waiting: boolean
         cols={[
           { key: 'partner', label: 'Logistic partner' },
           { key: 'processed', label: 'Orders processed', num: true, heat: 'orange' },
+          { key: 'share', label: 'Share %', num: true, sum: false, render: (r) => r.share, sortValue: (r) => r.processed, csv: (r) => r.share },
           { key: 'rto', label: 'RTO', num: true, heat: 'blue' },
           { key: 'rto_pct', label: 'RTO %', num: true, sum: false, render: (r) => r.rto_pct },
         ]}
