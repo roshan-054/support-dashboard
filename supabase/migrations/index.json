@@ -30,5 +30,6 @@
   "20261214020000_calls_by_order_date_aisensy_rows.sql",
   "20261215010000_sync_skip_unchanged.sql",
   "20261215020000_orders_skip_unchanged.sql",
-  "20261215030000_outcome_cs_cancel.sql"
+  "20261215030000_outcome_cs_cancel.sql",
+  "20261216010000_complaint_edit.sql"
 ]
