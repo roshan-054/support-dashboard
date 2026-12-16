@@ -358,9 +358,9 @@ function ConfirmRemove({ c, onClose, onYes }: { c: Complaint; onClose: () => voi
   );
 }
 
-type Pick = { product: string; issue?: string } | null;
+type Pick = { product: string; issue?: string; any?: boolean } | null;
 type IssueRow = { key: string; product: string; issue: string; complaints: number; open: number; share: string };
-type ProductRow = { product: string; complaints: number; open: number; issues: number };
+type ProductRow = { product: string; complaints: number; total: number; open: number; top: string; last: string };
 
 type Row = Complaint & { added: string; customer: string; products: string; wh: string; age: string };
 
@@ -418,22 +418,32 @@ export function Complaints({ data }: { data: DashboardData }) {
   const prodOf = (c: Complaint) => c.product || NO_PRODUCT;
   const issueOf = (c: Complaint) => c.issue || NO_ISSUE;
   const picked2 = (c: Complaint) => !pick || (prodOf(c) === pick.product && (pick.issue === undefined || issueOf(c) === pick.issue));
-  const shown = (tab === 'open' ? open : tab === 'resolved' ? resolved : ranged).filter(picked2);
+  // A product picked in "Complaints by product" lists all of its complaints, any date.
+  const shown = pick?.any ? all.filter(picked2) : (tab === 'open' ? open : tab === 'resolved' ? resolved : ranged).filter(picked2);
 
   // Categories: complaints added in the date range, by product and by product + issue.
+  // Every product that ever had a complaint: this date range, all time, not resolved and its most common issue.
   const byProduct: ProductRow[] = useMemo(() => {
-    const m = new Map<string, ProductRow & { set: Set<string> }>();
-    ranged.forEach((c) => {
+    const m = new Map<string, ProductRow & { issues: Map<string, number> }>();
+    all.forEach((c) => {
       const k = prodOf(c);
-      const r = m.get(k) ?? { product: k, complaints: 0, open: 0, issues: 0, set: new Set<string>() };
-      r.complaints++; if (c.status === 'open') r.open++; if (c.issue) r.set.add(c.issue.toLowerCase());
+      const r = m.get(k) ?? { product: k, complaints: 0, total: 0, open: 0, top: '', last: '', issues: new Map<string, number>() };
+      r.total++;
+      if (inRange(c)) r.complaints++;
+      if (c.status === 'open') r.open++;
+      if (c.issue) r.issues.set(c.issue, (r.issues.get(c.issue) ?? 0) + 1);
+      if (c.created_at > r.last) r.last = c.created_at;
       m.set(k, r);
     });
-    return [...m.values()].map(({ set, ...r }) => ({ ...r, issues: set.size })).sort((a, b) => b.complaints - a.complaints);
-  }, [ranged]); // eslint-disable-line react-hooks/exhaustive-deps
+    return [...m.values()].map(({ issues, ...r }) => {
+      const top = [...issues.entries()].sort((a, b) => b[1] - a[1])[0];
+      return { ...r, top: top ? `${top[0]} (${top[1]})` : '' };
+    }).sort((a, b) => b.complaints - a.complaints || b.total - a.total || a.product.localeCompare(b.product));
+  }, [list, data.range.from, data.range.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  const perProductInRange = useMemo(() => new Map(byProduct.map((p) => [p.product, p.complaints])), [byProduct]);
   const byIssue: IssueRow[] = useMemo(() => {
     const m = new Map<string, IssueRow>();
-    const perProduct = new Map(byProduct.map((p) => [p.product, p.complaints]));
+    const perProduct = perProductInRange;
     ranged.forEach((c) => {
       const k = `${prodOf(c)}\u0000${issueOf(c)}`;
       const r = m.get(k) ?? { key: k, product: prodOf(c), issue: issueOf(c), complaints: 0, open: 0, share: '' };
@@ -442,8 +452,11 @@ export function Complaints({ data }: { data: DashboardData }) {
     });
     return [...m.values()].map((r) => ({ ...r, share: `${Math.round((100 * r.complaints) / (perProduct.get(r.product) || 1))}%` }))
       .sort((a, b) => b.complaints - a.complaints || a.product.localeCompare(b.product));
-  }, [ranged, byProduct]); // eslint-disable-line react-hooks/exhaustive-deps
-  const choose = (p: NonNullable<Pick>) => setPick((cur) => (cur && cur.product === p.product && cur.issue === p.issue ? null : p));
+  }, [ranged, perProductInRange]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (p: NonNullable<Pick>) => {
+    setPick((cur) => (cur && cur.product === p.product && cur.issue === p.issue && !!cur.any === !!p.any ? null : p));
+    requestAnimationFrame(() => document.getElementById('cp-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
 
   const rows: Row[] = useMemo(() => shown.map((c) => ({
     ...c,
@@ -484,7 +497,7 @@ export function Complaints({ data }: { data: DashboardData }) {
           ['resolved', 'Resolved', 'Added in this date range', 'green', 'check', resolved.length],
           ['all', 'All complaints', 'Added in this date range', 'grey', 'sheet', ranged.length],
         ] as [Tab, string, string, string, string, number][]).map(([t, label, sub, tone, icon, n]) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={`cd-tile cd-${tone}${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+          <button key={t} role="tab" aria-selected={tab === t} className={`cd-tile cd-${tone}${tab === t ? ' on' : ''}`} onClick={() => { setTab(t); if (pick?.any) setPick(null); }}>
             <span className="cd-ico"><Icon name={icon} size={18} /></span>
             <span className="cd-txt">
               <span className="cd-label">{label}</span>
@@ -498,19 +511,21 @@ export function Complaints({ data }: { data: DashboardData }) {
         <div className="compact">
           <DataTable
             title="Complaints by product"
-            subtitle="Added in this date range. Click to filter."
+            subtitle="Every product with a complaint. Click one to see all its complaints."
             rows={byProduct as (ProductRow & Record<string, unknown>)[]}
             totals
             pageSize={8}
-            onCellClick={(r) => choose({ product: r.product })}
-            selected={(r, col) => col === 'product' && pick?.product === r.product && pick.issue === undefined}
+            onCellClick={(r) => choose({ product: r.product, any: true })}
+            selected={(r, col) => col === 'product' && pick?.product === r.product && !!pick.any}
             csvName="complaints-by-product.csv"
-            empty="No complaints in this date range."
+            empty={list === null ? 'Loading complaints…' : 'No complaints yet.'}
             cols={[
               { key: 'product', label: 'Product' },
-              { key: 'complaints', label: 'Complaints', num: true, heat: 'orange' },
+              { key: 'complaints', label: 'This range', num: true, heat: 'orange' },
+              { key: 'total', label: 'All time', num: true },
               { key: 'open', label: 'Not resolved', num: true },
-              { key: 'issues', label: 'Issues', num: true, sum: false },
+              { key: 'top', label: 'Top issue', sum: false, render: (r) => r.top || '—' },
+              { key: 'last', label: 'Last complaint', sum: false, render: (r) => (r.last ? fmtDate(r.last.slice(0, 10)) : ''), csv: (r) => r.last },
             ]}
           />
         </div>
@@ -535,8 +550,9 @@ export function Complaints({ data }: { data: DashboardData }) {
           />
         </div>
       </div>
+      <div id="cp-list" className="anchor" />
       <DataTable
-        title={tab === 'open' ? 'Complaints not resolved' : tab === 'resolved' ? 'Resolved complaints' : 'All complaints'}
+        title={pick?.any ? `Complaints for ${pick.product}` : tab === 'open' ? 'Complaints not resolved' : tab === 'resolved' ? 'Resolved complaints' : 'All complaints'}
         subtitle="Find an order above and press Add complaint. Name, phone, address, products and warehouse status fill in by themselves."
         rows={rows as (Row & Record<string, unknown>)[]}
         cols={cols as Col<Row & Record<string, unknown>>[]}
@@ -546,7 +562,7 @@ export function Complaints({ data }: { data: DashboardData }) {
         resetPageOn={`${tab}|${pick?.product}|${pick?.issue}`}
         filterNote={pick ? (
           <span className="filter-note">
-            Showing {pick.issue !== undefined ? `${pick.product} · ${pick.issue}` : pick.product}
+            Showing {pick.any ? `every complaint for ${pick.product}, any date` : pick.issue !== undefined ? `${pick.product} · ${pick.issue}` : pick.product}
             <button onClick={() => setPick(null)} aria-label="Clear filter"><Icon name="x" size={12} /> Clear</button>
           </span>
         ) : undefined}
