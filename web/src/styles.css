@@ -813,7 +813,7 @@ table { min-width: 100%; }
 .call-lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 16px; }
 .call-lists textarea { width: 100%; font: inherit; resize: vertical; }
 /* Make calls: queue tiles, customer cells, richer Log call dialog */
-.cd-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.cd-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 @media (max-width: 1200px) { .cd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .cd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cd-tile { --c: #64748b; display: flex; align-items: flex-start; gap: 14px; text-align: left; padding: 16px 18px; border-radius: 14px;
@@ -822,7 +822,7 @@ table { min-width: 100%; }
 button.cd-tile:hover:not(:disabled) { background: var(--surface); transform: translateY(-1px); box-shadow: 0 8px 20px -8px color-mix(in oklab, var(--c) 45%, transparent); }
 .cd-tile.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in oklab, var(--c) 18%, transparent); background: color-mix(in oklab, var(--c) 6%, var(--surface)); }
 button.cd-tile.on:hover:not(:disabled) { background: color-mix(in oklab, var(--c) 8%, var(--surface)); }
-.cd-blue { --c: #2563eb; } .cd-amber { --c: #d97706; } .cd-green { --c: #16a34a; } .cd-grey { --c: #64748b; } .cd-violet { --c: #7c3aed; }
+.cd-blue { --c: #2563eb; } .cd-rose { --c: #e11d48; } .cd-amber { --c: #d97706; } .cd-green { --c: #16a34a; } .cd-grey { --c: #64748b; } .cd-violet { --c: #7c3aed; }
 .cd-ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex: none; color: var(--c); background: color-mix(in oklab, var(--c) 14%, transparent); }
 .cd-txt { display: flex; flex-direction: column; min-width: 0; }
 .cd-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
@@ -1138,3 +1138,4 @@ label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical
 .op-st-l { color: var(--text-3); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .op-st-l + .tag, .op-st-l + .muted { margin-right: 10px; }
 .op-calls .tag { margin-right: 2px; }
+.cd-remark.wh { color: #b45309; }

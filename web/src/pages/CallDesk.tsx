@@ -18,7 +18,7 @@ export type CallEntry = {
   undone_at?: string | null; sheet_removed_at?: string | null; action_norm?: string | null;
 };
 type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
-type Queue = 'todo' | 'review' | 'today' | 'all' | 'log';
+type Queue = 'todo' | 'review' | 'today' | 'remarks' | 'all' | 'log';
 type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'aisensy' | 'cancelled';
 type Row = DrillOrder & {
   customer: string; phone: string; amount: number | null; status: string; attempts: string; last: string; entry?: CallEntry;
@@ -157,6 +157,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [flag, setFlag] = useState<Flag>('all');
   const [day, setDay] = useState(''); // one date picked in the list's date dropdown ('' = all dates)
   const [logStatus, setLogStatus] = useState(''); // Logged calls status dropdown ('' = all)
+  const [remarkWho, setRemarkWho] = useState(''); // Remarks list: who left the remark ('' = anyone)
   const [history, setHistory] = useState<Map<string, CustomerHistory>>(new Map());
   const [undoing, setUndoing] = useState<number | null>(null);
   const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
@@ -167,7 +168,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
   const rangeKey = `${data.range.from}|${data.range.to}`;
-  useEffect(() => { setDay(''); setLogStatus(''); }, [rangeKey, queue]);
+  useEffect(() => { setDay(''); setLogStatus(''); setRemarkWho(''); }, [rangeKey, queue]);
   const [loadErr, setLoadErr] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => { setOrders(peekDrill(data.range.from, data.range.to)?.orders ?? null); }, [rangeKey]);
@@ -283,17 +284,20 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     if (r) setOpen(r); else setPanel(k);
   }, [rows]);
 
+  const hasRemark = (r: Row) => !!r.remark || !!(r.wh_remark ?? '').trim();
+  const remarkBy = (r: Row) => (r.remark && (r.wh_remark ?? '').trim() ? 'Both' : r.remark ? 'Customer support' : 'Warehouse');
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();
     if (q === 'todo') return !r.status;
     if (q === 'review') return /review|hold|follow/.test(s) && !r.wh_processed; // already shipped: nothing to follow up
     if (q === 'today') return (r.entry?.calling_date ?? r.calling_date) === today;
+    if (q === 'remarks') return hasRemark(r);
     return true;
   };
   const logged = entries.filter((e) => e.created_at.slice(0, 10) <= `${data.range.to}`);
-  const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
+  const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, remarks: allRows.filter(hasRemark).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
-  const inList = queue === 'all' || queue === 'log' ? allRows : rows.filter((r) => inQueue(r, queue));
+  const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? allRows.filter(hasRemark).filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
   const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: inList.filter((r) => hasFlag(r, 'cancelled')).length }; // every count follows the selected card
   const flagged = inList.filter((r) => hasFlag(r, flag));
   const shown = day ? flagged.filter((r) => r.order_date === day) : flagged;
@@ -347,6 +351,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           ['review', 'Follow up', 'Under review, hold · not shipped', 'amber', 'refresh'],
           ['today', 'Called today', `${todayStats.confirmed} confirmed · ${todayStats.cancelled} cancelled`, 'green', 'check'],
           ['all', 'All orders', 'COD and prepaid · full details', 'grey', 'box'],
+          ['remarks', 'Remarks', 'Warehouse or support remark', 'rose', 'alert'],
           ['log', 'Logged calls', 'Calls saved here · undo', 'violet', 'history'],
         ] as [Queue, string, string, string, string][]).map(([q, label, sub, tone, icon]) => (
           <button key={q} role="tab" aria-selected={queue === q} className={`cd-tile cd-${tone}${queue === q ? ' on' : ''}`} onClick={() => setQueue(q)}>
@@ -401,7 +406,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : QUEUE_SUB[queue]} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
         chips={<>
           <DayPick label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
-          {queue === 'all' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
+          {queue === 'remarks' ? <ValuePick label="Remark by" values={allRows.filter(hasRemark).map(remarkBy)} value={remarkWho} onChange={setRemarkWho} /> : null}
+          {queue === 'all' || queue === 'remarks' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
             {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy], ['cancelled', '✕ Cancelled', flagCounts.cancelled]] as [Flag, string, number][]).map(([k, label, n]) => (
               <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)} title={k === 'aisensy' ? 'Confirmed by AiSensy, not called by support' : k === 'cancelled' ? 'Orders support marked Cancel' : undefined}>{label}<span className="cd-fn">{n}</span></button>
@@ -435,14 +441,17 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => csText(r.status) },
           { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
           { key: 'last', label: 'Last call', render: (r) => r.last || '—' },
-          ...(queue === 'all' ? [
+          ...(queue === 'all' || queue === 'remarks' ? [
             { key: 'wh' as const, label: 'Warehouse', render: (r: Row) => (r.wh_processed ? <span className="tag tag-good" title={[r.wh_status, r.processed_date ? fmtDate(r.processed_date) : ''].filter(Boolean).join(' · ')}>✓ Processed{r.processed_date ? ` · ${fmtDate(r.processed_date)}` : ''}</span> : <span className="tag tag-none">{r.wh || 'Not processed'}</span>), csv: (r: Row) => (r.wh_processed ? `Processed${r.processed_date ? ' ' + fmtDate(r.processed_date) : ''}` : r.wh || 'Not processed') },
             { key: 'courier' as const, label: 'Courier', render: (r: Row) => (r.logistic_partner ? <span>{r.logistic_partner}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.logistic_partner || '' },
           ] : []),
-          { key: 'remark', label: 'Remarks', render: (r) => (r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r) => r.remark },
+          ...(queue === 'remarks' ? [
+            { key: 'wh_remark' as const, label: 'Warehouse remark', render: (r: Row) => ((r.wh_remark ?? '').trim() ? <span className="cd-remark wh" title={r.wh_remark!}>{r.wh_remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.wh_remark ?? '' },
+          ] : []),
+          { key: 'remark', label: queue === 'remarks' ? 'Support remark' : 'Remarks', render: (r) => (r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r) => r.remark },
           { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
           { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
-        ] as Col<Row>[]).filter((c) => queue !== 'all' || (c.key !== 'attempts' && c.key !== 'entry')) as never}
+        ] as Col<Row>[]).filter((c) => (queue !== 'all' && queue !== 'remarks') || (c.key !== 'attempts' && c.key !== 'entry')) as never}
       />
       )}
       {panel ? (
@@ -592,11 +601,12 @@ function ValuePick({ label, values, value, onChange }: { label: string; values: 
   );
 }
 
-const QUEUE_TITLE: Record<string, string> = { todo: 'Orders to call', review: 'Follow up', today: 'Called today', all: 'All orders', log: 'Logged calls' };
+const QUEUE_TITLE: Record<string, string> = { todo: 'Orders to call', review: 'Follow up', today: 'Called today', remarks: 'Remarks', all: 'All orders', log: 'Logged calls' };
 const QUEUE_SUB: Record<string, string> = {
   todo: 'Orders placed in this range that nobody has called yet.',
   review: 'Orders under review or on hold that the warehouse has not shipped yet.',
   today: 'Orders called today (by calling date), with the result of the call.',
+  remarks: 'Orders placed in this range (COD and prepaid) with a remark from the warehouse team or customer support.',
   all: '', log: '',
 };
 
