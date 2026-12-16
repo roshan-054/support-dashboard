@@ -126,9 +126,29 @@ export async function loadDrill(from: string, to: string): Promise<DrillData> {
   const d = data as DrillData;
   // Orders confirmed on AiSensy (WhatsApp) need no call: show that as their confirmation status.
   // Prepaid orders are paid already and need no call unless CS logged one.
-  for (const o of d.orders ?? []) if (!o.cs_action) o.cs_action = defaultConfirmation(o);
+  for (const o of d.orders ?? []) {
+    if (!o.cs_action) o.cs_action = defaultConfirmation(o);
+    // The sheet's attempt label can repeat (two rows both "Call Attempt 3"): number by the calls made instead.
+    if (o.calls > 0) o.call_attempt = attemptLabel(Math.max(o.calls, attemptNo(o.call_attempt)));
+  }
   keepDrill(`${from}|${to}`, d);
   return d;
+}
+
+/** The number in a sheet attempt label ("Call Attempt 3" -> 3), 0 when there is none. */
+export function attemptNo(label: string | null | undefined): number {
+  return Number((label ?? '').match(/\d+/)?.[0] ?? 0);
+}
+export const attemptLabel = (n: number) => `Call Attempt ${n}`;
+/**
+ * Number an order's calls in date order, so no attempt shows twice. The latest call gets the larger of
+ * the call count and its own sheet label (an overwritten sheet row may say "Attempt 3" with one row left),
+ * and each earlier call is one less.
+ */
+export function numberAttempts<T extends { attempt: string | null }>(oldestFirst: T[]): T[] {
+  if (!oldestFirst.length) return oldestFirst;
+  const last = Math.max(oldestFirst.length, attemptNo(oldestFirst[oldestFirst.length - 1].attempt));
+  return oldestFirst.map((c, i) => ({ ...c, attempt: attemptLabel(last - (oldestFirst.length - 1 - i)) }));
 }
 
 export const AISENSY_CONFIRMED = 'AiSensy confirmed';
