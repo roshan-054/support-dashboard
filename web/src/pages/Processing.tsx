@@ -67,7 +67,7 @@ function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
   );
   const flags = (
       <span className="cd-flagbar np-flags" role="group" aria-label="Customer filters">
-        {([['all', 'Everyone'], ['repeat', '↻ Repeat'], ['suspicious', '⚠ Suspicious'], ['badaddr', '! Bad address'], ['remark', '✎ Warehouse remark']] as [LFlag, string][]).map(([k, label]) => (
+        {([['all', 'Everyone'], ['repeat', '↻ Repeat'], ['suspicious', '⚠ Suspicious'], ['remark', '✎ Warehouse remark']] as [LFlag, string][]).map(([k, label]) => (
           <button key={k} className={`chip cd-fchip cd-f-${k}${f.flag === k ? ' on' : ''}`} onClick={() => setF({ ...f, flag: k })}>
             {label}<span className="cd-fn">{k === 'all' || k === 'remark' || facts.ready ? onDay.filter((r) => test(r, k)).length : '…'}</span>
           </button>

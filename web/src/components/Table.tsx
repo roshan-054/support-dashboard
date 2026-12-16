@@ -13,7 +13,21 @@ export type Col<T> = {
   sum?: false;              // leave out of the totals row
   remark?: boolean;         // show the text as a highlighted note
   fit?: boolean;            // only as wide as its content; the other columns share the spare width
+  sortValue?: (row: T) => unknown; // what a header click sorts by (default: the cell's value)
+  sortable?: false;         // no sorting on this column
 };
+
+/** Compare two cell values for sorting: numbers and dates in order, text A→Z (numbers inside text too), blanks last. */
+function cmp(a: unknown, b: unknown): number {
+  const blank = (v: unknown) => v == null || v === '' || (typeof v === 'number' && Number.isNaN(v));
+  if (blank(a) || blank(b)) return blank(a) && blank(b) ? 0 : blank(a) ? 1 : -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
+  const sa = String(a), sb = String(b);
+  const na = Number(sa.replace(/[₹,%\s]/g, '')), nb = Number(sb.replace(/[₹,%\s]/g, ''));
+  if (sa.trim() !== '' && sb.trim() !== '' && Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return sa.localeCompare(sb, 'en', { numeric: true, sensitivity: 'base' });
+}
 
 /** A table with optional heat shading, totals row, row grouping (first column), paging and CSV download. */
 export function DataTable<T extends Record<string, unknown>>(props: {
@@ -66,11 +80,29 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   const pageKey = props.resetPageOn ?? String(rows.length);
   useEffect(() => setShown(pageSize || Infinity), [pageKey, pageSize]);
 
+  // Click a column header: sort by it (ascending, then descending, then back to the table's own order).
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const clickSort = (key: string) =>
+    setSort((cur) => (!cur || cur.key !== key ? { key, dir: 1 } : cur.dir === 1 ? { key, dir: -1 } : null));
+
   const filtered = useMemo(() => {
-    if (!q.trim()) return rows;
-    const needle = q.trim().toLowerCase();
-    return rows.filter((r) => cols.some((c) => String(r[c.key] ?? '').toLowerCase().includes(needle)));
-  }, [rows, cols, q]);
+    let out = rows;
+    if (q.trim()) {
+      const needle = q.trim().toLowerCase();
+      out = out.filter((r) => cols.some((c) => String(r[c.key] ?? '').toLowerCase().includes(needle)));
+    }
+    const col = sort && cols.find((c) => c.key === sort.key);
+    if (col) {
+      const val = (r: T) => {
+        const v = col.sortValue ? col.sortValue(r) : r[col.key];
+        return v != null && typeof v === 'object' && col.csv ? col.csv(r) : v;
+      };
+      const blank = (v: unknown) => v == null || v === '';
+      // blanks stay at the bottom both ways
+      out = [...out].sort((a, b) => { const x = val(a), y = val(b); return blank(x) || blank(y) ? cmp(x, y) : cmp(x, y) * sort!.dir; });
+    }
+    return out;
+  }, [rows, cols, q, sort]);
 
   const max = useMemo(() => {
     const m: Record<string, number> = {};
@@ -160,11 +192,24 @@ export function DataTable<T extends Record<string, unknown>>(props: {
         <table>
           <thead>
             <tr>
-              {cols.map((c) => (
-                <th key={c.key} className={[c.num ? 'num' : '', c.fit ? 'fit' : ''].join(' ').trim() || undefined} style={c.width ? { width: c.width } : undefined}>
-                  {c.label}
-                </th>
-              ))}
+              {cols.map((c) => {
+                const on = sort?.key === c.key ? sort.dir : 0;
+                const canSort = c.sortable !== false && rows.length > 1;
+                return (
+                  <th
+                    key={c.key}
+                    className={[c.num ? 'num' : '', c.fit ? 'fit' : '', canSort ? 'sortable' : '', on ? 'sorted' : ''].join(' ').trim() || undefined}
+                    style={c.width ? { width: c.width } : undefined}
+                    aria-sort={on === 1 ? 'ascending' : on === -1 ? 'descending' : undefined}
+                  >
+                    {canSort ? (
+                      <button type="button" className="th-sort" onClick={() => clickSort(c.key)} title={on === 1 ? 'Sorted A→Z / low→high. Click for high→low' : on === -1 ? 'Sorted Z→A / high→low. Click to clear' : `Sort by ${c.label}`}>
+                        {c.label}<span className="th-arrow" aria-hidden="true">{on === 1 ? '▲' : on === -1 ? '▼' : '↕'}</span>
+                      </button>
+                    ) : c.label}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>

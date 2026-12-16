@@ -1148,3 +1148,12 @@ label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical
 .cd-flagbar.np-flags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
 .card-head .np-flags button.cd-fchip { padding: 3px 9px; font-size: 11.5px; white-space: nowrap; flex: none; }
 .card-head > .table-chips-row { flex: 1 0 100%; margin-top: 0; }
+
+/* Sortable column headers */
+.th-sort { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 4px; width: 100%; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; user-select: none; }
+th.sortable:hover { color: var(--text); }
+th.num .th-sort { justify-content: flex-end; }
+.th-arrow { font-size: 9px; opacity: 0; color: var(--text-3, var(--text-2)); transition: opacity .12s; }
+th.sortable:hover .th-arrow { opacity: .7; }
+th.sorted .th-arrow { opacity: 1; color: var(--accent); }
+.th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
