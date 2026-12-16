@@ -118,9 +118,11 @@ function scrollTo(id: string) {
 const isCancelled = (o: DrillOrder) => /cancel/i.test(o.cs_action ?? '');
 
 // How the not processed COD orders split by their confirmation status (from the latest call, or AiSensy).
+// An order confirmed both on AiSensy and by a CS call counts once, under AiSensy confirmed.
+const csConfirmed = (o: DrillOrder) => /^processed$/i.test((o.cs_action ?? '').trim());
 const NP_SPLIT: [string, (o: DrillOrder) => boolean, 'good' | 'warn' | 'neutral' | 'bad'][] = [
-  [CS_CONFIRMED, (o) => /^processed$/i.test((o.cs_action ?? '').trim()), 'good'],
-  [AISENSY_CONFIRMED, (o) => o.cs_action === AISENSY_CONFIRMED || (!(o.cs_action ?? '').trim() && !!o.aisensy), 'good'],
+  [CS_CONFIRMED, (o) => csConfirmed(o) && !o.aisensy, 'good'],
+  [AISENSY_CONFIRMED, (o) => o.cs_action === AISENSY_CONFIRMED || (!!o.aisensy && (csConfirmed(o) || !(o.cs_action ?? '').trim())), 'good'],
   ['Under review', (o) => /under\s*review/i.test(o.cs_action ?? ''), 'warn'],
   ['Not attempted', (o) => !(o.cs_action ?? '').trim() && !o.aisensy, 'neutral'],
 ];
