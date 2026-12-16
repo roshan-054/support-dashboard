@@ -35,7 +35,7 @@ export type DashboardData = {
     | 'orders' | 'processed' | 'not_processed' | 'prepaid' | 'pop' | 'pnp' | 'cod' | 'cod_processed' | 'codnp'
     | 'under_review' | 'cs_processed' | 'cs_cancel' | 'called_orders' | 'calls_on_date',
     number
-  > & { cod_cancelled?: number; cancelled?: number; cod_np_split?: number[] };
+  > & { cod_cancelled?: number; cancelled?: number; cod_np_split?: number[]; net_cod?: number; net_prepaid?: number };
   prepaid_daily: { date: string; total: number; processed: number }[];
   cod_daily: { date: string; cs_action: string | null; total: number; processed: number }[];
   prepaid_not_processed: OrderLine[];
