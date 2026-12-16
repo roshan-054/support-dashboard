@@ -386,10 +386,48 @@ var DashboardApp = function (config) {
     return v;
   }
 
+  // ---- Daily web-request budget -------------------------------------------------------------
+  // Google allows Apps Script a fixed number of web requests a day (UrlFetch: 20,000 on a free account). Every
+  // request is counted here (hourly buckets, last 24 h), and the timer slows down or skips optional work as the
+  // count grows, so the limit is never reached and the sync never stops. A hit limit pauses the timer briefly.
+  var fetchCount = 0;
+  function fetchUrl(url, options) {
+    fetchCount++;
+    try {
+      return UrlFetchApp.fetch(url, options);
+    } catch (e) {
+      if (/too many times|Bandwidth quota|quota/i.test(String(e && e.message))) props.setProperty('QUOTA_HIT_AT', String(Date.now()));
+      throw e;
+    }
+  }
+  function usageBuckets() {
+    try { return JSON.parse(props.getProperty('FETCH_USE') || '{}'); } catch (e) { return {}; }
+  }
+  function usage24() {
+    var b = usageBuckets(), h = Math.floor(Date.now() / 3600000), n = fetchCount;
+    Object.keys(b).forEach(function (k) { if (h - Number(k) < 24) n += Number(b[k]) || 0; });
+    return n;
+  }
+  function saveUsage() {
+    if (!fetchCount) return;
+    var b = usageBuckets(), h = Math.floor(Date.now() / 3600000), keep = {};
+    Object.keys(b).forEach(function (k) { if (h - Number(k) < 24) keep[k] = b[k]; });
+    keep[h] = (Number(keep[h]) || 0) + fetchCount;
+    fetchCount = 0;
+    try { props.setProperty('FETCH_USE', JSON.stringify(keep)); } catch (e) { /* ignore */ }
+  }
+  function fetchBudget() { return Number(props.getProperty('FETCH_BUDGET') || 18000); } // under the 20,000 limit
+  /** 0 = normal, 1 = over half the daily budget used (slower), 2 = over 80% (essentials only). */
+  function budgetLevel() {
+    var u = usage24() / fetchBudget();
+    return u >= 0.8 ? 2 : u >= 0.5 ? 1 : 0;
+  }
+  function every(level, normal, slow, essential) { return [normal, slow, essential][level]; }
+
   function http(url, options) {
     options = options || {};
     options.muteHttpExceptions = true;
-    var res = UrlFetchApp.fetch(url, options);
+    var res = fetchUrl(url, options);
     var code = res.getResponseCode();
     var text = res.getContentText();
     var json = null;
@@ -531,7 +569,7 @@ var DashboardApp = function (config) {
     var range = encodeURIComponent("'" + String(tab).replace(/'/g, "''") + "'");
     var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + sheetId + '/values/' + range +
       '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&majorDimension=ROWS';
-    var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+    var res = fetchUrl(url, { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
     if (res.getResponseCode() !== 200) {
       var msg = res.getContentText();
       try { msg = JSON.parse(msg).error.message; } catch (e) { /* keep text */ }
@@ -544,7 +582,7 @@ var DashboardApp = function (config) {
 
   /** The real tab name (tabs may carry stray spaces), found via the API when SpreadsheetApp can't open the file. */
   function tabNameApi(sheetId, tab) {
-    var res = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + sheetId + '?fields=sheets.properties.title',
+    var res = fetchUrl('https://sheets.googleapis.com/v4/spreadsheets/' + sheetId + '?fields=sheets.properties.title',
       { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
     if (res.getResponseCode() !== 200) return tab;
     var want = String(tab).trim().toLowerCase();
@@ -736,7 +774,7 @@ var DashboardApp = function (config) {
   var EXTRA_EVERY_MS = 10 * 60000;
   function syncSheets(force) {
     var out = {};
-    var extraDue = force || Date.now() - Number(props.getProperty('EXTRA_SYNC_AT') || 0) >= EXTRA_EVERY_MS;
+    var extraDue = force || Date.now() - Number(props.getProperty('EXTRA_SYNC_AT') || 0) >= every(budgetLevel(), EXTRA_EVERY_MS, 30 * 60000, 60 * 60000);
     if (extraDue) props.setProperty('EXTRA_SYNC_AT', String(Date.now()));
     (extraDue ? extraSources() : []).forEach(function (src) {
       try {
@@ -1366,12 +1404,12 @@ var DashboardApp = function (config) {
 
   /** New code on GitHub -> used from the next run (about a minute) instead of waiting for the loader's 10-minute cache.
    *  Uses the loader's own helpers (Code.gs is loaded in the same global scope) when they are there. */
-  function refreshCode() {
+  function refreshCode(gapMs) {
     var now = Date.now();
-    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < 290000) return 'checked recently';
+    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < (gapMs || 290000)) return 'checked recently';
     props.setProperty('CODE_CHECK_AT', String(now));
     var base = typeof REPO_RAW_ === 'string' ? REPO_RAW_ : 'https://raw.githubusercontent.com/roshan-054/support-dashboard/main/';
-    var r = UrlFetchApp.fetch(base + 'apps-script/app.js?t=' + now, { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
+    var r = fetchUrl(base + 'apps-script/app.js?t=' + now, { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
     if (r.getResponseCode() !== 200) return 'GitHub answered ' + r.getResponseCode();
     var code = r.getContentText();
     if (code.indexOf('order-dashboard-app') === -1 || code.indexOf('var DashboardApp') === -1) return 'incomplete file';
@@ -1397,42 +1435,54 @@ var DashboardApp = function (config) {
     if (!lock.tryLock(1000)) { props.setProperty('SYNC_PENDING', '1'); return 'queued (a sync is running)'; }
     var out = {}, started = Date.now();
     try {
+      // Google's daily limit was hit: wait 30 minutes before trying again (each try would fail and waste the run)
+      if (Date.now() - Number(props.getProperty('QUOTA_HIT_AT') || 0) < 30 * 60000) {
+        props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: { paused: 'Google daily web-request limit reached; trying again within 30 minutes' } }));
+        return 'paused (daily limit)';
+      }
+      var level = budgetLevel();
+      out.budget = usage24() + ' of ' + fetchBudget() + ' web requests in 24 h' + (level ? (level === 2 ? ' (essentials only)' : ' (slowed down)') : '');
       if (props.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {
         try { installTriggers(); } catch (e) { out.triggers = 'Error: ' + e.message; console.error(e); }
       }
       var now = Date.now();
       // database updates: at most every 5 minutes
-      if (now - Number(props.getProperty('LAST_MIGRATION_CHECK') || 0) > 5 * 60000) {
+      if (now - Number(props.getProperty('LAST_MIGRATION_CHECK') || 0) > every(level, 5, 15, 30) * 60000) {
         try { out.database = applyMigrations(); } catch (e) { out.database = 'Error: ' + e.message; console.error(e); }
         props.setProperty('LAST_MIGRATION_CHECK', String(now));
       }
-      try { out.code = refreshCode(); } catch (e) { out.code = 'Error: ' + e.message; }
+      try { out.code = refreshCode(every(level, 5, 15, 30) * 60000 - 10000); } catch (e) { out.code = 'Error: ' + e.message; }
       // after the database update that stops full rewrites (sync_prune exists), clean the tables once
       if (props.getProperty('MAINT_DONE') !== MAINT_VERSION && props.getProperty('PRUNE_OK') === '1') {
         try { out.maintenance = maintainDb(); } catch (e) { out.maintenance = 'Error: ' + e.message; }
       }
       // dashboard calls/complaints -> sheet: catch-up every 3 minutes (each check is a few web requests; the
       // dashboard asks for its own calls right away when they are logged)
-      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > 170000) {
+      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > every(level, 3, 6, 15) * 60000 - 10000) {
         out.calls = syncCallsNow();
         props.setProperty('CALLS_PUSH_AT', String(Date.now()));
       }
-      do {
-        props.deleteProperty('SYNC_PENDING');
-        out.sheets = syncSheets();
-      } while (props.getProperty('SYNC_PENDING') && Date.now() - started < 200000);
+      // sheet edits: every run normally; at most every 5 minutes when the budget is nearly used
+      if (level < 2 || Date.now() - Number(props.getProperty('SHEETS_AT') || 0) > 5 * 60000 - 10000) {
+        do {
+          props.deleteProperty('SYNC_PENDING');
+          out.sheets = syncSheets();
+        } while (props.getProperty('SYNC_PENDING') && Date.now() - started < 200000);
+        props.setProperty('SHEETS_AT', String(Date.now()));
+      }
       // Shopify: at most once a minute (edits in the sheets can fire many runs)
-      if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > 60000) {
+      if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > every(level, 1, 5, 15) * 60000 - 10000) {
         try { out.shopify = syncShopify(Math.max(30000, 280000 - (Date.now() - started))); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
-        var left = 300000 - (Date.now() - started);
+        // the fill-ins and one-time back-fills are optional: only while under half the daily budget
+        var left = level ? 0 : 300000 - (Date.now() - started);
         if (left > 60000) {
           try { out.returnOrders = fillReturnOrders(left - 45000); } catch (e) { out.returnOrders = 'Error: ' + e.message; console.error(e); }
-          left = 300000 - (Date.now() - started);
+          left = level ? 0 : 300000 - (Date.now() - started);
         }
         if (left > 60000) {
           try { out.addresses = backfillAddresses(left - 45000); } catch (e) { out.addresses = 'Error: ' + e.message; console.error(e); }
         }
-        left = 300000 - (Date.now() - started);
+        left = level ? 0 : 300000 - (Date.now() - started);
         if (left > 60000) {
           try { out.coupons = backfillCoupons(left - 45000); } catch (e) { out.coupons = 'Error: ' + e.message; console.error(e); }
         }
@@ -1440,10 +1490,10 @@ var DashboardApp = function (config) {
       }
       props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: out }));
       // heartbeat every 2 minutes, settings copy every 5 minutes: both cost web requests on every run
-      if (Date.now() - Number(props.getProperty('HEARTBEAT_AT') || 0) > 115000) {
+      if (Date.now() - Number(props.getProperty('HEARTBEAT_AT') || 0) > every(level, 2, 5, 10) * 60000 - 5000) {
         try { setState('heartbeat', { message: 'ok' }); props.setProperty('HEARTBEAT_AT', String(Date.now())); } catch (e) { /* table may be missing on the very first run */ }
       }
-      if (Date.now() - Number(props.getProperty('SETTINGS_AT') || 0) > 5 * 60000) {
+      if (Date.now() - Number(props.getProperty('SETTINGS_AT') || 0) > every(level, 5, 10, 20) * 60000 - 10000) {
         publishSettings();
         props.setProperty('SETTINGS_AT', String(Date.now()));
       }
@@ -1451,6 +1501,7 @@ var DashboardApp = function (config) {
       try { allowResetLinks(); } catch (e) { console.error('Password reset links: ' + e.message); }
       return out;
     } finally {
+      saveUsage();
       lock.releaseLock();
     }
   }
@@ -1652,7 +1703,8 @@ var DashboardApp = function (config) {
       lastRun: lastRun ? JSON.parse(lastRun) : null,
       queue: { pending: !!props.getProperty('SYNC_PENDING') },
       compare: JSON.parse(props.getProperty('LAST_COMPARE') || 'null'),
-      script: { version: config.version || '', loadedAt: config.loadedAt || '' }
+      script: { version: config.version || '', loadedAt: config.loadedAt || '' },
+      budget: { used: usage24(), limit: fetchBudget(), level: budgetLevel(), pausedAt: props.getProperty('QUOTA_HIT_AT') || '' }
     };
   }
 
@@ -1871,7 +1923,8 @@ var DashboardApp = function (config) {
     } catch (err) {
       out = { ok: false, error: String(err && err.message || err) };
     }
-    try { refreshCode(); } catch (x) { /* the next run tries again */ }
+    try { refreshCode(every(budgetLevel(), 5, 15, 30) * 60000 - 10000); } catch (x) { /* the next run tries again */ }
+    saveUsage();
     return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
   }
 
