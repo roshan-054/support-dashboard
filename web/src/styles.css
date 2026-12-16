@@ -1139,3 +1139,12 @@ label.conf-select.cd-daypick { display: inline-flex; margin-right: 6px; vertical
 .op-st-l + .tag, .op-st-l + .muted { margin-right: 10px; }
 .op-calls .tag { margin-right: 2px; }
 .cd-remark.wh { color: #b45309; }
+
+/* Not processed lists: dropdowns on one line, customer chips on one tidy line below */
+.np-filters { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.np-selects { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.np-selects > label { flex: 0 1 auto; min-width: 0; }
+.np-selects select { max-width: 170px; }
+.cd-flagbar.np-flags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
+.card-head .np-flags button.cd-fchip { padding: 3px 9px; font-size: 11.5px; white-space: nowrap; flex: none; }
+.card-head > .table-chips-row { flex: 1 0 100%; margin-top: 0; }

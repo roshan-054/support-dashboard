@@ -34,6 +34,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   filterNote?: ReactNode;
   /** Quick filter chips shown under the title. */
   chips?: ReactNode;
+  /** Put the chips on their own full-width line under the title and tools (for wider filter bars). */
+  chipsBelow?: boolean;
   rowClass?: (row: T) => string | undefined;
   footNote?: ReactNode;
   /** Open straight in full screen (drill-down lists); onClose runs when it is closed. */
@@ -128,7 +130,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           <h2>{props.title}</h2>
           {props.subtitle ? <p className="sub">{props.subtitle}</p> : null}
           {props.filterNote ? <div className="filter-note">{props.filterNote}</div> : clickable && props.clickHint ? <p className="sub hint">{props.clickHint}</p> : null}
-          {props.chips ? <div className="table-chips">{props.chips}</div> : null}
+          {props.chips && !props.chipsBelow ? <div className="table-chips">{props.chips}</div> : null}
         </div>
         <div className="card-tools">
           {props.search ? (
@@ -152,6 +154,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
             <Icon name={full ? 'shrink' : 'expand'} size={16} />
           </button>
         </div>
+        {props.chips && props.chipsBelow ? <div className="table-chips table-chips-row">{props.chips}</div> : null}
       </header>
       <div className="table-wrap" ref={wrapRef}>
         <table>

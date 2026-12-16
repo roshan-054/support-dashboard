@@ -56,8 +56,7 @@ function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
   const out = onDay.filter((r) => test(r, f.flag));
   const days = new Map<string, number>();
   for (const r of rows) days.set(r.order_date, (days.get(r.order_date) ?? 0) + 1);
-  const chips = (
-    <>
+  const select = (
       <label className="conf-select">
         <span>Order date</span>
         <select value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })}>
@@ -65,16 +64,17 @@ function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
           {[...days.keys()].sort().reverse().map((d) => <option key={d} value={d}>{fmtDate(d)} ({days.get(d)})</option>)}
         </select>
       </label>
-      <span className="cd-flagbar" role="group" aria-label="Customer filters">
-        {([['all', 'Everyone'], ['repeat', '↻ Repeat customers'], ['suspicious', '⚠ Suspicious'], ['badaddr', '! Bad address'], ['remark', '✎ Warehouse remark']] as [LFlag, string][]).map(([k, label]) => (
+  );
+  const flags = (
+      <span className="cd-flagbar np-flags" role="group" aria-label="Customer filters">
+        {([['all', 'Everyone'], ['repeat', '↻ Repeat'], ['suspicious', '⚠ Suspicious'], ['badaddr', '! Bad address'], ['remark', '✎ Warehouse remark']] as [LFlag, string][]).map(([k, label]) => (
           <button key={k} className={`chip cd-fchip cd-f-${k}${f.flag === k ? ' on' : ''}`} onClick={() => setF({ ...f, flag: k })}>
             {label}<span className="cd-fn">{k === 'all' || k === 'remark' || facts.ready ? onDay.filter((r) => test(r, k)).length : '…'}</span>
           </button>
         ))}
       </span>
-    </>
   );
-  return { rows: out, chips, key: `${f.day}|${f.flag}`, active: !!f.day || f.flag !== 'all' };
+  return { rows: out, select, flags, key: `${f.day}|${f.flag}`, active: !!f.day || f.flag !== 'all' };
 }
 
 function RemarkCount({ rows }: { rows: { wh_remark?: string | null }[] }) {
@@ -386,7 +386,8 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           subtitle="Cancelled orders are left out."
           filterNote={prepPick ? <FilterNote pick={prepPick} onClear={() => setPrepPick(null)} /> : undefined}
           rows={prepRows}
-          chips={<><ConfChips rows={prepPicked} value={prepConf} onChange={setPrepConf} />{prepF.chips}</>}
+          chipsBelow
+          chips={<div className="np-filters"><div className="np-selects"><ConfChips rows={prepPicked} value={prepConf} onChange={setPrepConf} />{prepF.select}</div>{prepF.flags}</div>}
           rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
           footNote={<RemarkCount rows={prepRows} />}
           cols={orderCols(false)}
@@ -402,7 +403,8 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           subtitle={keepCancelled ? undefined : 'Cancelled orders are left out (see Cancelled on the COD card).'}
           filterNote={codPick ? <FilterNote pick={codPick} onClear={() => setCodPick(null)} /> : undefined}
           rows={codRows}
-          chips={<><ConfChips rows={codPicked} value={codConf} onChange={setCodConf} />{codF.chips}</>}
+          chipsBelow
+          chips={<div className="np-filters"><div className="np-selects"><ConfChips rows={codPicked} value={codConf} onChange={setCodConf} />{codF.select}</div>{codF.flags}</div>}
           rowClass={(r) => (r.wh_remark ? 'has-remark' : undefined)}
           footNote={<RemarkCount rows={codRows} />}
           cols={orderCols(true)}
