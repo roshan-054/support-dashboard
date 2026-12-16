@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { db } from './api';
 
 /** The lists in the Log call form. Defaults copy the call sheet's dropdowns; admins change them in Settings > Make calls. */
-export type CallOptions = { callers: string[]; actions: string[]; reasons: string[]; responses: string[]; attempts: string[]; statuses: string[]; platforms: string[] };
+export type CallOptions = {
+  callers: string[]; actions: string[]; reasons: string[]; responses: string[]; attempts: string[]; statuses: string[]; platforms: string[];
+  /** Complaints: the types and the common issue tags (Settings > Complaints). */
+  ctypes: string[]; issues: string[];
+};
 
 export const DEFAULT_CALL_OPTIONS: CallOptions = {
   callers: ['Prince', 'Vishal', 'Shivansh', 'Anjali', 'Bhoomi'],
@@ -13,6 +17,8 @@ export const DEFAULT_CALL_OPTIONS: CallOptions = {
   attempts: ['Call Attempt 1', 'Call Attempt 2', 'Call Attempt 3', 'Call Attempt 0'],
   statuses: ['Done', 'In Progress', 'Not Done'],
   platforms: ['Website', 'Shiprocket', 'E-kart', 'Amozon shipping'],
+  ctypes: ['Damaged product', 'Wrong product', 'Missing item', 'Quality issue', 'Delivery delay', 'Not delivered', 'Refund / return', 'Payment issue', 'Other'],
+  issues: ['Size / length', 'Damaged / broken', 'Wrong product', 'Missing item', 'Colour / design different', 'Poor quality', 'Late delivery', 'Other'],
 };
 
 /** Labels for Settings, in the order the form shows them. */
@@ -24,6 +30,12 @@ export const CALL_OPTION_LABELS: [keyof CallOptions, string, string][] = [
   ['attempts', 'Call attempt', ''],
   ['statuses', 'Status', 'The first one is picked by default.'],
   ['platforms', 'Platform', 'The first one is picked by default.'],
+];
+
+/** Labels for Settings > Complaints. */
+export const COMPLAINT_OPTION_LABELS: [keyof CallOptions, string, string][] = [
+  ['issues', 'Common issue tags', 'Short tags support picks for each complaint, e.g. Size / length. Common issues and Top issue count by these. The full complaint goes in the details box.'],
+  ['ctypes', 'Complaint type', 'Buttons in the Add complaint form.'],
 ];
 
 const clean = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim()).filter(Boolean))] : []);

@@ -53,6 +53,7 @@ const PAGES: Page[] = [
   { id: 'users', label: 'Users', icon: 'users', group: 'Settings', section: 'users' },
   { id: 'database', label: 'Database', icon: 'db', group: 'Settings', section: 'database' },
   { id: 'callsettings', label: 'Make calls', icon: 'phone', group: 'Settings', section: 'calls' },
+  { id: 'complaintsettings', label: 'Complaints', icon: 'alert', group: 'Settings', section: 'complaints' },
   { id: 'branding', label: 'Branding', icon: 'brush', group: 'Settings', section: 'branding' },
   { id: 'connection', label: 'Team link', icon: 'link', group: 'Settings', section: 'connection' },
 ];

@@ -5,9 +5,8 @@ import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { productName, useMasterNames } from '../components/OrderTags';
 import { CopyButton, OrderPanel } from '../components/OrderPanel';
+import { useCallOptions } from '../callOptions';
 
-// Complaint types support picks from when adding a complaint.
-const TYPES = ['Damaged product', 'Wrong product', 'Missing item', 'Quality issue', 'Delivery delay', 'Not delivered', 'Refund / return', 'Payment issue', 'Other'];
 
 type Item = { sku: string | null; title: string | null; qty: number };
 export type Complaint = {
@@ -50,16 +49,13 @@ function productOptions(master: Map<string, string>, items: Item[] | null | unde
 }
 const same = (a?: string | null, b?: string | null) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
 
-/** Pick the product and the issue (e.g. Janeu / Length). Issues already used for that product are offered first. */
-function IssuePicker({ options, known, product, issue, onProduct, onIssue }: {
-  options: string[]; known: Complaint[]; product: string; issue: string; onProduct: (p: string) => void; onIssue: (i: string) => void;
+/** Pick the product and the issue tag (from Settings > Complaints), e.g. Janeu / Size / length. */
+function IssuePicker({ options, tags, product, issue, onProduct, onIssue }: {
+  options: string[]; tags: string[]; product: string; issue: string; onProduct: (p: string) => void; onIssue: (i: string) => void;
 }) {
   const [other, setOther] = useState(!!product && !options.some((o) => same(o, product)));
-  const issues = useMemo(() => {
-    const n = new Map<string, number>();
-    known.filter((c) => c.issue && same(c.product, product)).forEach((c) => n.set(c.issue!, (n.get(c.issue!) ?? 0) + 1));
-    return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
-  }, [known, product]);
+  // a tag saved before the list existed (or since renamed) stays pickable until it's changed
+  const list = issue && !tags.some((t) => same(t, issue)) ? [...tags, issue] : tags;
   return (
     <>
       <div className="cp-label">Product</div>
@@ -70,15 +66,12 @@ function IssuePicker({ options, known, product, issue, onProduct, onIssue }: {
         <button type="button" className={`chip${other ? ' on' : ''}`} onClick={() => { setOther(true); onProduct(''); }}>Other product</button>
       </div>
       {other ? <input className="cp-input" value={product} onChange={(e) => onProduct(e.target.value)} placeholder="Product name" aria-label="Product name" /> : null}
-      <div className="cp-label">Issue <span className="muted">· the common problem, e.g. Length, Colour, Size</span></div>
-      {issues.length ? (
-        <div className="cp-types" role="radiogroup" aria-label="Issue">
-          {issues.map((i) => (
-            <button key={i} type="button" role="radio" aria-checked={same(issue, i)} className={`chip${same(issue, i) ? ' on' : ''}`} onClick={() => onIssue(i)}>{i}</button>
-          ))}
-        </div>
-      ) : null}
-      <input className="cp-input" value={issue} onChange={(e) => onIssue(e.target.value)} placeholder={issues.length ? 'Or type a new issue' : 'Type the issue, e.g. Length'} aria-label="Issue" />
+      <div className="cp-label">Common issue <span className="muted">· the tag used to count complaints. Edit the list in Settings › Complaints.</span></div>
+      <div className="cp-types" role="radiogroup" aria-label="Common issue">
+        {list.map((i) => (
+          <button key={i} type="button" role="radio" aria-checked={same(issue, i)} className={`chip cp-tag${same(issue, i) ? ' on' : ''}`} title={i} onClick={() => onIssue(same(issue, i) ? '' : i)}>{i}</button>
+        ))}
+      </div>
     </>
   );
 }
@@ -161,9 +154,10 @@ function useEscape(onClose: () => void) {
 }
 
 /** The new-complaint form: order details fill in by themselves, support picks a type and writes what happened. */
-function NewComplaint({ hit, known, onClose, onSaved }: { hit: Hit; known: Complaint[]; onClose: () => void; onSaved: (c: Complaint) => void }) {
+function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void; onSaved: (c: Complaint) => void }) {
   useEscape(onClose);
   const master = useMasterNames();
+  const opts = useCallOptions();
   const [o, setO] = useState<OrderInfo | null>(null);
   const [st, setSt] = useState<Status | null>(null);
   const [fetching, setFetching] = useState(true);
@@ -236,14 +230,14 @@ function NewComplaint({ hit, known, onClose, onSaved }: { hit: Hit; known: Compl
           </section>
           <section className="op-sec">
             <h4>Complaint</h4>
-            <IssuePicker options={options} known={known} product={product} issue={issue} onProduct={setProduct} onIssue={setIssue} />
+            <IssuePicker options={options} tags={opts.issues} product={product} issue={issue} onProduct={setProduct} onIssue={setIssue} />
             <div className="cp-label">Complaint type</div>
             <div className="cp-types" role="radiogroup" aria-label="Complaint type">
-              {TYPES.map((t) => (
+              {opts.ctypes.map((t) => (
                 <button key={t} type="button" role="radio" aria-checked={type === t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>{t}</button>
               ))}
             </div>
-            <textarea className="cp-text" rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="What did the customer say? (optional)" />
+            <textarea className="cp-text" rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="Details: what did the customer say? (optional)" />
             {err ? <p className="error">{err}</p> : null}
           </section>
         </div>
@@ -294,40 +288,54 @@ function Resolve({ c, onClose, onDone }: { c: Complaint; onClose: () => void; on
   );
 }
 
-/** Set or change the product and issue of a complaint. */
-function EditIssue({ c, known, onClose, onDone }: { c: Complaint; known: Complaint[]; onClose: () => void; onDone: (c: Complaint) => void }) {
+/** Edit a complaint: type, product, issue tag and details. */
+function EditComplaint({ c, onClose, onDone }: { c: Complaint; onClose: () => void; onDone: (c: Complaint) => void }) {
   useEscape(onClose);
   const master = useMasterNames();
+  const opts = useCallOptions();
+  const [type, setType] = useState(c.category);
   const [product, setProduct] = useState(c.product ?? '');
   const [issue, setIssue] = useState(c.issue ?? '');
+  const [details, setDetails] = useState(c.details ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const types = opts.ctypes.includes(c.category) ? opts.ctypes : [...opts.ctypes, c.category];
   async function go() {
+    if (!type) { setErr('Choose the complaint type.'); return; }
     setBusy(true);
-    const { data, error } = await db().rpc('set_complaint_issue', { p_id: c.id, p_product: product, p_issue: issue });
+    const { data, error } = await db().rpc('edit_complaint', { p_id: c.id, p_category: type, p_details: details, p_product: product, p_issue: issue });
     setBusy(false);
-    if (error) { setErr(error.message); return; }
+    if (error) { setErr(/edit_complaint/.test(error.message) ? 'The database update for editing complaints is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
     pushToSheet();
     onDone(data as Complaint);
   }
   return (
     <>
       <div className="card-backdrop light" onClick={onClose} />
-      <section className="card order-panel cp-dialog cp-small" role="dialog" aria-modal="true" aria-label="Product and issue">
+      <section className="card order-panel cp-dialog" role="dialog" aria-modal="true" aria-label="Edit complaint">
         <header className="op-head">
           <div>
-            <div className="op-id">Product and issue · {c.order_name}</div>
-            <div className="op-sub">{c.category}{c.customer_name ? ` · ${c.customer_name}` : ''}</div>
+            <div className="op-id">Edit complaint · {c.order_name}</div>
+            <div className="op-sub">{[c.customer_name, `added ${fmtDate(c.created_at.slice(0, 10))}`, c.created_by_name].filter(Boolean).join(' · ')}</div>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
         </header>
         <div className="op-body">
-          <IssuePicker options={productOptions(master, c.items, c.skus)} known={known} product={product} issue={issue} onProduct={setProduct} onIssue={setIssue} />
-          {err ? <p className="error">{err}</p> : null}
+          <section className="op-sec">
+            <IssuePicker options={productOptions(master, c.items, c.skus)} tags={opts.issues} product={product} issue={issue} onProduct={setProduct} onIssue={setIssue} />
+            <div className="cp-label">Complaint type</div>
+            <div className="cp-types" role="radiogroup" aria-label="Complaint type">
+              {types.map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={type === t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>{t}</button>
+              ))}
+            </div>
+            <textarea className="cp-text" rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="Details: what did the customer say? (optional)" />
+            {err ? <p className="error">{err}</p> : null}
+          </section>
         </div>
         <footer className="op-foot">
           <button onClick={onClose}>Cancel</button>
-          <button className="primary cd-save" disabled={busy} onClick={go}>{busy ? 'Saving…' : 'Save'}</button>
+          <button className="primary cd-save" disabled={busy} onClick={go}>{busy ? 'Saving…' : 'Save changes'}</button>
         </footer>
       </section>
     </>
@@ -476,14 +484,14 @@ export function Complaints({ data }: { data: DashboardData }) {
     { key: 'category', label: 'Complaint', render: (r) => (
       <>
         <span className="cp-cat"><span className="tag tag-warn">{r.category}</span>
-          <button className="cp-issue" onClick={() => setEditing(r)} title="Set product and issue">{r.product || r.issue ? [r.product, r.issue].filter(Boolean).join(' · ') : '+ Product / issue'}</button>
+          <button className="cp-issue" onClick={() => setEditing(r)} title="Edit complaint">{r.product || r.issue ? [r.product, r.issue].filter(Boolean).join(' · ') : '+ Product / issue'}</button>
         </span>
         {r.details ? <div className="sub cd-remark" title={r.details}>{r.details}</div> : null}
       </>), csv: (r) => [r.product, r.issue, r.category, r.details].filter(Boolean).join(' | ') },
 
     { key: 'status', label: 'Status', render: (r) => (r.status === 'resolved'
-      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
-      : <><span className="cp-st"><span className="tag tag-bad">Not resolved</span><button className="cd-log" onClick={() => setResolving(r)}><Icon name="check" size={12} /> Resolve</button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span><div className="sub">{openFor(r.created_at)}</div></>), csv: (r) => (r.status === 'resolved' ? `Resolved: ${r.resolution ?? ''}` : 'Not resolved') },
+      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button><button className="icon-btn cp-edit" onClick={() => setEditing(r)} aria-label="Edit complaint" title="Edit complaint"><Icon name="edit" size={13} /></button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
+      : <><span className="cp-st"><span className="tag tag-bad">Not resolved</span><button className="cd-log" onClick={() => setResolving(r)}><Icon name="check" size={12} /> Resolve</button><button className="icon-btn cp-edit" onClick={() => setEditing(r)} aria-label="Edit complaint" title="Edit complaint"><Icon name="edit" size={13} /></button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span><div className="sub">{openFor(r.created_at)}</div></>), csv: (r) => (r.status === 'resolved' ? `Resolved: ${r.resolution ?? ''}` : 'Not resolved') },
   ];
 
   return (
@@ -568,10 +576,10 @@ export function Complaints({ data }: { data: DashboardData }) {
         ) : undefined}
         empty={list === null ? 'Loading complaints…' : tab === 'open' ? 'No open complaints.' : 'No complaints in this date range.'}
       />
-      {picked ? <NewComplaint hit={picked} known={all} onClose={() => setPicked(null)} onSaved={(c) => { upsert(c); setPicked(null); setTab('open'); setNote(`Complaint added for ${c.order_name}.`); }} /> : null}
+      {picked ? <NewComplaint hit={picked} onClose={() => setPicked(null)} onSaved={(c) => { upsert(c); setPicked(null); setTab('open'); setNote(`Complaint added for ${c.order_name}.`); }} /> : null}
       {resolving ? <Resolve c={resolving} onClose={() => setResolving(null)} onDone={(c) => { upsert(c); setResolving(null); setNote(`${c.order_name}: complaint resolved.`); }} /> : null}
       {removing ? <ConfirmRemove c={removing} onClose={() => setRemoving(null)} onYes={() => { const c = removing; setRemoving(null); remove(c, true); }} /> : null}
-      {editing ? <EditIssue c={editing} known={all} onClose={() => setEditing(null)} onDone={(c) => { upsert(c); setEditing(null); }} /> : null}
+      {editing ? <EditComplaint c={editing} onClose={() => setEditing(null)} onDone={(c) => { upsert(c); setEditing(null); }} /> : null}
       {panel ? <OrderPanel orderKey={panel} onClose={() => setPanel(null)} onOpenOrder={setPanel} /> : null}
     </>
   );

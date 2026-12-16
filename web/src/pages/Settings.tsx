@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CALL_OPTION_LABELS, DEFAULT_CALL_OPTIONS, loadCallOptions, withDefaults, type CallOptions } from '../callOptions';
+import { CALL_OPTION_LABELS, COMPLAINT_OPTION_LABELS, DEFAULT_CALL_OPTIONS, loadCallOptions, withDefaults, type CallOptions } from '../callOptions';
 import { admin, connection, db, setWebAppUrl, type Role, type Staff } from '../api';
 import { isWebAppUrl, saveConnection, teamLink } from '../config';
 import { fmtWhen } from '../lib';
@@ -109,7 +109,7 @@ function cacheStatus(s: Status) {
   try { localStorage.setItem(STATUS_KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
 }
 
-export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database' | 'branding' | 'calls';
+export type SettingsSection = 'sync' | 'connection' | 'sheets' | 'shopify' | 'users' | 'database' | 'branding' | 'calls' | 'complaints';
 
 export function Settings({ section, sync, onChanged }: { section: SettingsSection; sync: SyncInfo; onChanged: () => void }) {
   const conn = connection();
@@ -140,7 +140,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
     }
   }, [section, setStatus]);
 
-  const needsStatus = section !== 'connection' && section !== 'users' && section !== 'branding' && section !== 'calls';
+  const needsStatus = section !== 'connection' && section !== 'users' && section !== 'branding' && section !== 'calls' && section !== 'complaints';
   // Settings come straight from the database (Apps Script copies them there after every sync and change).
   // Apps Script is asked only when the database has no copy yet (first run after this update).
   useEffect(() => {
@@ -262,6 +262,15 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
       {section === 'users' ? <Users /> : null}
       {section === 'branding' ? <Branding /> : null}
       {section === 'calls' ? <CallSettings /> : null}
+      {section === 'complaints' ? (
+        <CallSettings
+          key="complaints"
+          labels={COMPLAINT_OPTION_LABELS}
+          title="Complaints"
+          sub="The choices in the Add complaint form. One per line: add a line to add a choice, delete it to remove, edit it to rename. An empty list goes back to the default list. Past complaints keep the tag they were saved with until you edit them."
+          done="Saved. The complaint form uses the new lists the next time it opens."
+        />
+      ) : null}
       {section === 'sheets' ? <Sheets status={status} onSaved={setStatus} sync={sync} /> : null}
       {status ? (
         <>
@@ -794,39 +803,46 @@ function Branding() {
 }
 
 /** Settings > Make calls: the lists in the Log call form, one item per line. */
-function CallSettings() {
+function CallSettings({ labels = CALL_OPTION_LABELS, title = 'Make calls', done = 'Saved. The Log call form uses the new lists the next time it opens.',
+  sub = "The choices in the Log call form. One per line: add a line to add a choice, delete it to remove, edit it to rename. An empty list goes back to the call sheet's own list. Past calls keep the name they were saved with." }: {
+  labels?: [keyof CallOptions, string, string][]; title?: string; sub?: string; done?: string;
+}) {
   const [draft, setDraft] = useState<Record<keyof CallOptions, string> | null>(null);
   const [saved, setSaved] = useState('');
   const a = useAction();
-  const toText = (o: CallOptions) => Object.fromEntries(CALL_OPTION_LABELS.map(([k]) => [k, o[k].join('\n')])) as Record<keyof CallOptions, string>;
+  const toText = (o: CallOptions) => Object.fromEntries(labels.map(([k]) => [k, o[k].join('\n')])) as Record<keyof CallOptions, string>;
   useEffect(() => {
     loadCallOptions().then((r) => { const t = toText(r.options); setDraft(t); setSaved(JSON.stringify(t)); }, () => setDraft(toText(DEFAULT_CALL_OPTIONS)));
   }, []);
   async function save() {
     if (!draft) return;
-    const data = Object.fromEntries(CALL_OPTION_LABELS.map(([k]) => [k, draft[k].split('\n').map((x) => x.trim()).filter(Boolean)]));
+    const mine = Object.fromEntries(labels.map(([k]) => [k, draft[k].split('\n').map((x) => x.trim()).filter(Boolean)]));
     await a.run('save', async () => {
+      // keep the other lists saved in the same row (Make calls and Complaints share it)
+      const cur = await db().from('call_settings').select('data').eq('id', 1).maybeSingle();
+      if (cur.error) throw new Error(cur.error.message);
+      const data = { ...((cur.data as { data?: Record<string, unknown> } | null)?.data ?? {}), ...mine };
       const { error } = await db().from('call_settings').upsert({ id: 1, data, updated_at: new Date().toISOString() });
       if (error) {
         if (/call_settings/.test(error.message) && /does not exist|schema cache/.test(error.message)) throw new Error('The database update for these lists is not applied yet. It is applied by itself within about 10 minutes.');
         throw new Error(error.message);
       }
-      const t = toText(withDefaults(data));
+      const t = toText(withDefaults(data as Partial<CallOptions>));
       setDraft(t);
       setSaved(JSON.stringify(t));
-    }, () => 'Saved. The Log call form uses the new lists the next time it opens.');
+    }, () => done);
   }
   return (
     <section className="card">
       <header className="card-head">
         <div>
-          <h2>Make calls</h2>
-          <p className="sub">The choices in the Log call form. One per line: add a line to add a choice, delete it to remove, edit it to rename. An empty list goes back to the call sheet's own list. Past calls keep the name they were saved with.</p>
+          <h2>{title}</h2>
+          <p className="sub">{sub}</p>
         </div>
       </header>
       {draft ? (
         <div className="call-lists">
-          {CALL_OPTION_LABELS.map(([k, label, hint]) => (
+          {labels.map(([k, label, hint]) => (
             <label key={k}>
               {label}
               <textarea rows={Math.min(12, Math.max(4, draft[k].split('\n').length + 1))} value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
