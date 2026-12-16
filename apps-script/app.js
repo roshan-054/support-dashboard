@@ -553,6 +553,10 @@ var DashboardApp = function (config) {
     return hit || tab;
   }
 
+  function md5(text) {
+    return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text));
+  }
+
   function syncSource(src) {
     var sheetId = props.getProperty(src.sheetProp);
     if (!sheetId) return 'skipped (sheet link not set)';
@@ -594,15 +598,30 @@ var DashboardApp = function (config) {
     }
 
     var syncId = String(Date.now());
+    // Only the parts of the sheet that changed are sent (an edit used to resend all ~10 blocks of 1000 rows, which
+    // used up Google's daily web-request quota). Needs delete-by-row-number (PRUNE_OK); before that, send all.
+    var pruneOk = props.getProperty('PRUNE_OK') === '1';
+    var oldParts = {};
+    try { oldParts = JSON.parse(props.getProperty('PARTS_' + src.table) || '{}'); } catch (e) { oldParts = {}; }
+    var parts = {};
     for (var i = 0; i < rows.length; i += CHUNK) {
-      var chunk = rows.slice(i, i + CHUNK).map(function (r) { r.sync_id = syncId; return r; });
+      var part = rows.slice(i, i + CHUNK);
+      var ph = md5(JSON.stringify(part));
+      parts[i / CHUNK] = ph;
+      if (pruneOk && oldParts[i / CHUNK] === ph) continue;
+      var chunk = part.map(function (r) { r.sync_id = syncId; return r; });
       rest('post', src.table + '?on_conflict=row_num', chunk, 'resolution=merge-duplicates,return=minimal');
     }
-    // rows deleted or emptied in the sheet
-    if (!pruneRows(src.table, rows, null)) {
-      rest('delete', src.table + '?sync_id=neq.' + syncId);
-      rest('delete', src.table + '?sync_id=is.null');
+    // rows deleted or emptied in the sheet: only when the set of rows changed
+    var keysHash = md5(JSON.stringify(rows.map(function (r) { return r.row_num; })));
+    if (!pruneOk || props.getProperty('KEYS_' + src.table) !== keysHash) {
+      if (!pruneRows(src.table, rows, null)) {
+        rest('delete', src.table + '?sync_id=neq.' + syncId);
+        rest('delete', src.table + '?sync_id=is.null');
+      }
     }
+    props.setProperty('PARTS_' + src.table, JSON.stringify(parts));
+    props.setProperty('KEYS_' + src.table, keysHash);
     setState('sheet:' + src.table, { rows: rows.length, message: 'ok' });
     props.setProperty('HASH_' + src.table, hash);
     props.deleteProperty('ERR_' + src.table);
@@ -999,8 +1018,11 @@ var DashboardApp = function (config) {
       if (rows.length) rest('post', 'orders?on_conflict=order_key', rows, 'resolution=merge-duplicates,return=minimal');
       done += rows.length;
     }
-    if (done >= todo.length || todo.length === 0) props.setProperty('RETURNS_FILL_AT', String(Date.now()));
-    var retMsg = todo.length ? done + ' of ' + todo.length + ' returned orders updated' : 'ok';
+    // checked every 30 minutes even when some orders can't be found in Shopify (retrying them every minute used up
+    // the daily web-request quota: about 20 requests a run)
+    props.setProperty('RETURNS_FILL_AT', String(Date.now()));
+    var notFound = todo.length - done;
+    var retMsg = !todo.length ? 'ok' : notFound > 0 ? (done ? done + ' updated · ' : '') + notFound + ' not found in Shopify' : done + ' returned orders updated';
     if (done || props.getProperty('RETURNS_MSG') !== retMsg) { // nothing new: no write (each write wakes every open page)
       setState('shopify:returns', { rows: done, message: retMsg });
       props.setProperty('RETURNS_MSG', retMsg);
@@ -1015,7 +1037,13 @@ var DashboardApp = function (config) {
     var withEmail = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1' && emailReady();
     var doneKey = withEmail ? 'BACKFILL_V4_DONE' : withAddr === 'line' ? 'BACKFILL_V3_DONE' : 'BACKFILL_V2_DONE';
     var stateKey = withEmail ? 'shopify:backfill4' : withAddr === 'line' ? 'shopify:backfill3' : 'shopify:backfill';
-    if ((!withAddr && !withItems) || props.getProperty(doneKey) === '1') return 'not needed';
+    if ((!withAddr && !withItems) || props.getProperty(doneKey) === '1') {
+      // the street-address run was replaced by the 60-day customer run: clear its old "in progress" label once
+      if (doneKey === 'BACKFILL_V4_DONE' && props.getProperty('BF3_LABEL_FIXED') !== '1') {
+        try { setState('shopify:backfill3', { message: 'done (covered by the customer email run)' }); props.setProperty('BF3_LABEL_FIXED', '1'); } catch (e) { /* next run */ }
+      }
+      return 'not needed';
+    }
     var started = Date.now();
     var includeCustomer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1';
     var query = 'query($q: String!, $after: String) { orders(first: ' + (withItems ? 50 : 250) + ', after: $after, query: $q, sortKey: CREATED_AT) {' +
@@ -1340,7 +1368,7 @@ var DashboardApp = function (config) {
    *  Uses the loader's own helpers (Code.gs is loaded in the same global scope) when they are there. */
   function refreshCode() {
     var now = Date.now();
-    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < 110000) return 'checked recently';
+    if (now - Number(props.getProperty('CODE_CHECK_AT') || 0) < 290000) return 'checked recently';
     props.setProperty('CODE_CHECK_AT', String(now));
     var base = typeof REPO_RAW_ === 'string' ? REPO_RAW_ : 'https://raw.githubusercontent.com/roshan-054/support-dashboard/main/';
     var r = UrlFetchApp.fetch(base + 'apps-script/app.js?t=' + now, { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
@@ -1383,8 +1411,9 @@ var DashboardApp = function (config) {
       if (props.getProperty('MAINT_DONE') !== MAINT_VERSION && props.getProperty('PRUNE_OK') === '1') {
         try { out.maintenance = maintainDb(); } catch (e) { out.maintenance = 'Error: ' + e.message; }
       }
-      // dashboard calls/complaints -> sheet: at most every 30 s (each check is a few web requests)
-      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > 30000) {
+      // dashboard calls/complaints -> sheet: catch-up every 3 minutes (each check is a few web requests; the
+      // dashboard asks for its own calls right away when they are logged)
+      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > 170000) {
         out.calls = syncCallsNow();
         props.setProperty('CALLS_PUSH_AT', String(Date.now()));
       }
@@ -1410,8 +1439,8 @@ var DashboardApp = function (config) {
         props.setProperty('LAST_SHOPIFY_RUN', String(Date.now()));
       }
       props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: out }));
-      // heartbeat at most once a minute, settings copy every 5 minutes: both cost web requests on every run
-      if (Date.now() - Number(props.getProperty('HEARTBEAT_AT') || 0) > 55000) {
+      // heartbeat every 2 minutes, settings copy every 5 minutes: both cost web requests on every run
+      if (Date.now() - Number(props.getProperty('HEARTBEAT_AT') || 0) > 115000) {
         try { setState('heartbeat', { message: 'ok' }); props.setProperty('HEARTBEAT_AT', String(Date.now())); } catch (e) { /* table may be missing on the very first run */ }
       }
       if (Date.now() - Number(props.getProperty('SETTINGS_AT') || 0) > 5 * 60000) {
