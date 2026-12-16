@@ -306,6 +306,16 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const logLabel = (e: CallEntry) => (e.undone_at ? 'Undone' : csText(e.action) || '—');
   const loggedOnDay = day ? logged.filter((e) => savedDay(e) === day) : logged;
   const loggedShown = logStatus ? loggedOnDay.filter((e) => logLabel(e) === logStatus) : loggedOnDay;
+  // Summary of the calls on the picked day: totals by outcome (click one to filter) and by caller.
+  const countBy = (list: CallEntry[], key: (e: CallEntry) => string) => {
+    const m = new Map<string, number>();
+    list.forEach((e) => { const k = key(e); m.set(k, (m.get(k) ?? 0) + 1); });
+    return [...m.entries()].sort((x, y) => y[1] - x[1]);
+  };
+  const liveOnDay = loggedOnDay.filter((e) => !e.undone_at);
+  const logByStatus = countBy(liveOnDay, logLabel);
+  const logByCaller = countBy(loggedShown.filter((e) => !e.undone_at), (e) => e.call_done_by || '—');
+  const undoneOnDay = loggedOnDay.length - liveOnDay.length;
 
   async function undo(e: CallEntry) {
     setUndoing(e.id);
@@ -370,7 +380,27 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           chips={<>
             <DayPick label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />
             <ValuePick label="Status" values={loggedOnDay.map(logLabel)} value={logStatus} onChange={setLogStatus} />
+            {loggedOnDay.length ? (
+              <div className="log-sum" aria-label="Summary of these calls">
+                <span className="log-sum-row">
+                  <button type="button" className={`chip cd-fchip${!logStatus ? ' on' : ''}`} onClick={() => setLogStatus('')}>Total calls<span className="cd-fn">{liveOnDay.length}</span></button>
+                  {logByStatus.map(([k, n]) => (
+                    <button key={k} type="button" className={`chip cd-fchip log-st log-st-${/confirm/i.test(k) ? 'good' : /cancel/i.test(k) ? 'bad' : /review|hold|follow/i.test(k) ? 'warn' : 'none'}${logStatus === k ? ' on' : ''}`} onClick={() => setLogStatus(logStatus === k ? '' : k)} title={`${Math.round((100 * n) / (liveOnDay.length || 1))}% of calls`}>
+                      {k}<span className="cd-fn">{n}</span><span className="log-pct">{Math.round((100 * n) / (liveOnDay.length || 1))}%</span>
+                    </button>
+                  ))}
+                  {undoneOnDay ? <button type="button" className={`chip cd-fchip log-st-none${logStatus === 'Undone' ? ' on' : ''}`} onClick={() => setLogStatus(logStatus === 'Undone' ? '' : 'Undone')}>Undone<span className="cd-fn">{undoneOnDay}</span></button> : null}
+                </span>
+                {logByCaller.length ? (
+                  <span className="log-sum-row log-callers">
+                    <span className="muted">By</span>
+                    {logByCaller.map(([k, n]) => <span key={k} className="log-caller">{k} <b>{n}</b></span>)}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </>}
+          chipsBelow
           subtitle="Every call saved on this page in this range, newest first. Undo takes the call back: the order returns to its list and the row is removed from the call sheet."
           rows={loggedShown as (CallEntry & Record<string, unknown>)[]}
           resetPageOn={`${rangeKey}|log|${day}|${logStatus}`}

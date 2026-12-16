@@ -1163,3 +1163,15 @@ th.sorted .th-arrow { opacity: 1; color: var(--accent); }
   .kgroups-last.kgroups-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .kgroups-last.kgroups-4 .kgroup:last-child { grid-column: 1 / -1; }
 }
+
+/* Make calls > Logged calls: summary of the picked day */
+.log-sum { display: flex; flex-direction: column; gap: 6px; flex-basis: 100%; margin-top: 4px; }
+.log-sum-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.card-head .log-sum button.cd-fchip { padding: 3px 9px; font-size: 11.5px; }
+.log-pct { font-size: 10.5px; color: var(--text-2); margin-left: 2px; }
+.cd-fchip.on .log-pct { color: inherit; opacity: .8; }
+.log-st-good:not(.on) { color: var(--good); }
+.log-st-bad:not(.on) { color: var(--bad); }
+.log-st-warn:not(.on) { color: var(--warn); }
+.log-callers { font-size: 12px; color: var(--text-2); gap: 4px 12px; }
+.log-caller b { color: var(--text); font-weight: 600; }
