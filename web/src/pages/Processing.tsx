@@ -116,6 +116,8 @@ function scrollTo(id: string) {
 }
 
 const isCancelled = (o: DrillOrder) => /cancel/i.test(o.cs_action ?? '');
+/** Net orders: leaves out cancelled orders and orders still under review (not shipped). */
+const isNet = (o: DrillOrder) => o.wh_processed || !(isCancelled(o) || /under\s*review/i.test(o.cs_action ?? ''));
 
 // How the not processed COD orders split by their confirmation status (from the latest call, or AiSensy).
 // An order confirmed both on AiSensy and by a CS call counts once, under AiSensy confirmed.
@@ -154,6 +156,8 @@ function derive(data: DashboardData, orders: DrillOrder[]): DashboardData {
   k.cod_cancelled = n((o) => o.payment_type === 'COD' && !o.wh_processed && isCancelled(o));
   k.codnp = k.cod - k.cod_processed - k.cod_cancelled;
   k.cod_np_split = NP_SPLIT.map(([, test]) => n((o) => o.payment_type === 'COD' && !o.wh_processed && test(o)));
+  k.net_cod = n((o) => o.payment_type === 'COD' && isNet(o));
+  k.net_prepaid = n((o) => o.payment_type !== 'COD' && isNet(o));
   const byDate = new Map<string, DrillOrder[]>();
   for (const o of orders) byDate.set(o.order_date, [...(byDate.get(o.order_date) ?? []), o]);
   const dates = [...byDate.keys()].sort();
@@ -270,7 +274,21 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
 
   return (
     <>
-      <KpiGroups wideLast={!!k.cod_np_split}>
+      <KpiGroups wideLast={!!k.cod_np_split} four={k.net_cod != null}>
+        {k.net_cod != null ? (() => {
+          const net = k.net_cod + (k.net_prepaid ?? 0);
+          return (
+            <KpiGroup
+              title="Net orders"
+              bar
+              items={[
+                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet), note: 'No cancelled / under review' },
+                { label: 'COD', value: k.net_cod, onClick: show('Net COD orders (cancelled and under review left out)', (o) => o.payment_type === 'COD' && isNet(o)), tone: 'cod', note: pct(k.net_cod, net) },
+                { label: 'Prepaid', value: k.net_prepaid ?? 0, onClick: show('Net prepaid orders (cancelled and under review left out)', (o) => o.payment_type !== 'COD' && isNet(o)), tone: 'prepaid', note: pct(k.net_prepaid ?? 0, net) },
+              ]}
+            />
+          );
+        })() : null}
         <KpiGroup
           title="All orders"
           bar
