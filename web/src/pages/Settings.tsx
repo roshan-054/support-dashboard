@@ -17,6 +17,7 @@ type Status = {
   queue?: { pending: boolean };
   compare?: CompareResult | null;
   script: { version: string; loadedAt: string };
+  budget?: { used: number; limit: number; level: number; pausedAt: string };
 };
 
 type SyncInfo = Record<string, { at: string; rows: number | null; message: string | null }>;
@@ -221,6 +222,12 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
         {status ? (
           <p className="sub">
             Apps Script code version {status.script.version || '?'}, loaded {fmtWhen(status.script.loadedAt)}. Last run {fmtWhen(status.lastRun?.at)}.
+            {status.budget ? (
+              <> Google web requests in the last 24 h: {status.budget.used.toLocaleString('en-IN')} of {status.budget.limit.toLocaleString('en-IN')}
+                {status.budget.pausedAt && Date.now() - Number(status.budget.pausedAt) < 30 * 60000 ? ' (Google limit reached: paused, trying again shortly).'
+                  : status.budget.level === 2 ? ' (nearly used: only the essentials run, sheets every 5 min, Shopify every 15 min).'
+                  : status.budget.level === 1 ? ' (over half used: optional jobs paused, Shopify every 5 min).' : '.'}</>
+            ) : null}
           </p>
         ) : null}
       </section>
