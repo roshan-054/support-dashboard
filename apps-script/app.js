@@ -1063,15 +1063,51 @@ var DashboardApp = function (config) {
   }
 
   /** Dashboard calls -> the sheet now: new calls added, undone calls removed. */
-  function syncCallsNow() {
+  function syncCallsNow(forceRemarks) {
     var out = withCallsLock(function () {
       var r = {};
       try { r.added = pushCallEntries(); } catch (e) { r.added = 'Error: ' + e.message; }
       try { r.removed = removeUndoneCalls(); } catch (e) { r.removed = 'Error: ' + e.message; }
       try { r.complaints = pushComplaints(); } catch (e) { r.complaints = 'Error: ' + e.message; }
+      // remark edits: right away when the dashboard asks, otherwise a catch-up every 5 minutes
+      if (forceRemarks || Date.now() - Number(props.getProperty('REMARKS_PUSH_AT') || 0) > 5 * 60000) {
+        try { r.remarks = pushRemarkEdits(); } catch (e) { r.remarks = 'Error: ' + e.message; }
+        props.setProperty('REMARKS_PUSH_AT', String(Date.now()));
+      }
       return r;
     });
     return out || { busy: true };
+  }
+
+  /** Remarks edited in the dashboard -> the REMARKS cell of that call's row in the call sheet. The row is checked
+   *  to still be the same order first; if rows moved, the order's last row is used. */
+  function pushRemarkEdits() {
+    var sheetId = props.getProperty('CALLS_SHEET_ID');
+    if (!sheetId) return 'skipped (call sheet not set)';
+    var list;
+    try { list = rest('get', 'remark_edits?select=*&applied_at=is.null&error=is.null&order=id&limit=100', null, 'return=representation') || []; } catch (e) { return 'not ready'; }
+    if (!list.length) return 'none';
+    var sheet = SpreadsheetApp.openById(sheetId).getSheetByName('Order_confirmation_call');
+    if (!sheet) throw new Error('Tab "Order_confirmation_call" not found');
+    var width = sheet.getLastColumn(), lastRow = sheet.getLastRow();
+    var header = sheet.getRange(2, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    var idCol = header.indexOf('Order Id'), remCol = -1;
+    header.forEach(function (h, i) { if (remCol < 0 && /^remarks?$/i.test(h)) remCol = i; });
+    if (idCol < 0 || remCol < 0) throw new Error('No "Order Id" or "REMARKS" column in row 2 of Order_confirmation_call');
+    var ids = lastRow > 2 ? sheet.getRange(3, idCol + 1, lastRow - 2, 1).getValues() : [];
+    var done = 0;
+    list.forEach(function (x) {
+      var row = null;
+      var at = Number(x.sheet_row || 0);
+      if (at >= 3 && at <= lastRow && orderKeyOf(ids[at - 3][0]) === x.order_key) row = at;
+      if (!row) for (var i = ids.length - 1; i >= 0; i--) { if (orderKeyOf(ids[i][0]) === x.order_key) { row = i + 3; break; } }
+      if (!row) { rest('patch', 'remark_edits?id=eq.' + x.id, { error: 'Order not found in the call sheet' }); return; }
+      sheet.getRange(row, remCol + 1).setValue(x.remark || '');
+      rest('patch', 'remark_edits?id=eq.' + x.id, { applied_at: new Date().toISOString(), sheet_row: row });
+      done++;
+    });
+    SpreadsheetApp.flush();
+    return done + ' remark(s) updated in the sheet';
   }
 
   /** Calls logged in the dashboard -> new rows at the end of the call sheet (the sheet stays the team's record). */
@@ -1723,6 +1759,7 @@ var DashboardApp = function (config) {
   // Actions any active staff member may run (no secrets returned, nothing logged).
   var STAFF_ACTIONS = {
     syncCalls: function () { return syncCallsNow(); },
+    syncRemarks: function () { return syncCallsNow(true); },
     syncComplaints: function () { return syncCallsNow(); },
 
     /** One order straight from Shopify: street address, email, name and phone, saved to the database. */

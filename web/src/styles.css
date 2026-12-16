@@ -1173,5 +1173,24 @@ th.sorted .th-arrow { opacity: 1; color: var(--accent); }
 .log-st-good:not(.on) { color: var(--good); }
 .log-st-bad:not(.on) { color: var(--bad); }
 .log-st-warn:not(.on) { color: var(--warn); }
-.log-callers { font-size: 12px; color: var(--text-2); gap: 4px 12px; }
+
 .log-caller b { color: var(--text); font-weight: 600; }
+
+/* Logged calls: compact rows */
+.cd-logged .cd-who-inline { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.cd-logged .cd-who-inline .cd-name { font-weight: 600; }
+.cd-logged .cd-who-inline .cd-phone { font-size: 12px; }
+.cd-logged td { white-space: nowrap; }
+.cd-logged .cd-undo { padding: 2px 9px; font-size: 12px; }
+.cd-logged .tag { font-size: 11.5px; }
+.cd-logged .log-sum { margin-top: 0; }
+.log-callers { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-left: 10px; padding-left: 12px; border-left: 1px solid var(--grid-line); font-size: 12px; color: var(--text-2); }
+
+/* Make calls remarks: edit + solved */
+.cd-remark-cell { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.cd-remark-cell .cd-remark { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cd-redit { opacity: .45; padding: 3px; flex: none; }
+tr:hover .cd-redit, .cd-redit:focus-visible { opacity: 1; }
+.cd-acts { display: inline-flex; align-items: center; gap: 6px; }
+button.cd-solve { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid color-mix(in oklab, var(--good) 45%, transparent); color: var(--good); background: transparent; }
+button.cd-solve:hover { background: color-mix(in oklab, var(--good) 12%, transparent); }

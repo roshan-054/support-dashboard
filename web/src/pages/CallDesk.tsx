@@ -164,6 +164,16 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [tableReady, setTableReady] = useState(true);
   const options = useCallOptions();
+  // Remarks: edited here (shown at once, then written to the sheet) and solved ones (hidden from the Remarks list)
+  const [remarkEdits, setRemarkEdits] = useState<Map<string, string>>(new Map());
+  const [editRemark, setEditRemark] = useState<Row | null>(null);
+  const [solved, setSolved] = useState<Map<string, { snapshot: string | null; solved_at: string; solved_by_name: string | null }>>(new Map());
+  const [showSolved, setShowSolved] = useState(false);
+  useEffect(() => {
+    db().from('remark_solved').select('*').then(({ data: d, error }) => {
+      if (!error) setSolved(new Map(((d ?? []) as { order_key: string; snapshot: string | null; solved_at: string; solved_by_name: string | null }[]).map((x) => [x.order_key, x])));
+    });
+  }, []);
 
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
@@ -270,10 +280,10 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         last: useEntry ? `${fmtDate(e!.calling_date)} · ${e!.call_done_by ?? ''}` : o.calling_date ? `${fmtDate(o.calling_date)} · ${o.call_done_by ?? ''}` : '',
         entry: useEntry ? e : undefined,
         flags, hist, tags,
-        remark: ((useEntry ? e!.remarks : o.cs_remark) ?? '').trim(),
+        remark: (remarkEdits.get(o.order_key) ?? (useEntry ? e!.remarks : o.cs_remark) ?? '').trim(),
         wh: o.wh_processed ? 'Processed' : (o.wh_status || ''),
       };
-    }), [orders, latestEntry, undoneOf, customers, history]);
+    }), [orders, latestEntry, undoneOf, customers, history, remarkEdits]);
   const rows = useMemo(() => (codOnly ? allRows.filter((r) => r.payment_type === 'COD') : allRows), [allRows, codOnly]);
   // "Log call" from an order pop-up on another page: open the call form for that order here
   useEffect(() => {
@@ -284,7 +294,18 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     if (r) setOpen(r); else setPanel(k);
   }, [rows]);
 
-  const hasRemark = (r: Row) => !!r.remark || !!(r.wh_remark ?? '').trim();
+  const remarkSnap = (r: Row) => `${r.remark}|${(r.wh_remark ?? '').trim()}`;
+  // solved stays solved until a remark changes
+  const isSolved = (r: Row) => { const x = solved.get(r.order_key); return !!x && (x.snapshot ?? '') === remarkSnap(r); };
+  const anyRemark = (r: Row) => !!r.remark || !!(r.wh_remark ?? '').trim();
+  const hasRemark = (r: Row) => anyRemark(r) && !isSolved(r);
+  const solvedCount = allRows.filter((r) => anyRemark(r) && isSolved(r)).length;
+  async function markSolved(r: Row, yes: boolean) {
+    const { error } = await db().rpc('set_remark_solved', { p_order_key: r.order_key, p_solved: yes, p_snapshot: remarkSnap(r) });
+    if (error) { setNote({ ok: false, text: /set_remark_solved/.test(error.message) ? 'The database update for this is still being applied (within about 10 minutes). Try again shortly.' : error.message }); return; }
+    setSolved((m) => { const n = new Map(m); if (yes) n.set(r.order_key, { snapshot: remarkSnap(r), solved_at: new Date().toISOString(), solved_by_name: me?.name ?? null }); else n.delete(r.order_key); return n; });
+    setNote({ ok: true, text: yes ? `${r.order_name}: remark marked solved.` : `${r.order_name}: back in Remarks.` });
+  }
   const remarkBy = (r: Row) => (r.remark && (r.wh_remark ?? '').trim() ? 'Both' : r.remark ? 'Customer support' : 'Warehouse');
   const inQueue = (r: Row, q: Queue) => {
     const s = r.status.toLowerCase();
@@ -297,7 +318,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const logged = entries.filter((e) => e.created_at.slice(0, 10) <= `${data.range.to}`);
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, remarks: allRows.filter(hasRemark).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
-  const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? allRows.filter(hasRemark).filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
+  const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? allRows.filter(showSolved ? (r) => anyRemark(r) && isSolved(r) : hasRemark).filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
   const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: inList.filter((r) => hasFlag(r, 'cancelled')).length }; // every count follows the selected card
   const flagged = inList.filter((r) => hasFlag(r, flag));
   const shown = day ? flagged.filter((r) => r.order_date === day) : flagged;
@@ -375,6 +396,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         ))}
       </div>
       {queue === 'log' ? (
+        <div className="compact cd-logged">
         <DataTable
           title="Logged calls"
           chips={<>
@@ -390,13 +412,13 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
                     </button>
                   ))}
                   {undoneOnDay ? <button type="button" className={`chip cd-fchip log-st-none${logStatus === 'Undone' ? ' on' : ''}`} onClick={() => setLogStatus(logStatus === 'Undone' ? '' : 'Undone')}>Undone<span className="cd-fn">{undoneOnDay}</span></button> : null}
+                  {logByCaller.length ? (
+                    <span className="log-callers">
+                      <span className="muted">By</span>
+                      {logByCaller.map(([k, n]) => <span key={k} className="log-caller">{k} <b>{n}</b></span>)}
+                    </span>
+                  ) : null}
                 </span>
-                {logByCaller.length ? (
-                  <span className="log-sum-row log-callers">
-                    <span className="muted">By</span>
-                    {logByCaller.map(([k, n]) => <span key={k} className="log-caller">{k} <b>{n}</b></span>)}
-                  </span>
-                ) : null}
               </div>
             ) : null}
           </>}
@@ -410,26 +432,27 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           csvName="logged-calls.csv"
           rowClass={(e) => (e.undone_at ? 'cd-row-undone' : undefined)}
           cols={[
-            { key: 'created_at', label: 'Saved on', render: (e) => <span title={fmtWhen(e.created_at)}>{fmtSaved(e.created_at)}</span>, csv: (e) => fmtSaved(e.created_at) },
-            { key: 'order_name', label: 'Order ID', render: (e) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button><VideoButton orderKey={e.order_key} name={e.order_name} /></span>, csv: (e) => e.order_name ?? e.order_key },
+            { key: 'created_at', label: 'Saved on', fit: true, render: (e) => <span title={fmtWhen(e.created_at)}>{fmtSaved(e.created_at)}</span>, csv: (e) => fmtSaved(e.created_at) },
+            { key: 'order_name', label: 'Order ID', fit: true, render: (e) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(e.order_key)}>{e.order_name ?? e.order_key}</button><VideoButton orderKey={e.order_key} name={e.order_name} /></span>, csv: (e) => e.order_name ?? e.order_key },
             { key: 'customer_name', label: 'Customer', render: (e) => (
-              <span className="cd-who">
+              <span className="cd-who-inline">
                 <span className="cd-name">{e.customer_name || '—'}</span>
                 {fmtPhone(e.phone) ? <span className="cd-phone muted">{fmtPhone(e.phone)!.text}</span> : null}
               </span>
             ), csv: (e) => [e.customer_name, fmtPhone(e.phone)?.text].filter(Boolean).join(' · ') },
-            { key: 'action', label: 'Action', render: (e) => <Tag value={e.action} /> },
+            { key: 'action', label: 'Action', fit: true, render: (e) => <Tag value={e.action} /> },
             { key: 'customer_response', label: 'Response', render: (e) => e.customer_response || '—' },
-            { key: 'call_done_by', label: 'By', render: (e) => e.call_done_by || '—' },
-            { key: 'sheet_row', label: 'Sheet', sum: false, render: (e) => (
+            { key: 'call_done_by', label: 'By', fit: true, render: (e) => e.call_done_by || '—' },
+            { key: 'sheet_row', label: 'Sheet', sum: false, fit: true, render: (e) => (
               e.undone_at ? (e.sheet_removed_at || !e.sheet_row ? <span className="tag tag-none" title={e.sheet_error ? 'The row was already gone from the call sheet' : 'Row removed from the call sheet'}>Undone · not in sheet</span> : <span className="tag tag-warn">Removing from sheet…</span>)
                 : e.sheet_row ? <span className="tag tag-good" title={`Row ${e.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn">Adding…</span>
             ), csv: (e) => (e.undone_at ? 'Undone' : e.sheet_row ? `Row ${e.sheet_row}` : 'Pending') },
             { key: 'id', label: '', sum: false, render: (e) => (e.undone_at ? <span className="muted">Undone {fmtWhen(e.undone_at)}</span> : (
               <button className="cd-undo" onClick={() => undo(e)} disabled={undoing === e.id}><Icon name="undo" size={12} /> {undoing === e.id ? 'Undoing…' : 'Undo'}</button>
-            )), csv: () => '' },
+            )), csv: () => '', fit: true, sortable: false },
           ]}
         />
+        </div>
       ) : (
       <DataTable
         title={QUEUE_TITLE[queue]}
@@ -437,6 +460,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         chips={<>
           <DayPick label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
           {queue === 'remarks' ? <ValuePick label="Remark by" values={allRows.filter(hasRemark).map(remarkBy)} value={remarkWho} onChange={setRemarkWho} /> : null}
+          {queue === 'remarks' ? <label className="chip-check"><input type="checkbox" checked={showSolved} onChange={(e) => setShowSolved(e.target.checked)} /> Show solved ({solvedCount})</label> : null}
           {queue === 'all' || queue === 'remarks' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <span className="cd-flagbar" role="group" aria-label="Customer flags">
             {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy], ['cancelled', '✕ Cancelled', flagCounts.cancelled]] as [Flag, string, number][]).map(([k, label, n]) => (
@@ -478,9 +502,21 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           ...(queue === 'remarks' ? [
             { key: 'wh_remark' as const, label: 'Warehouse remark', render: (r: Row) => ((r.wh_remark ?? '').trim() ? <span className="cd-remark wh" title={r.wh_remark!}>{r.wh_remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.wh_remark ?? '' },
           ] : []),
-          { key: 'remark', label: queue === 'remarks' ? 'Support remark' : 'Remarks', render: (r) => (r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r) => r.remark },
+          { key: 'remark', label: queue === 'remarks' ? 'Support remark' : 'Remarks', render: (r) => (
+            <span className="cd-remark-cell">
+              {r.remark ? <span className="cd-remark" title={r.remark}>{r.remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>}
+              {r.status && r.status !== AISENSY_CONFIRMED && !/^prepaid confirmed$/i.test(r.status) || r.last ? <button className="icon-btn cd-redit" onClick={() => setEditRemark(r)} aria-label="Edit remark" title="Edit remark"><Icon name="edit" size={12} /></button> : null}
+            </span>
+          ), csv: (r) => r.remark },
           { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
-          { key: 'order_key', label: '', sum: false, render: (r) => <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>, csv: () => '' },
+          { key: 'order_key', label: '', sum: false, sortable: false, render: (r) => (
+            <span className="cd-acts">
+              {queue === 'remarks' ? (isSolved(r)
+                ? <button className="cd-undo" onClick={() => markSolved(r, false)} title={`Solved ${fmtWhen(solved.get(r.order_key)!.solved_at)}${solved.get(r.order_key)!.solved_by_name ? ' by ' + solved.get(r.order_key)!.solved_by_name : ''}`}><Icon name="undo" size={12} /> Undo solved</button>
+                : <button className="cd-solve" onClick={() => markSolved(r, true)} title="Remark dealt with: hide it from this list"><Icon name="check" size={12} /> Solved</button>) : null}
+              <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>
+            </span>
+          ), csv: () => '' },
         ] as Col<Row>[]).filter((c) => (queue !== 'all' && queue !== 'remarks') || (c.key !== 'attempts' && c.key !== 'entry')) as never}
       />
       )}
@@ -490,6 +526,18 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           onClose={() => setPanel(null)}
           onOpenOrder={setPanel}
           onLogCall={rows.some((r) => r.order_key === panel) ? () => { setOpen(rows.find((r) => r.order_key === panel)!); setPanel(null); } : found.current.has(panel) ? () => { setOpen(found.current.get(panel)!); setPanel(null); } : undefined}
+        />
+      ) : null}
+      {editRemark ? (
+        <EditRemark
+          row={editRemark}
+          onClose={() => setEditRemark(null)}
+          onSaved={(text) => {
+            const r = editRemark;
+            setRemarkEdits((m) => new Map(m).set(r.order_key, text));
+            setEditRemark(null);
+            setNote({ ok: true, text: `${r.order_name}: remark saved. The call sheet is updated within a minute.` });
+          }}
         />
       ) : null}
       {open ? (
@@ -654,5 +702,48 @@ function DayPick({ label, days, value, onChange }: { label: string; days: string
         {list.map((d) => <option key={d} value={d}>{fmtDate(d)} ({counts.get(d)})</option>)}
       </select>
     </label>
+  );
+}
+
+/** Edit the support remark of an order's latest call: saved at once, then written into that row of the call sheet. */
+function EditRemark({ row, onClose, onSaved }: { row: { order_key: string; order_name: string; customer: string; remark: string }; onClose: () => void; onSaved: (text: string) => void }) {
+  const [text, setText] = useState(row.remark);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+  async function save() {
+    setBusy(true);
+    setErr('');
+    const { error } = await db().rpc('edit_call_remark', { p_order_key: row.order_key, p_remark: text });
+    setBusy(false);
+    if (error) { setErr(/edit_call_remark/.test(error.message) ? 'The database update for this is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
+    admin('syncRemarks', {}, 120000).catch(() => {});
+    onSaved(text.trim());
+  }
+  return (
+    <>
+      <div className="card-backdrop light" onClick={onClose} />
+      <section className="card order-panel cp-dialog cp-small" role="dialog" aria-modal="true" aria-label="Edit remark">
+        <header className="op-head">
+          <div>
+            <div className="op-id">Edit remark · {row.order_name}</div>
+            <div className="op-sub">{row.customer || 'Latest call for this order'} · changes the REMARKS cell of the latest call in the call sheet</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+        </header>
+        <div className="op-body">
+          <textarea className="cp-text" rows={3} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Remark (leave empty to clear it)" />
+          {err ? <p className="error">{err}</p> : null}
+        </div>
+        <footer className="op-foot">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary cd-save" disabled={busy || text.trim() === row.remark.trim()} onClick={save}>{busy ? 'Saving…' : 'Save remark'}</button>
+        </footer>
+      </section>
+    </>
   );
 }
