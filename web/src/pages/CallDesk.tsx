@@ -321,17 +321,18 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
   const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? allRows.filter(showSolved ? (r) => anyRemark(r) && isSolved(r) : hasRemark).filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
   const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: inList.filter((r) => hasFlag(r, 'cancelled')).length }; // every count follows the selected card
-  const flagged = inList.filter((r) => hasFlag(r, flag));
+  const withScore = queue === 'today' || queue === 'all';
+  const flagNow: Flag = withScore && (flag === 'aisensy' || flag === 'cancelled') ? 'all' : flag; // those two are statuses in the score card here
+  const flagged = inList.filter((r) => hasFlag(r, flagNow));
   const onDayRows = day ? flagged.filter((r) => r.order_date === day) : flagged;
   // Called today / All orders score card: orders by confirmation status and by caller, following the filters above
-  const statusOf = (r: Row) => csText(r.status) || NOT_ATTEMPTED;
-  const withScore = queue === 'today' || queue === 'all';
+  const statusOf = (r: Row) => normStatus(r.status);
   const shown = withScore && listStatus ? onDayRows.filter((r) => statusOf(r) === listStatus) : onDayRows;
   const scoreStatus = withScore ? countBy(onDayRows, statusOf) : [];
   const scoreCallers = withScore ? countBy(shown.filter((r) => r.entry?.call_done_by || r.call_done_by), (r) => (r.entry?.call_done_by || r.call_done_by)!) : [];
   // Logged calls by the day they were saved (India time)
   const savedDay = (e: CallEntry) => new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const logLabel = (e: CallEntry) => (e.undone_at ? 'Undone' : csText(e.action) || '—');
+  const logLabel = (e: CallEntry) => (e.undone_at ? 'Undone' : normStatus(e.action));
   const loggedOnDay = day ? logged.filter((e) => savedDay(e) === day) : logged;
   const loggedShown = logStatus ? loggedOnDay.filter((e) => logLabel(e) === logStatus) : loggedOnDay;
   // Summary of the calls on the picked day: totals by outcome (click one to filter) and by caller.
@@ -403,26 +404,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           title="Logged calls"
           chips={<>
             <DayPick label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />
-            <ValuePick label="Status" values={loggedOnDay.map(logLabel)} value={logStatus} onChange={setLogStatus} />
-            {loggedOnDay.length ? (
-              <div className="log-sum" aria-label="Summary of these calls">
-                <span className="log-sum-row">
-                  <button type="button" className={`chip cd-fchip${!logStatus ? ' on' : ''}`} onClick={() => setLogStatus('')}>Total calls<span className="cd-fn">{liveOnDay.length}</span></button>
-                  {logByStatus.map(([k, n]) => (
-                    <button key={k} type="button" className={`chip cd-fchip log-st log-st-${/confirm/i.test(k) ? 'good' : /cancel/i.test(k) ? 'bad' : /review|hold|follow/i.test(k) ? 'warn' : 'none'}${logStatus === k ? ' on' : ''}`} onClick={() => setLogStatus(logStatus === k ? '' : k)} title={`${Math.round((100 * n) / (liveOnDay.length || 1))}% of calls`}>
-                      {k}<span className="cd-fn">{n}</span><span className="log-pct">{Math.round((100 * n) / (liveOnDay.length || 1))}%</span>
-                    </button>
-                  ))}
-                  {undoneOnDay ? <button type="button" className={`chip cd-fchip log-st-none${logStatus === 'Undone' ? ' on' : ''}`} onClick={() => setLogStatus(logStatus === 'Undone' ? '' : 'Undone')}>Undone<span className="cd-fn">{undoneOnDay}</span></button> : null}
-                  {logByCaller.length ? (
-                    <span className="log-callers">
-                      <span className="muted">By</span>
-                      {logByCaller.map(([k, n]) => <span key={k} className="log-caller">{k} <b>{n}</b></span>)}
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-            ) : null}
+            <ScoreCard totalLabel="Total calls" total={liveOnDay.length} items={undoneOnDay ? [...logByStatus, ['Undone', undoneOnDay]] : logByStatus} callers={logByCaller} value={logStatus} onChange={setLogStatus} />
           </>}
           chipsBelow
           subtitle="Every call saved on this page in this range, newest first. Undo takes the call back: the order returns to its list and the row is removed from the call sheet."
@@ -464,13 +446,10 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           {queue === 'remarks' ? <ValuePick label="Remark by" values={allRows.filter(hasRemark).map(remarkBy)} value={remarkWho} onChange={setRemarkWho} /> : null}
           {queue === 'remarks' ? <label className="chip-check"><input type="checkbox" checked={showSolved} onChange={(e) => setShowSolved(e.target.checked)} /> Show solved ({solvedCount})</label> : null}
           {queue === 'all' || queue === 'remarks' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
-          <span className="cd-flagbar" role="group" aria-label="Customer flags">
-            {([['all', 'Everyone', inList.length], ['suspicious', '⚠ Suspicious', flagCounts.suspicious], ['repeat', '↻ Repeat customers', flagCounts.repeat], ['badaddr', '! Bad address', flagCounts.badaddr], ['aisensy', '✓ AiSensy confirmed', flagCounts.aisensy], ['cancelled', '✕ Cancelled', flagCounts.cancelled]] as [Flag, string, number][]).map(([k, label, n]) => (
-              <button key={k} className={`chip cd-fchip cd-f-${k}${flag === k ? ' on' : ''}`} onClick={() => setFlag(k)} title={k === 'aisensy' ? 'Confirmed by AiSensy, not called by support' : k === 'cancelled' ? 'Orders support marked Cancel' : undefined}>{label}<span className="cd-fn">{n}</span></button>
-            ))}
-          </span>
+          <FlagPick value={flagNow} onChange={setFlag} options={([['all', 'Everyone', inList.length], ['suspicious', 'Suspicious', flagCounts.suspicious], ['repeat', 'Repeat customers', flagCounts.repeat], ['badaddr', 'Bad address', flagCounts.badaddr], ...(withScore ? [] : [['aisensy', 'AiSensy confirmed', flagCounts.aisensy], ['cancelled', 'Cancelled', flagCounts.cancelled]])] as [Flag, string, number][])} />
           {withScore ? <ScoreCard totalLabel={queue === 'today' ? 'Total calls' : 'Total orders'} total={onDayRows.length} items={scoreStatus} callers={scoreCallers} value={listStatus} onChange={setListStatus} /> : null}
         </>}
+        chipsBelow
         rows={shown as (Row & Record<string, unknown>)[]}
         resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day}|${listStatus}`}
         rowClass={(r) => (/Suspicious/.test(r.flags) ? 'cd-row-sus' : undefined)}
@@ -667,29 +646,54 @@ function countBy<T>(list: T[], key: (x: T) => string): [string, number][] {
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-/** Score card: total, each status with count and % (click to filter), and counts by caller. */
+/** One status name per value: "CANCEL"/"Cancel" -> "Cancel", "Under Review" -> "Under review", sheet "Processed" -> "Confirmed by CS". */
+function normStatus(v: string | null | undefined): string {
+  const t = csText((v ?? '').trim().replace(/\s+/g, ' '));
+  if (t === CS_CONFIRMED || t === NOT_ATTEMPTED || t === AISENSY_CONFIRMED) return t;
+  const l = t.toLowerCase();
+  if (/^cancel(l?ed)?$/.test(l)) return 'Cancel';
+  return l.charAt(0).toUpperCase() + l.slice(1);
+}
+
+/** Score card: one tidy strip. Total, each status with count and % (click to filter), callers on the right. */
 function ScoreCard({ totalLabel, total, items, callers, value, onChange }: {
   totalLabel: string; total: number; items: [string, number][]; callers: [string, number][]; value: string; onChange: (v: string) => void;
 }) {
   if (!total) return null;
   const tone = (k: string) => (/confirm/i.test(k) ? 'good' : /cancel/i.test(k) ? 'bad' : /review|hold|follow/i.test(k) ? 'warn' : 'none');
+  const pct = (n: number) => `${Math.round((100 * n) / total)}%`;
   return (
-    <div className="log-sum" aria-label="Summary">
-      <span className="log-sum-row">
-        <button type="button" className={`chip cd-fchip${!value ? ' on' : ''}`} onClick={() => onChange('')}>{totalLabel}<span className="cd-fn">{total}</span></button>
+    <div className="score" aria-label="Summary">
+      <div className="score-items">
+        <button type="button" className={`score-item score-total${!value ? ' on' : ''}`} onClick={() => onChange('')}>
+          <span className="score-k">{totalLabel}</span><span className="score-n">{total.toLocaleString('en-IN')}</span>
+        </button>
         {items.map(([k, n]) => (
-          <button key={k} type="button" className={`chip cd-fchip log-st log-st-${tone(k)}${value === k ? ' on' : ''}`} onClick={() => onChange(value === k ? '' : k)} title={`${Math.round((100 * n) / total)}% of ${totalLabel.toLowerCase()}`}>
-            {k}<span className="cd-fn">{n}</span><span className="log-pct">{Math.round((100 * n) / total)}%</span>
+          <button key={k} type="button" className={`score-item score-${tone(k)}${value === k ? ' on' : ''}`} onClick={() => onChange(value === k ? '' : k)} title={`${k}: ${n} (${pct(n)} of ${totalLabel.toLowerCase()}). Click to show only these.`}>
+            <span className="score-k"><i className="score-dot" />{k}</span>
+            <span className="score-n">{n.toLocaleString('en-IN')}<small>{k === 'Undone' ? '' : pct(n)}</small></span>
           </button>
         ))}
-        {callers.length ? (
-          <span className="log-callers">
-            <span className="muted">By</span>
-            {callers.map(([k, n]) => <span key={k} className="log-caller">{k} <b>{n}</b></span>)}
-          </span>
-        ) : null}
-      </span>
+      </div>
+      {callers.length ? (
+        <div className="score-callers">
+          <span className="score-k">Calls by</span>
+          <span className="score-cl">{callers.map(([k, n]) => <span key={k}>{k} <b>{n}</b></span>)}</span>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** Customer filter as one dropdown with counts. */
+function FlagPick({ value, onChange, options }: { value: Flag; onChange: (f: Flag) => void; options: [Flag, string, number][] }) {
+  return (
+    <label className="conf-select cd-daypick">
+      <span>Customers</span>
+      <select value={options.some(([k]) => k === value) ? value : 'all'} onChange={(e) => onChange(e.target.value as Flag)}>
+        {options.map(([k, label, n]) => <option key={k} value={k}>{label} ({n})</option>)}
+      </select>
+    </label>
   );
 }
 
