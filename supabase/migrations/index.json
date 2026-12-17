@@ -32,5 +32,6 @@
   "20261215020000_orders_skip_unchanged.sql",
   "20261215030000_outcome_cs_cancel.sql",
   "20261216010000_complaint_edit.sql",
-  "20261216020000_remark_edit_solved.sql"
+  "20261216020000_remark_edit_solved.sql",
+  "20261217010000_outcome_ship_date.sql"
 ]
