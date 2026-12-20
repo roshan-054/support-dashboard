@@ -1,0 +1,278 @@
+/* Design layer (Dec 2026), loaded after styles.css. Keeps the agreed Shopify-admin shell (black sidebar, rounded
+   panel, compact tables with even columns, visible borders) and refines it:
+   - one typeface, IBM Plex Sans: industrial, clear figures, made for dense screens;
+   - figures set narrow and tabular, like the numbers on a waybill — the one bold element of the design;
+   - colour only where it means something: blue = prepaid, orange = COD, green / amber / red = status,
+     brand teal = what you picked (focus, selected day, sort arrow). Order IDs are ink links, not status green;
+   - radius follows hierarchy: panel 16, card 12, control 8, tag 6, chip round;
+   - flat cards with a border, shadows only on things that float (pop-ups, menus).
+   Behaviour and layout of every page stay as they were. */
+
+:root {
+  --font: 'IBM Plex Sans Variable', 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --figure-stretch: 75%;
+  --bg: #f1f2f3;
+  --panel: #f1f2f3;
+  --surface: #ffffff;
+  --surface-2: #f6f6f7;
+  --line: #e4e5e7;
+  --line-strong: #d2d4d8;
+  --card-border: #dfe1e4;
+  --grid-line: #ebecee;
+  --grid-strong: #d2d4d8;
+  --text: #1f2124;
+  --text-2: #5d6168;
+  --text-3: #8b9097;
+  --accent: #0d8a78;
+  --accent-ink: #0a6b5d;
+  --accent-soft: #e3f3f0;
+  --link: #1f2124;
+  --prepaid: #2a6fdb;
+  --cod: #e56b17;
+  --heat-total: #2a6fdb;
+  --heat-done: #0f9466;
+  --good: #0f7a4f;
+  --good-bg: #e2f4ea;
+  --warn: #a35f00;
+  --warn-bg: #fff1d6;
+  --bad: #c0322b;
+  --bad-bg: #fde9e7;
+  --chrome: #000000;
+  --chrome-2: #1a1a1a;
+  --chrome-3: #2b2b2b;
+  --chrome-line: #262626;
+  --chrome-text: #e6e6e6;
+  --chrome-dim: #9b9b9b;
+  --pop-shadow: 0 1px 0 rgb(0 0 0 / 0.04), 0 16px 40px -12px rgb(0 0 0 / 0.28);
+  --radius: 12px;
+  font-family: var(--font);
+  font-size: 13.5px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+:root[data-theme='dark'] {
+  --panel: #161618;
+  --bg: #161618;
+  --surface: #202023;
+  --surface-2: #29292d;
+  --line: #313136;
+  --line-strong: #43434a;
+  --card-border: #36363c;
+  --grid-line: #2f2f34;
+  --grid-strong: #45454c;
+  --text: #f2f2f3;
+  --text-2: #b3b3bb;
+  --text-3: #8d8d96;
+  --accent: #2cc0a8;
+  --accent-ink: #5ad6c2;
+  --accent-soft: #143530;
+  --link: #f2f2f3;
+  --prepaid: #5b9bf5;
+  --cod: #f08a3e;
+  --heat-total: #5b9bf5;
+  --heat-done: #34c98f;
+  --good: #4fd394;
+  --good-bg: #163a29;
+  --warn: #f2b443;
+  --warn-bg: #3a2c12;
+  --bad: #f4847c;
+  --bad-bg: #3d1e1c;
+  --chrome: #000000;
+  --pop-shadow: 0 0 0 1px rgb(255 255 255 / 0.04), 0 18px 44px -12px rgb(0 0 0 / 0.7);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --panel: #161618; --bg: #161618; --surface: #202023; --surface-2: #29292d; --line: #313136; --line-strong: #43434a;
+    --card-border: #36363c; --grid-line: #2f2f34; --grid-strong: #45454c; --text: #f2f2f3; --text-2: #b3b3bb; --text-3: #8d8d96;
+    --accent: #2cc0a8; --accent-ink: #5ad6c2; --accent-soft: #143530; --link: #f2f2f3; --prepaid: #5b9bf5; --cod: #f08a3e;
+    --heat-total: #5b9bf5; --heat-done: #34c98f; --good: #4fd394; --good-bg: #163a29; --warn: #f2b443; --warn-bg: #3a2c12;
+    --bad: #f4847c; --bad-bg: #3d1e1c; --chrome: #000000;
+    --pop-shadow: 0 0 0 1px rgb(255 255 255 / 0.04), 0 18px 44px -12px rgb(0 0 0 / 0.7);
+  }
+}
+
+/* ---- Type scale ------------------------------------------------------------------------------------------ */
+h1 { font-size: 21px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.2; }
+h2 { font-size: 14.5px; font-weight: 600; letter-spacing: -0.003em; line-height: 1.3; }
+h3 { font-weight: 600; }
+.sub { color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
+.sub.hint { color: var(--text-3); font-size: 12px; }
+code, .mono, textarea { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
+table, .num { font-variant-numeric: tabular-nums; }
+
+/* The figures: narrow, tabular, firm. Everything else stays quiet around them. */
+.kitem-value, .kpi-value, .cd-num, .score-n, .dbp-stat b, .dbp-big, .op-stat b {
+  font-stretch: var(--figure-stretch);
+  font-variation-settings: 'wdth' 75;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.kitem-value { font-size: 21px; line-height: 1.2; }
+.kitem-main .kitem-value { font-size: 30px; line-height: 1.1; letter-spacing: -0.02em; }
+.kpi-value { font-size: 30px; letter-spacing: -0.02em; }
+.cd-num { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; }
+.score-n { font-size: 17px; }
+.dbp-stat b, .dbp-big { font-size: 24px; }
+.op-stat b { font-size: 19px; }
+
+/* ---- Buttons and inputs: Shopify-like, a firm edge and a pressed look ----------------------------------- */
+button { border-radius: 8px; border-color: var(--line-strong); font-weight: 550; box-shadow: 0 1px 0 rgb(0 0 0 / 0.05); transition: background-color .12s, border-color .12s; }
+button:hover:not(:disabled) { background: var(--surface-2); border-color: color-mix(in oklab, var(--text) 28%, var(--line-strong)); }
+button:active:not(:disabled) { box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.12); }
+button.primary { background: var(--text); border-color: var(--text); color: var(--surface); box-shadow: 0 1px 0 rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.12); }
+button.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--text) 86%, var(--surface)); opacity: 1; }
+button.ghost, .icon-btn, .link-btn, .th-sort, button.cd-oid, .filter-note button, .theme-switch button, button.mf-opt, button.vid-row, .cp-issue, button.copy-btn, .card-head .score button.score-item, .pw-toggle, .cd-find-bar button { box-shadow: none; }
+button.ghost:active:not(:disabled), .icon-btn:active:not(:disabled) { box-shadow: none; }
+input, select, textarea { border-color: var(--line-strong); border-radius: 8px; transition: border-color .12s, box-shadow .12s; }
+input:hover:not(:disabled):not(:focus), select:hover:not(:disabled):not(:focus) { border-color: color-mix(in oklab, var(--text) 30%, var(--line-strong)); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); }
+.cd-find-bar input:focus { box-shadow: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+.chip { font-weight: 550; box-shadow: none; }
+.chip.on, .chip.on:hover:not(:disabled) { background: var(--text); color: var(--surface); border-color: var(--text); }
+.presets .chip { border: 1px solid transparent; background: transparent; color: var(--text-2); }
+.presets .chip:hover:not(:disabled) { background: color-mix(in oklab, var(--text) 6%, transparent); color: var(--text); border-color: transparent; }
+.presets .chip.on, .presets .chip.on:hover:not(:disabled) { background: var(--text); color: var(--surface); border-color: var(--text); }
+.table-chips .chip, .cd-fchip { border-color: var(--line-strong); background: var(--surface); color: var(--text); }
+.table-chips .chip.on, .cd-fchip.on:not(.cd-f-suspicious):not(.cd-f-repeat):not(.cd-f-badaddr) { background: var(--text); color: var(--surface); border-color: var(--text); }
+
+/* ---- Shell ------------------------------------------------------------------------------------------------ */
+.sidebar .brand-name { font-size: 14.5px; font-weight: 600; letter-spacing: -0.005em; }
+.sidebar .brand-sub { font-size: 11.5px; }
+.sidebar .sync-line { background: transparent; border-color: var(--chrome-line); font-size: 12px; }
+.sidebar .nav-title { font-size: 12px; font-weight: 550; color: var(--chrome-dim); }
+.sidebar nav a, .side-settings { font-weight: 500; font-size: 13.5px; padding: 6px 10px; line-height: 1.4; }
+.sidebar nav a.on { background: var(--chrome-3); font-weight: 600; }
+.sidebar nav a.on svg { color: var(--accent); }
+:root[data-theme='dark'] .sidebar nav a.on svg { color: var(--accent); }
+.sidebar .avatar { background: var(--accent); color: #fff; border-radius: 7px; }
+.content { background: var(--panel); border-radius: 16px; }
+.topbar { border-bottom-color: var(--line); padding: 18px 0 14px; }
+.page-title h1 { font-size: 21px; gap: 10px; }
+.title-icon { color: var(--text-3); }
+.pill { font-weight: 550; border-color: var(--line-strong); }
+.refresh-btn { font-weight: 550; }
+.filterbar { padding-top: 16px; }
+main { padding-top: 16px; }
+
+/* Date range bar: a quiet strip, the active preset reads as the one dark chip */
+.daterange { border-radius: 12px; padding: 7px 8px 7px 10px; box-shadow: none; gap: 8px 10px; }
+.presets { gap: 2px; }
+.daterange .chip { padding: 5px 11px; font-size: 12.5px; }
+.cal-trigger { font-weight: 550; font-variant-numeric: tabular-nums; }
+.cal-pop, .mf-menu { box-shadow: var(--pop-shadow); border-color: var(--card-border); }
+.cal-day.edge, .cal-day.edge:hover:not(:disabled) { font-weight: 600; }
+.status-filter { border-left-color: var(--line); }
+.status-filter label, .multi-filter { color: var(--text-2); }
+
+/* ---- Cards ------------------------------------------------------------------------------------------------ */
+.card, .kgroup, .kpi, .daterange, .dbp-stat, .filter-banner, .cd-tile, .score { box-shadow: none; }
+.card, .kgroup, .kpi { border-radius: 12px; border-color: var(--card-border); }
+.card-head { margin-bottom: 12px; gap: 8px 14px; }
+.card-head h2 { font-size: 14.5px; }
+.card-head .sub { margin-top: 3px; max-width: 72ch; }
+.card.card-full { box-shadow: var(--pop-shadow); border-radius: 16px; }
+.card-tools .icon-btn { box-shadow: 0 1px 0 rgb(0 0 0 / 0.05); color: var(--text-2); background: var(--surface); }
+.card-tools .icon-btn:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+
+/* KPI groups: title in ink; a dot only when it names a series (prepaid / COD) or a status */
+.kgroup { padding: 15px 18px 16px; }
+.kgroup.kpi-neutral, .kpi.kpi-neutral { --tone: var(--text-3); }
+.kgroup.kpi-prepaid { --tone: var(--prepaid); }
+.kgroup.kpi-cod { --tone: var(--cod); }
+.kgroup-head { margin-bottom: 10px; }
+.kgroup-head .kpi-label, .kpi-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.kgroup.kpi-neutral > .kgroup-head .kpi-label::before, .kpi.kpi-neutral .kpi-label::before { display: none; }
+.kpi-label::before { width: 8px; height: 8px; margin-right: 7px; }
+.kgroup-items { gap: 12px 22px; }
+.kitem-label { font-size: 12px; color: var(--text-2); line-height: 1.35; }
+.kitem-note, .kpi-note { font-size: 11.5px; color: var(--text-3); line-height: 1.35; margin-top: 1px; }
+.kitem-main .kitem-value { color: var(--text); }
+.kitem-click { padding: 2px 6px; margin: -2px -6px; }
+.kitem-click .kitem-value { text-decoration: none; }
+.kitem-click:hover .kitem-value, .kitem-click:focus-visible .kitem-value { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); }
+.kitem-click:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.kbar { height: 5px; gap: 3px; margin-top: 14px; border-radius: 999px; }
+.kbar span { border-radius: 999px; }
+.kgroups-last .kgroup:last-child .kitem-sub, .kitem-sep { border-left-color: var(--grid-line); }
+.kpi { padding: 15px 18px; }
+.kpi-main { margin-top: 8px; }
+
+/* ---- Tables: calm header, ink figures, soft heat ---------------------------------------------------------- */
+th { background: var(--surface-2); color: var(--text-2); font-weight: 600; font-size: 12px; letter-spacing: 0; }
+:root[data-theme='dark'] th { background: color-mix(in oklab, var(--text) 4%, var(--surface)); }
+th.sortable:hover, th.sorted { color: var(--text); }
+td { color: var(--text); }
+tfoot td, tr.total td { background: var(--surface-2); font-weight: 600; }
+:root[data-theme='dark'] tfoot td { background: color-mix(in oklab, var(--text) 4%, var(--surface)); }
+tbody tr:hover td { background: color-mix(in oklab, var(--text) 3%, var(--surface)); }
+td.empty { color: var(--text-3); padding: 36px 20px; }
+.more { color: var(--text-3); }
+.remark { border-left-width: 2px; font-weight: 550; }
+
+/* Order IDs: ink links, underlined; the colour stays free for statuses */
+button.cd-oid { color: var(--link); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in oklab, var(--link) 35%, transparent); }
+button.cd-oid:hover:not(:disabled) { text-decoration-color: currentColor; }
+.cd-phone { color: var(--text-2); }
+.cd-phone svg { color: var(--text-3); }
+.cd-phone:hover { color: var(--text); }
+.op-call { color: var(--text); }
+.op-email a { color: var(--text); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--text) 35%, transparent); text-underline-offset: 3px; }
+
+/* Status tags: same colours, a touch firmer */
+.tag { border-radius: 6px; font-weight: 600; letter-spacing: 0; }
+.tag-idle { font-weight: 550; }
+
+/* ---- Make calls ------------------------------------------------------------------------------------------ */
+/* Queue tiles: the coloured stripe and lift are replaced by a quiet card; the picked one gets an ink outline
+   and its colour comes through the icon only */
+.cd-tile { border-radius: 12px; transition: border-color .12s, background-color .12s; }
+.cd-tile::before { display: none; }
+button.cd-tile:hover:not(:disabled) { transform: none; box-shadow: none; border-color: color-mix(in oklab, var(--text) 28%, var(--card-border)); background: var(--surface); }
+.cd-tile.on, button.cd-tile.on:hover:not(:disabled) { border-color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1px var(--text); }
+.cd-ico { border-radius: 8px; }
+.cd-label { color: var(--text-2); font-weight: 550; }
+.cd-sub { color: var(--text-3); }
+.cd-dots span.on { background: var(--text); }
+button.cd-log { border-radius: 8px; background: var(--text); color: var(--surface); font-weight: 600; box-shadow: 0 1px 0 rgb(0 0 0 / 0.2); }
+button.cd-log:hover:not(:disabled) { background: color-mix(in oklab, var(--text) 86%, var(--surface)); }
+.cd-callbar { background: var(--good); box-shadow: none; border-radius: 10px; }
+.cd-callbar:hover { filter: none; background: color-mix(in oklab, var(--good) 88%, #000); }
+.cd-find { border-radius: 12px; }
+.score { border-radius: 10px; background: var(--surface-2); }
+.call-dialog, .order-panel, .vid-pop { border-radius: 16px; box-shadow: var(--pop-shadow); }
+
+/* Pop-up section titles in sentence case, not tracked capitals */
+.op-sec h3, .cp-dialog .op-sec h4 { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.op-st-l, .op-orders li.head, .op-this { text-transform: none; letter-spacing: 0; }
+.op-st-l { font-size: 12px; font-weight: 550; }
+.op-orders li.head { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.op-this { font-size: 11px; font-weight: 600; }
+.op-id { font-weight: 600; font-size: 19px; }
+.op-calls li::before { background: var(--text-2); }
+
+/* Settings rail and sub-menu follow the sidebar */
+.rail a.on { color: #fff; }
+.rail a.on svg { color: var(--accent); }
+
+/* Skeleton: one calm pulse */
+.sk { background: linear-gradient(90deg, var(--surface) 25%, color-mix(in oklab, var(--text) 4%, var(--surface)) 50%, var(--surface) 75%); background-size: 200% 100%; border: 1px solid var(--card-border); }
+
+/* Phone */
+@media (max-width: 1000px) {
+  .content { border-radius: 0; }
+  .page-title h1 { font-size: 18px; }
+}
+@media (max-width: 700px) {
+  .kitem-main .kitem-value { font-size: 26px; }
+  .kitem-value { font-size: 20px; }
+}
+
+/* Respect a request for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
