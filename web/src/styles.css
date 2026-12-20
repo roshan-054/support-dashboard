@@ -1215,3 +1215,6 @@ button.cd-solve:hover { background: color-mix(in oklab, var(--good) 12%, transpa
 @media (max-width: 700px) { .score { flex-wrap: wrap; } .score-callers { border-left: 0; padding-left: 10px; flex-basis: 100%; } }
 
 .card-head .chip-check + label.conf-select.cd-daypick { margin-left: 10px; }
+
+/* Net orders card: the note on the gap to All orders wraps under the number instead of pushing COD/Prepaid to a new line */
+.kgroups-4 .kgroup:first-child .kitem-main .kitem-note { max-width: 22ch; }
