@@ -277,12 +277,13 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
       <KpiGroups wideLast={!!k.cod_np_split} four={k.net_cod != null}>
         {k.net_cod != null ? (() => {
           const net = k.net_cod + (k.net_prepaid ?? 0);
+          const gap = k.orders - net;
           return (
             <KpiGroup
               title="Net orders"
               bar
               items={[
-                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet), note: 'No cancelled / under review' },
+                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet), note: gap > 0 ? `${gap.toLocaleString('en-IN')} fewer than All orders (cancelled + under review)` : 'No cancelled / under review' },
                 { label: 'COD', value: k.net_cod, onClick: show('Net COD orders (cancelled and under review left out)', (o) => o.payment_type === 'COD' && isNet(o)), tone: 'cod', note: pct(k.net_cod, net) },
                 { label: 'Prepaid', value: k.net_prepaid ?? 0, onClick: show('Net prepaid orders (cancelled and under review left out)', (o) => o.payment_type !== 'COD' && isNet(o)), tone: 'prepaid', note: pct(k.net_prepaid ?? 0, net) },
               ]}
