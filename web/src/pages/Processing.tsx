@@ -274,12 +274,13 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
 
   return (
     <>
-      <KpiGroups wideLast={!!k.cod_np_split} four={k.net_cod != null}>
+      <KpiGroups layout="strip">
         {k.net_cod != null ? (() => {
           const net = k.net_cod + (k.net_prepaid ?? 0);
           const gap = k.orders - net;
           return (
             <KpiGroup
+              layout="strip"
               title="Net orders"
               bar
               items={[
@@ -291,6 +292,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           );
         })() : null}
         <KpiGroup
+          layout="strip"
           title="All orders"
           bar
           items={[
@@ -301,6 +303,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           ]}
         />
         <KpiGroup
+          layout="strip"
           title="Prepaid"
           tone="prepaid"
           bar
@@ -311,6 +314,8 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           ]}
         />
         <KpiGroup
+          layout="strip"
+          splitTitle="Not processed:"
           title="COD"
           tone="cod"
           bar

@@ -290,3 +290,35 @@ button.cd-log:hover:not(:disabled) { background: color-mix(in oklab, var(--text)
 .cp-kind { border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 550; white-space: nowrap; text-decoration: none; box-shadow: none; cursor: pointer; }
 a.cp-kind:hover, button.cp-kind:hover { border-color: var(--text-2); }
 .cp-proof-links { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 280px; }
+
+/* ---- Order processing: the four overview cards as one strip (one panel, four sections) ---- */
+.kgroups-strip { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.45fr); gap: 0; align-items: stretch;
+  background: var(--surface); border: 1px solid var(--card-border); border-radius: 12px; }
+.kgroups-strip .kgroup { padding: 13px 14px 12px; min-width: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; background: none; }
+.kgroups-strip .kgroup + .kgroup { border-left: 1px solid var(--grid-line); }
+.kgroups-strip .kgroup-head { margin-bottom: 6px; }
+.kgroups-strip .kitem-label { white-space: nowrap; font-size: 11.5px; }
+.kgroups-strip .kitem-note { white-space: nowrap; font-size: 11px; }
+.kgroups-strip .kitem-value { font-size: 18px; }
+.kgroups-strip .kitem-main .kitem-value { font-size: 26px; }
+.kgroups-strip .kitem-main { flex: none; max-width: 92px; }
+.kgroups-strip .kitem-main .kitem-note { white-space: normal; }
+.kgroups-strip .kbar { margin-top: auto; }
+.kg-strip .ks-top { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 10px; }
+.kg-strip .ks-items { display: flex; gap: 4px 12px; flex-wrap: wrap; }
+.ks-split { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; font-size: 11px; color: var(--text-2); }
+.ks-split-title { color: var(--text-3); margin-right: 2px; }
+.ks-chip { display: inline-flex; gap: 4px; align-items: baseline; padding: 1px 6px; border-radius: 6px; background: color-mix(in oklab, var(--text-3) 10%, transparent); white-space: nowrap; }
+.ks-chip.kitem-click { margin: 0; padding: 1px 6px; }
+.ks-chip b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.ks-chip.kpi-good b { color: var(--good); } .ks-chip.kpi-warn b { color: var(--warn); } .ks-chip.kpi-bad b { color: var(--bad); }
+/* narrower screens: two sections per row, then one */
+@media (max-width: 1199px) {
+  .kgroups-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .kgroups-strip .kgroup:nth-child(odd) { border-left: 0; }
+  .kgroups-strip .kgroup:nth-child(n + 3) { border-top: 1px solid var(--grid-line); }
+}
+@media (max-width: 700px) {
+  .kgroups-strip { grid-template-columns: minmax(0, 1fr); }
+  .kgroups-strip .kgroup + .kgroup { border-left: 0; border-top: 1px solid var(--grid-line); }
+}
