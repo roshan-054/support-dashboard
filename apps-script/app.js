@@ -214,7 +214,7 @@ function tabByName(ss, name) {
 /** Columns of the "Complaint Sheet " tab (row 2), written in this order when the tab has no headers yet. */
 var COMPLAINT_HEADERS = ['S.NO', 'Complaint Date', 'Complaint ID', 'Order Id', 'Order Date', 'Customer Name', 'Mobile No.', 'Email Id',
   'Address', 'Products', 'Product', 'Issue', 'Complaint Type', 'Details', 'Payment', 'Warehouse Status', 'Status', 'Resolution',
-  'Resolved Date', 'Added By', 'Resolved By'];
+  'Resolved Date', 'Added By', 'Resolved By', 'Proof Links'];
 
 /** A dashboard complaint -> the cells of its sheet row, by header name. */
 function complaintCells(c, tz, master) {
@@ -243,7 +243,10 @@ function complaintCells(c, tz, master) {
     'Resolution': c.resolution || '',
     'Resolved Date': c.status === 'resolved' ? when(c.resolved_at) : '',
     'Added By': c.created_by_name || '',
-    'Resolved By': c.status === 'resolved' ? (c.resolved_by_name || '') : ''
+    'Resolved By': c.status === 'resolved' ? (c.resolved_by_name || '') : '',
+    // one link per line: "Video: https://…"
+    'Proof Links': (c.proof || []).filter(function (p) { return p && p.url; })
+      .map(function (p) { return (p.kind === 'image' ? 'Image: ' : 'Video: ') + p.url; }).join('\n')
   };
 }
 

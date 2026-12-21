@@ -35,6 +35,7 @@ const PATHS: Record<string, string> = {
   key: 'M15 7a4 4 0 11-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0115 7zM16 9h.01',
   video: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
   play: 'M7 4l13 8-13 8z',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 10a1.5 1.5 0 100-3 1.5 1.5 0 000 3z',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
 };
