@@ -276,3 +276,17 @@ button.cd-log:hover:not(:disabled) { background: color-mix(in oklab, var(--text)
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Complaints: proof links (videos and images). Neutral tags, as video vs image is not a status. */
+.cp-proof-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.cp-proof-list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; border: 1px solid var(--grid-line); border-radius: 8px; font-size: 13px; }
+.cp-proof-list a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.cp-proof-list a .muted { font-weight: 400; }
+.cp-proof-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-proof-add .cp-input { flex: 1 1 260px; margin: 0; }
+.cp-proof-add .cp-kinds { margin: 0; flex-wrap: nowrap; }
+.cp-proof-add > button { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.cp-kinds .chip, .cp-kind { display: inline-flex; align-items: center; gap: 5px; }
+.cp-kind { border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 550; white-space: nowrap; text-decoration: none; box-shadow: none; cursor: pointer; }
+a.cp-kind:hover, button.cp-kind:hover { border-color: var(--text-2); }
+.cp-proof-links { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 280px; }

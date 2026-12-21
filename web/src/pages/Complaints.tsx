@@ -16,7 +16,9 @@ export type Complaint = {
   logistic_partner: string | null; processed_date: string | null; cs_action: string | null; category: string; details: string | null;
   status: 'open' | 'resolved'; resolution: string | null; created_by_name: string | null; created_at: string; resolved_at: string | null;
   resolved_by_name: string | null; product?: string | null; issue?: string | null; sheet_row?: number | null; sheet_error?: string | null; deleted_at?: string | null;
+  proof?: Proof[] | null;
 };
+export type Proof = { url: string; kind: 'video' | 'image' };
 type Hit = { order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; customer_name: string | null; phone: string | null };
 type OrderInfo = Hit & {
   email?: string | null; address?: string | null; city: string | null; state: string | null; pincode: string | null; skus: string[] | null;
@@ -73,6 +75,101 @@ function IssuePicker({ options, tags, product, issue, onProduct, onIssue }: {
         ))}
       </div>
     </>
+  );
+}
+
+/** Video or image, guessed from the link; Drive and other links are taken as video until support switches it. */
+function guessKind(url: string): Proof['kind'] {
+  if (/\.(jpe?g|png|gif|webp|heic|bmp)(\?|#|$)/i.test(url) || /photos\.app\.goo\.gl|photos\.google\.|imgur\.com|ibb\.co/i.test(url)) return 'image';
+  return 'video';
+}
+/** A pasted link made into a web address ("drive.google.com/…" -> "https://drive.google.com/…"), or null if it isn't one. */
+function cleanUrl(raw: string): string | null {
+  const t = raw.trim();
+  if (!t || /\s/.test(t)) return null;
+  const u = /^https?:\/\//i.test(t) ? t : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(t) ? `https://${t}` : null;
+  try { return u && new URL(u).hostname.includes('.') ? u : null; } catch { return null; }
+}
+/** "drive.google.com", for showing a link short. */
+const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+const sameProof = (a: Proof[], b: Proof[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Proof section of the add/edit form: paste video and image links (Drive, YouTube, WhatsApp…), one at a time. */
+function ProofEditor({ proof, onChange }: { proof: Proof[]; onChange: (p: Proof[]) => void }) {
+  const [text, setText] = useState('');
+  const [kind, setKind] = useState<Proof['kind'] | null>(null);
+  const [err, setErr] = useState('');
+  const url = cleanUrl(text);
+  const shownKind = kind ?? (url ? guessKind(url) : 'video');
+  function add() {
+    if (!text.trim()) return;
+    if (!url) { setErr('That isn’t a web link. Copy the share link of the video or image and paste it here.'); return; }
+    if (proof.some((p) => p.url === url)) { setErr('This link is already added.'); return; }
+    if (proof.length >= 20) { setErr('At most 20 links per complaint.'); return; }
+    onChange([...proof, { url, kind: shownKind }]);
+    setText(''); setKind(null); setErr('');
+  }
+  return (
+    <section className="op-sec cp-proof">
+      <h4>Proof <span className="muted cp-fetch">· links to videos and images the customer sent (Google Drive, YouTube, WhatsApp…). Optional.</span></h4>
+      {proof.length ? (
+        <ul className="cp-proof-list">
+          {proof.map((p, i) => (
+            <li key={p.url}>
+              <button type="button" className={`cp-kind ${p.kind}`} title="Switch between video and image"
+                onClick={() => onChange(proof.map((x, j) => (j === i ? { ...x, kind: x.kind === 'video' ? 'image' : 'video' } : x)))}>
+                <Icon name={p.kind} size={13} /> {p.kind === 'video' ? 'Video' : 'Image'}
+              </button>
+              <a href={p.url} target="_blank" rel="noopener noreferrer" title={p.url}>{hostOf(p.url)}<span className="muted">{p.url.replace(/^https?:\/\/[^/]+/, '')}</span></a>
+              <button type="button" className="icon-btn cp-del" onClick={() => onChange(proof.filter((_, j) => j !== i))} aria-label="Remove link" title="Remove link"><Icon name="x" size={12} /></button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="cp-proof-add">
+        <input className="cp-input" value={text} onChange={(e) => { setText(e.target.value); setErr(''); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+          placeholder="Paste a video or image link" aria-label="Proof link" />
+        <div className="cp-types cp-kinds" role="radiogroup" aria-label="Link type">
+          {(['video', 'image'] as const).map((k) => (
+            <button key={k} type="button" role="radio" aria-checked={shownKind === k} className={`chip${shownKind === k ? ' on' : ''}`} onClick={() => setKind(k)}>
+              <Icon name={k} size={12} /> {k === 'video' ? 'Video' : 'Image'}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={add} disabled={!text.trim()}><Icon name="link" size={12} /> Add link</button>
+      </div>
+      {err ? <p className="error">{err}</p> : null}
+    </section>
+  );
+}
+
+/** Save the proof links of a complaint (a separate call, so adding a complaint works before this update is applied). */
+async function saveProof(id: number, proof: Proof[]): Promise<{ data: Complaint | null; error: string }> {
+  const { data, error } = await db().rpc('set_complaint_proof', { p_id: id, p_proof: proof });
+  if (!error) return { data: data as Complaint, error: '' };
+  return { data: null, error: /set_complaint_proof|proof/.test(error.message) && !/Not a web link|At most/.test(error.message)
+    ? 'The database update for proof links is still being applied (within about 10 minutes). Try again shortly.' : error.message };
+}
+
+/** The proof links of a complaint, under its details in the table: one small link per video or image. */
+function ProofLinks({ proof }: { proof: Proof[] | null | undefined }) {
+  const list = proof ?? [];
+  if (!list.length) return null;
+  // "Video 1, Video 2, Image" — numbered only when there is more than one of a kind
+  const total = { video: 0, image: 0 }, seen = { video: 0, image: 0 };
+  list.forEach((p) => { total[p.kind]++; });
+  return (
+    <span className="cp-proof-links">
+      {list.map((p) => {
+        const n = ++seen[p.kind];
+        return (
+          <a key={p.url} className={`cp-kind ${p.kind}`} href={p.url} target="_blank" rel="noopener noreferrer" title={p.url}>
+            <Icon name={p.kind} size={12} /> {p.kind === 'image' ? 'Image' : 'Video'}{total[p.kind] > 1 ? ` ${n}` : ''}
+          </a>
+        );
+      })}
+    </span>
   );
 }
 
@@ -154,7 +251,7 @@ function useEscape(onClose: () => void) {
 }
 
 /** The new-complaint form: order details fill in by themselves, support picks a type and writes what happened. */
-function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void; onSaved: (c: Complaint) => void }) {
+function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void; onSaved: (c: Complaint, note?: string) => void }) {
   useEscape(onClose);
   const master = useMasterNames();
   const opts = useCallOptions();
@@ -165,6 +262,7 @@ function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void
   const [details, setDetails] = useState('');
   const [product, setProduct] = useState('');
   const [issue, setIssue] = useState('');
+  const [proof, setProof] = useState<Proof[]>([]);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
 
@@ -190,10 +288,17 @@ function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void
     setSaving(true);
     setErr('');
     const { data, error } = await db().rpc('add_complaint', { p_order_key: hit.order_key, p_category: type, p_details: details, p_product: product, p_issue: issue });
+    if (error) { setSaving(false); setErr(/add_complaint/.test(error.message) ? 'The complaints database update is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
+    let saved = data as Complaint;
+    if (proof.length) {
+      const p = await saveProof(saved.id, proof);
+      if (p.data) saved = p.data;
+      // the complaint is in; only the links failed, so say so and let them add the links with Edit
+      else { pushToSheet(); onSaved(saved, `Complaint added for ${saved.order_name}, but the proof links weren’t saved: ${p.error} Add them again with the edit button.`); return; }
+    }
     setSaving(false);
-    if (error) { setErr(/add_complaint/.test(error.message) ? 'The complaints database update is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
     pushToSheet();
-    onSaved(data as Complaint);
+    onSaved(saved);
   }
 
   const info = o ?? (hit as OrderInfo);
@@ -238,8 +343,9 @@ function NewComplaint({ hit, onClose, onSaved }: { hit: Hit; onClose: () => void
               ))}
             </div>
             <textarea className="cp-text" rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="Details: what did the customer say? (optional)" />
-            {err ? <p className="error">{err}</p> : null}
           </section>
+          <ProofEditor proof={proof} onChange={setProof} />
+          {err ? <p className="error">{err}</p> : null}
         </div>
         <footer className="op-foot">
           <button onClick={onClose}>Cancel</button>
@@ -288,7 +394,7 @@ function Resolve({ c, onClose, onDone }: { c: Complaint; onClose: () => void; on
   );
 }
 
-/** Edit a complaint: type, product, issue tag and details. */
+/** Edit a complaint: type, product, issue tag, details and proof links. */
 function EditComplaint({ c, onClose, onDone }: { c: Complaint; onClose: () => void; onDone: (c: Complaint) => void }) {
   useEscape(onClose);
   const master = useMasterNames();
@@ -297,6 +403,7 @@ function EditComplaint({ c, onClose, onDone }: { c: Complaint; onClose: () => vo
   const [product, setProduct] = useState(c.product ?? '');
   const [issue, setIssue] = useState(c.issue ?? '');
   const [details, setDetails] = useState(c.details ?? '');
+  const [proof, setProof] = useState<Proof[]>(c.proof ?? []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const types = opts.ctypes.includes(c.category) ? opts.ctypes : [...opts.ctypes, c.category];
@@ -304,10 +411,16 @@ function EditComplaint({ c, onClose, onDone }: { c: Complaint; onClose: () => vo
     if (!type) { setErr('Choose the complaint type.'); return; }
     setBusy(true);
     const { data, error } = await db().rpc('edit_complaint', { p_id: c.id, p_category: type, p_details: details, p_product: product, p_issue: issue });
+    if (error) { setBusy(false); setErr(/edit_complaint/.test(error.message) ? 'The database update for editing complaints is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
+    let saved = data as Complaint;
+    if (!sameProof(proof, c.proof ?? [])) {
+      const p = await saveProof(c.id, proof);
+      if (!p.data) { setBusy(false); pushToSheet(); setErr(`The other changes are saved, but the proof links weren’t: ${p.error}`); return; }
+      saved = p.data;
+    }
     setBusy(false);
-    if (error) { setErr(/edit_complaint/.test(error.message) ? 'The database update for editing complaints is still being applied (within about 10 minutes). Try again shortly.' : error.message); return; }
     pushToSheet();
-    onDone(data as Complaint);
+    onDone(saved);
   }
   return (
     <>
@@ -330,8 +443,9 @@ function EditComplaint({ c, onClose, onDone }: { c: Complaint; onClose: () => vo
               ))}
             </div>
             <textarea className="cp-text" rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="Details: what did the customer say? (optional)" />
-            {err ? <p className="error">{err}</p> : null}
           </section>
+          <ProofEditor proof={proof} onChange={setProof} />
+          {err ? <p className="error">{err}</p> : null}
         </div>
         <footer className="op-foot">
           <button onClick={onClose}>Cancel</button>
@@ -487,7 +601,8 @@ export function Complaints({ data }: { data: DashboardData }) {
           <button className="cp-issue" onClick={() => setEditing(r)} title="Edit complaint">{r.product || r.issue ? [r.product, r.issue].filter(Boolean).join(' · ') : '+ Product / issue'}</button>
         </span>
         {r.details ? <div className="sub cd-remark" title={r.details}>{r.details}</div> : null}
-      </>), csv: (r) => [r.product, r.issue, r.category, r.details].filter(Boolean).join(' | ') },
+        <ProofLinks proof={r.proof} />
+      </>), csv: (r) => [r.product, r.issue, r.category, r.details, ...(r.proof ?? []).map((p) => `${p.kind === 'image' ? 'Image' : 'Video'}: ${p.url}`)].filter(Boolean).join(' | ') },
 
     { key: 'status', label: 'Status', render: (r) => (r.status === 'resolved'
       ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button><button className="icon-btn cp-edit" onClick={() => setEditing(r)} aria-label="Edit complaint" title="Edit complaint"><Icon name="edit" size={13} /></button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
@@ -576,7 +691,7 @@ export function Complaints({ data }: { data: DashboardData }) {
         ) : undefined}
         empty={list === null ? 'Loading complaints…' : tab === 'open' ? 'No open complaints.' : 'No complaints in this date range.'}
       />
-      {picked ? <NewComplaint hit={picked} onClose={() => setPicked(null)} onSaved={(c) => { upsert(c); setPicked(null); setTab('open'); setNote(`Complaint added for ${c.order_name}.`); }} /> : null}
+      {picked ? <NewComplaint hit={picked} onClose={() => setPicked(null)} onSaved={(c, msg) => { upsert(c); setPicked(null); setTab('open'); setUndoId(null); setNote(msg ?? `Complaint added for ${c.order_name}.`); }} /> : null}
       {resolving ? <Resolve c={resolving} onClose={() => setResolving(null)} onDone={(c) => { upsert(c); setResolving(null); setNote(`${c.order_name}: complaint resolved.`); }} /> : null}
       {removing ? <ConfirmRemove c={removing} onClose={() => setRemoving(null)} onYes={() => { const c = removing; setRemoving(null); remove(c, true); }} /> : null}
       {editing ? <EditComplaint c={editing} onClose={() => setEditing(null)} onDone={(c) => { upsert(c); setEditing(null); }} /> : null}

@@ -190,5 +190,9 @@ test('dashboard complaint -> complaints tab cells, by header name', () => {
   assert.equal(cells['Status'], 'Not resolved');
   assert.equal(cells['Warehouse Status'], 'Processed · 11-Dec-2026 · Delhivery');
   assert.equal(cells['Resolved Date'], '');
+  assert.equal(cells['Proof Links'], '');
+  const withProof = ctx.complaintCells({ id: 8, created_at: '2026-12-12T10:00:00Z', status: 'open',
+    proof: [{ url: 'https://drive.google.com/file/d/abc/view', kind: 'video' }, { url: 'https://i.example.com/a.jpg', kind: 'image' }] }, 'Asia/Kolkata');
+  assert.equal(withProof['Proof Links'], 'Video: https://drive.google.com/file/d/abc/view\nImage: https://i.example.com/a.jpg');
   assert.ok(ctx.COMPLAINT_HEADERS.every((h) => h === 'S.NO' || h in cells));
 });
