@@ -42,10 +42,10 @@ const fmtDay = (iso: string | null | undefined) => {
   return `${fmtDate(new Date(d.getTime() + 330 * 60000).toISOString())}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`;
 };
 
-/** The history status is worked out from our own data, not the courier: say so on hover. */
+/** Where the history status comes from, on hover. */
 const OUTCOME_HINT: Partial<Record<Outcome, string>> = {
-  in_transit: 'Estimate: packed by the warehouse less than 10 days ago and not returned. Open the order for live courier tracking.',
-  delivered: 'Estimate: packed 10+ days ago and not returned. Open the order for live courier tracking.',
+  in_transit: 'From the courier\'s status in Shopify. If the courier sends no updates: packed less than 10 days ago and not returned.',
+  delivered: 'From the courier\'s status in Shopify. If the courier sends no updates: packed 10+ days ago and not returned.',
 };
 type Call = { when: string; by: string | null; action: string | null; response: string | null; attempt: string | null; remark: string | null; source: 'dashboard' | 'sheet'; undone?: boolean };
 
@@ -136,6 +136,8 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
         admin<Tracking>('orderTracking', { orderKey }, 60000).then((t) => {
           if (!alive) return;
           setTrack(t);
+          // the courier status was just saved: reload the history so this order's status follows it
+          db().rpc('customer_orders', { p_key: orderKey }).then(({ data, error }) => alive && !error && data && setPast(data as PastOrder[]));
           setO((cur) => (cur ? { ...cur, financial_status: t.financial_status ?? cur.financial_status, fulfillment_status: t.fulfillment_status ?? cur.fulfillment_status } : cur));
         }, () => alive && setTrack('error'));
       }

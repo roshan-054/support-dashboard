@@ -34,5 +34,6 @@
   "20261216010000_complaint_edit.sql",
   "20261216020000_remark_edit_solved.sql",
   "20261217010000_outcome_ship_date.sql",
-  "20261221010000_complaint_proof.sql"
+  "20261221010000_complaint_proof.sql",
+  "20261221020000_ship_status.sql"
 ]
