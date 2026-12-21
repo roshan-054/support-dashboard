@@ -313,6 +313,16 @@ function findCallRow(header, values, e) {
   return null;
 }
 
+/** The courier status of an order from its Shopify shipments: Delivered if any shipment was delivered, else the
+ *  latest shipment's status. Cancelled shipments are ignored. */
+function shipStatus(list) {
+  var live = (list || []).filter(function (f) { return f && f.displayStatus !== 'CANCELED' && f.status !== 'CANCELLED'; });
+  var done = live.filter(function (f) { return f.deliveredAt || f.displayStatus === 'DELIVERED'; })[0];
+  if (done) return { status: 'DELIVERED', delivered_at: done.deliveredAt || null };
+  live.sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+  return { status: live[0] ? live[0].displayStatus || null : null, delivered_at: null };
+}
+
 /** Shopify GraphQL order -> orders row. Only Shopify-owned columns, so Phase 2 workflow columns are kept. */
 function mapOrder(n, includeCustomer, includeAddress, includeItems) {
   if (!n || !n.name) return null;
@@ -339,6 +349,11 @@ function mapOrder(n, includeCustomer, includeAddress, includeItems) {
   };
   if (n.discountCodes !== undefined) {
     row.discount_codes = (n.discountCodes || []).map(function (c) { return String(c || '').trim().toUpperCase(); }).filter(Boolean);
+  }
+  if (n.fulfillments !== undefined) {
+    var sh = shipStatus(n.fulfillments);
+    row.ship_status = sh.status;
+    row.delivered_at = sh.delivered_at;
   }
   if (includeItems) {
     var items = (n.lineItems && n.lineItems.nodes) || [];
@@ -849,7 +864,7 @@ var DashboardApp = function (config) {
     var includeAddress = addressReady();
     var includeItems = itemsReady();
     var fields = orderFields(includeCustomer, includeAddress, includeItems);
-    var query = 'query($q: String!, $after: String) { orders(first: ' + (includeItems ? 50 : 250) + ', after: $after, query: $q, sortKey: UPDATED_AT) {' +
+    var query = 'query($q: String!, $after: String) { orders(first: ' + (includeItems || shipReady() ? 50 : 250) + ', after: $after, query: $q, sortKey: UPDATED_AT) {' +
       ' pageInfo { hasNextPage endCursor } nodes { ' + fields + ' } } }';
 
     try {
@@ -905,7 +920,52 @@ var DashboardApp = function (config) {
       (includeCustomer ? ' customer { displayName phone }' : '') +
       (includeCustomer && emailReady() ? ' email' : '') +
       (includeItems ? ' lineItems(first: 10) { nodes { sku } }' : '') +
-      (couponsReady() ? ' discountCodes' : '');
+      (couponsReady() ? ' discountCodes' : '') +
+      (shipReady() ? ' ' + SHIP_FIELDS : '');
+  }
+
+  var SHIP_FIELDS = 'fulfillments(first: 5) { status displayStatus createdAt deliveredAt }';
+
+  /** Courier status is stored once the database has the ship_status column. */
+  function shipReady() {
+    if (props.getProperty('SHIP_COLUMNS') === '1') return true;
+    try {
+      rest('get', 'orders?select=ship_status,delivered_at&limit=1', null, 'return=representation');
+      props.setProperty('SHIP_COLUMNS', '1');
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** Shipped orders the courier hasn't delivered yet (last 45 days): ask Shopify for their shipment status every
+   *  30 minutes, 50 orders per request, so Customer history shows Delivered / In transit from the courier. */
+  function fillShipStatus(maxMillis) {
+    if (!shipReady()) return 'database not ready';
+    if (Date.now() - Number(props.getProperty('SHIP_FILL_AT') || 0) < 30 * 60000) return 'checked recently';
+    var started = Date.now();
+    var from = formatDate(new Date(Date.now() - 45 * 86400000), TIME_ZONE);
+    var todo = [];
+    for (var off = 0; ; off += 1000) {
+      var part = rest('get', 'orders?select=order_name&cancelled_at=is.null&delivered_at=is.null&order_date=gte.' + from +
+        '&fulfillment_status=in.(FULFILLED,PARTIALLY_FULFILLED)&order=order_date&limit=1000&offset=' + off, null, 'return=representation') || [];
+      part.forEach(function (o) { if (o.order_name) todo.push(o.order_name); });
+      if (part.length < 1000) break;
+    }
+    var query = 'query($q: String!) { orders(first: 50, query: $q) { nodes { name ' + SHIP_FIELDS + ' } } }';
+    var token = shopifyToken(), saved = 0, seen = 0, j = 0;
+    for (; j < todo.length && Date.now() - started < maxMillis; j += 50) {
+      var q = todo.slice(j, j + 50).map(function (n) { return 'name:"' + String(n).replace(/"/g, '') + '"'; }).join(' OR ');
+      var nodes = shopifyQuery(token, query, { q: q }).data.orders.nodes;
+      var list = nodes.map(function (n) {
+        var d = String(n.name || '').match(/(\d+)\s*$/), sh = shipStatus(n.fulfillments);
+        return d ? { k: d[1], s: sh.status, d: sh.delivered_at } : null;
+      }).filter(Boolean);
+      seen += list.length;
+      if (list.length) saved += Number(rest('post', 'rpc/set_ship_status', { p: list }, 'return=representation')) || 0;
+    }
+    if (j >= todo.length) props.setProperty('SHIP_FILL_AT', String(Date.now()));
+    return saved + ' updated of ' + seen + ' shipped orders' + (j < todo.length ? ' (more next run)' : '');
   }
 
   /** Coupon codes are stored once the database has the discount_codes column. */
@@ -1483,6 +1543,10 @@ var DashboardApp = function (config) {
           left = level ? 0 : 300000 - (Date.now() - started);
         }
         if (left > 60000) {
+          try { out.shipping = fillShipStatus(left - 45000); } catch (e) { out.shipping = 'Error: ' + e.message; console.error(e); }
+          left = level ? 0 : 300000 - (Date.now() - started);
+        }
+        if (left > 60000) {
           try { out.addresses = backfillAddresses(left - 45000); } catch (e) { out.addresses = 'Error: ' + e.message; console.error(e); }
         }
         left = level ? 0 : 300000 - (Date.now() - started);
@@ -1931,6 +1995,8 @@ var DashboardApp = function (config) {
           amount: t.amountSet && t.amountSet.shopMoney ? Number(t.amountSet.shopMoney.amount) : null };
       });
       var fresh = { financial_status: n.displayFinancialStatus || null, fulfillment_status: n.displayFulfillmentStatus || null };
+      var sh = shipStatus(n.fulfillments);
+      if (shipReady()) { fresh.ship_status = sh.status; fresh.delivered_at = sh.delivered_at; }
       try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), fresh); } catch (e) {}
       return { financial_status: fresh.financial_status, fulfillment_status: fresh.fulfillment_status,
         gateways: n.paymentGatewayNames || [], shipments: shipments, payments: payments, events: !!n.transactions };
