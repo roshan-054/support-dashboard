@@ -18,6 +18,35 @@ const OUTCOME: Record<Outcome, [string, string]> = {
   delivered: ['Delivered', 'good'], in_transit: ['In transit', 'info'], not_shipped: ['Not shipped', 'none'],
   returned: ['Returned (RTO)', 'bad'], cancelled: ['Cancelled', 'warn'],
 };
+type Shipment = {
+  name: string | null; status: string | null; display_status: string | null; created_at: string | null; updated_at: string | null;
+  in_transit_at: string | null; delivered_at: string | null; estimated_at: string | null;
+  tracking: { company: string | null; number: string | null; url: string | null }[];
+  last_event: { status: string | null; at: string | null; message: string | null; place: string | null } | null;
+};
+type Payment = { kind: string | null; status: string | null; gateway: string | null; at: string | null; amount: number | null };
+type Tracking = { financial_status: string | null; fulfillment_status: string | null; gateways: string[]; shipments: Shipment[]; payments: Payment[]; events: boolean };
+/** Shopify shipment status words, in plain English, with a tone. */
+const SHIP_STATUS: Record<string, [string, string]> = {
+  DELIVERED: ['Delivered', 'good'], IN_TRANSIT: ['In transit', 'info'], OUT_FOR_DELIVERY: ['Out for delivery', 'info'],
+  ATTEMPTED_DELIVERY: ['Delivery attempted', 'warn'], READY_FOR_PICKUP: ['Ready for pickup', 'info'], PICKED_UP: ['Picked up', 'good'],
+  CONFIRMED: ['Shipped (no courier update yet)', 'idle'], FULFILLED: ['Shipped (no courier update yet)', 'idle'], SUBMITTED: ['Sent to courier', 'idle'],
+  LABEL_PRINTED: ['Label printed', 'idle'], LABEL_PURCHASED: ['Label bought', 'idle'], LABEL_VOIDED: ['Label cancelled', 'warn'],
+  MARKED_AS_FULFILLED: ['Marked fulfilled (no courier update yet)', 'idle'], NOT_DELIVERED: ['Not delivered', 'bad'],
+  FAILURE: ['Delivery failed', 'bad'], CANCELED: ['Shipment cancelled', 'warn'], CARRIER_PICKED_UP: ['Picked up by courier', 'info'],
+};
+const words = (s: string | null | undefined) => (s ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : '');
+const fmtDay = (iso: string | null | undefined) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${fmtDate(new Date(d.getTime() + 330 * 60000).toISOString())}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`;
+};
+
+/** The history status is worked out from our own data, not the courier: say so on hover. */
+const OUTCOME_HINT: Partial<Record<Outcome, string>> = {
+  in_transit: 'Estimate: packed by the warehouse less than 10 days ago and not returned. Open the order for live courier tracking.',
+  delivered: 'Estimate: packed 10+ days ago and not returned. Open the order for live courier tracking.',
+};
 type Call = { when: string; by: string | null; action: string | null; response: string | null; attempt: string | null; remark: string | null; source: 'dashboard' | 'sheet'; undone?: boolean };
 
 /** Small copy-to-clipboard button (shows a tick for a moment). */
@@ -86,11 +115,12 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const [copied, setCopied] = useState(false);
   const [fetching, setFetching] = useState<'' | 'busy' | 'done'>('');
   const [blocked, setBlocked] = useState<string[]>([]);
+  const [track, setTrack] = useState<Tracking | null | 'busy' | 'error'>(null);
   const master = useMasterNames();
 
   useEffect(() => {
     let alive = true;
-    setO(undefined); setPast(null); setCalls(null); setReturned(null); setWh(undefined);
+    setO(undefined); setPast(null); setCalls(null); setReturned(null); setWh(undefined); setTrack(null);
     db().from('wh_orders').select('processed,process_status,logistic_partner,processed_date').eq('order_key', orderKey)
       .order('processed', { ascending: false }).order('row_num', { ascending: false }).limit(1)
       .then(({ data }) => alive && setWh((data?.[0] as never) ?? null), () => alive && setWh(null));
@@ -100,6 +130,15 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
       if (!alive) return;
       const row = (r.data as OrderRow) ?? null;
       setO(row);
+      // shipments and payment entries, straight from Shopify (skipped for orders that never shipped and aren't marked paid)
+      if (row && !row.cancelled_at && !(row.fulfillment_status === 'UNFULFILLED' && row.financial_status !== 'PAID')) {
+        setTrack('busy');
+        admin<Tracking>('orderTracking', { orderKey }, 60000).then((t) => {
+          if (!alive) return;
+          setTrack(t);
+          setO((cur) => (cur ? { ...cur, financial_status: t.financial_status ?? cur.financial_status, fulfillment_status: t.fulfillment_status ?? cur.fulfillment_status } : cur));
+        }, () => alive && setTrack('error'));
+      }
       // street address or email not stored yet: ask Shopify for this one order now
       if (row && (!row.address || !row.email)) {
         setFetching('busy');
@@ -148,6 +187,16 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
     ? { orders: past.length, returns: count('returned'), cancelled: count('cancelled'), delivered: count('delivered'), inTransit: count('in_transit') }
     : undefined;
   const flag = customerFlag(hist);
+  // A COD order shows PAID once someone (or a shipping app) marks it paid in Shopify; say when, so it isn't read as prepaid.
+  const paidNote = (() => {
+    if (!o || o.payment_type !== 'COD' || o.financial_status !== 'PAID') return '';
+    const t = track && typeof track === 'object' ? track : null;
+    const pay = t?.payments.filter((x) => x.status === 'SUCCESS' && (x.kind === 'SALE' || x.kind === 'CAPTURE')).pop();
+    if (!pay?.at) return 'COD order marked paid in Shopify (cash not collected online)';
+    const shipped = t?.shipments.map((f) => f.created_at).filter(Boolean).sort()[0];
+    const sameDay = shipped && Math.abs(new Date(shipped).getTime() - new Date(pay.at).getTime()) < 36e5 * 2;
+    return `COD marked paid ${fmtDay(pay.at)}${pay.gateway ? ` via ${pay.gateway}` : ''}${sameDay ? ', when it was shipped' : ''}`;
+  })();
   const products = o ? [...new Set((o.skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))] : [];
   const place = o ? [o.city, o.state, o.pincode].filter(Boolean).join(', ') : '';
 
@@ -215,11 +264,44 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                 {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : isAisensyConfirmedTag(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : isAisensyConfirmedTag(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
               </div>
               <div className="op-kv">
-                <span>Payment</span><b>{o.financial_status ?? '—'}</b>
+                <span>Payment</span><b>{o.financial_status ?? '—'}{paidNote ? <span className="muted op-paid"> · {paidNote}</span> : null}</b>
                 <span>Fulfilment</span><b>{o.fulfillment_status ?? '—'}</b>
                 {returned ? <><span>Returned</span><b className="bad">{fmtDate(returned.return_date)}{returned.status ? ` · ${returned.status}` : ''}</b></> : null}
               </div>
             </section>
+
+            {track ? (
+              <section className="op-sec">
+                <h3>Tracking</h3>
+                {track === 'busy' ? <div className="muted">Getting tracking from Shopify…</div>
+                  : track === 'error' ? <div className="muted">Couldn't get tracking from Shopify just now. Close and open the order to try again.</div>
+                  : !track.shipments.length ? <div className="muted">Not shipped yet: Shopify has no shipment for this order.</div>
+                  : track.shipments.map((f, i) => {
+                    const t = f.tracking[0];
+                    const [label, tone] = SHIP_STATUS[f.display_status ?? ''] ?? [words(f.display_status) || 'Shipped', 'idle'];
+                    const ev = f.last_event;
+                    return (
+                      <div key={f.name ?? i} className="op-track">
+                        <div className="op-track-head">
+                          <span className={`tag tag-${tone}`}>{label}</span>
+                          {t?.url ? <a className="btn-sm" href={t.url} target="_blank" rel="noreferrer"><Icon name="truck" size={12} /> Track</a> : null}
+                        </div>
+                        <div className="op-kv">
+                          <span>Courier</span><b>{t?.company || <span className="muted">Not set in Shopify</span>}</b>
+                          <span>AWB</span><b>{t?.number ? <span className="op-awb">{t.number}<CopyButton text={t.number} label="Copy AWB" /></span> : <span className="muted">No tracking number in Shopify</span>}</b>
+                          <span>Shipped</span><b>{fmtDay(f.created_at)}</b>
+                          {f.in_transit_at ? <><span>In transit</span><b>{fmtDay(f.in_transit_at)}</b></> : null}
+                          {f.delivered_at ? <><span>Delivered</span><b className="good">{fmtDay(f.delivered_at)}</b></> : f.estimated_at ? <><span>Expected</span><b>{fmtDate(f.estimated_at)}</b></> : null}
+                          {ev ? <><span>Last update</span><b>{words(ev.status)}{ev.place ? ` · ${ev.place}` : ''}{ev.at ? ` · ${fmtDay(ev.at)}` : ''}{ev.message ? <span className="muted"> · {ev.message}</span> : null}</b></> : null}
+                        </div>
+                        {!ev && !f.in_transit_at && !f.delivered_at ? (
+                          <div className="muted op-note">The courier hasn't sent any updates to Shopify, so the live status is only on the courier's site{t?.url ? ' (Track button)' : ''}.</div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+              </section>
+            ) : null}
 
             <OrderVideos orderKey={orderKey} />
 
@@ -258,7 +340,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                       <span className="muted">{fmtDate(p.order_date)}</span>
                       <span className="muted">{p.payment_type}</span>
                       <span>{p.total != null ? `₹${Math.round(p.total).toLocaleString('en-IN')}` : ''}</span>
-                      {(() => { const [label, tone] = OUTCOME[outcomeOf(p)]; return <span className={`tag tag-${tone}`}>{label}</span>; })()}
+                      {(() => { const [label, tone] = OUTCOME[outcomeOf(p)]; return <span className={`tag tag-${tone}`} title={OUTCOME_HINT[outcomeOf(p)]}>{label}</span>; })()}
                     </li>
                   ))}
                 </ul>

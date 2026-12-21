@@ -1218,3 +1218,11 @@ button.cd-solve:hover { background: color-mix(in oklab, var(--good) 12%, transpa
 
 /* Net orders card: the note on the gap to All orders wraps under the number instead of pushing COD/Prepaid to a new line */
 .kgroups-4 .kgroup:first-child .kitem-main .kitem-note { max-width: 22ch; }
+
+/* order pop-up: tracking */
+.op-track + .op-track { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.op-track-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.op-track .op-kv { margin-top: 8px; }
+.op-awb { color: var(--text); display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.op-kv b.good { color: var(--good); }
+.op-paid { font-weight: 500; }

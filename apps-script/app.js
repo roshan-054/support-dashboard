@@ -1890,6 +1890,50 @@ var DashboardApp = function (config) {
         try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), row); } catch (x) {}
       }
       return out;
+    },
+
+    /** One order's shipments from Shopify: courier, AWB, tracking link and the latest courier status,
+     *  plus the payment entries (so a COD order shown as PAID says when and how it was marked paid). */
+    orderTracking: function (p) {
+      var key = String(p.orderKey || '').replace(/[^\w-]/g, '');
+      if (!key) throw new Error('Order missing');
+      var have = rest('get', 'orders?order_key=eq.' + encodeURIComponent(key) + '&select=order_name', null, 'return=representation') || [];
+      var name = (have[0] && have[0].order_name) || key;
+      var token = shopifyToken();
+      var q = JSON.stringify('name:"' + String(name).replace(/"/g, '') + '"');
+      var ship = 'fulfillments(first: 10) { name status displayStatus createdAt updatedAt inTransitAt deliveredAt estimatedDeliveryAt' +
+        ' trackingInfo(first: 5) { company number url }';
+      var events = ' events(first: 1, sortKey: HAPPENED_AT, reverse: true) { nodes { status happenedAt message city province } }';
+      var pay = ' transactions(first: 10) { kind status gateway processedAt createdAt amountSet { shopMoney { amount } } }';
+      var head = '{ orders(first: 1, query: ' + q + ') { nodes { name displayFinancialStatus displayFulfillmentStatus paymentGatewayNames ';
+      var json, n;
+      try {
+        json = shopifyQuery(token, head + ship + events + ' }' + pay + ' } } }', {});
+      } catch (e) {
+        // courier events or payment entries may not be readable with this app's access: keep the shipment basics
+        json = shopifyQuery(token, head + ship + ' } } } }', {});
+      }
+      n = json.data.orders.nodes[0];
+      if (!n) throw new Error('Shopify has no order ' + name);
+      var shipments = (n.fulfillments || []).map(function (f) {
+        var ev = f.events && f.events.nodes && f.events.nodes[0];
+        return {
+          name: f.name || null, status: f.status || null, display_status: f.displayStatus || null,
+          created_at: f.createdAt || null, updated_at: f.updatedAt || null, in_transit_at: f.inTransitAt || null,
+          delivered_at: f.deliveredAt || null, estimated_at: f.estimatedDeliveryAt || null,
+          tracking: (f.trackingInfo || []).map(function (t) { return { company: t.company || null, number: t.number || null, url: t.url || null }; }),
+          last_event: ev ? { status: ev.status || null, at: ev.happenedAt || null, message: ev.message || null,
+            place: [ev.city, ev.province].filter(function (x) { return x; }).join(', ') || null } : null
+        };
+      });
+      var payments = (n.transactions || []).map(function (t) {
+        return { kind: t.kind || null, status: t.status || null, gateway: t.gateway || null, at: t.processedAt || t.createdAt || null,
+          amount: t.amountSet && t.amountSet.shopMoney ? Number(t.amountSet.shopMoney.amount) : null };
+      });
+      var fresh = { financial_status: n.displayFinancialStatus || null, fulfillment_status: n.displayFulfillmentStatus || null };
+      try { rest('patch', 'orders?order_key=eq.' + encodeURIComponent(key), fresh); } catch (e) {}
+      return { financial_status: fresh.financial_status, fulfillment_status: fresh.fulfillment_status,
+        gateways: n.paymentGatewayNames || [], shipments: shipments, payments: payments, events: !!n.transactions };
     }
   };
 
