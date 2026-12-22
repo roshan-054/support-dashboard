@@ -353,3 +353,30 @@ button.cd-tile:hover:not(:disabled) { border-color: var(--k5); }
   .card.login { padding: 28px 22px; }
   .kpi { padding: 13px 14px; }
 }
+
+/* Customers: the suspicious list and the coupon codes sit side by side, both compact, and end at the same height */
+.cu-pair { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.cu-pair td { max-width: none; overflow: visible; }
+.sm-card table { table-layout: fixed; width: 100%; min-width: 0; }
+.sm-card .cd-acts { gap: 4px; justify-content: flex-end; }
+.cu-pair > div { display: flex; flex-direction: column; min-width: 0; }
+.cu-pair > div > .card:not(.card-full) { flex: 1; }
+.sm-cust { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.sm-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sm-line .muted, .sm-added, .sm-new .muted { font-size: 12px; }
+.sm-new { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.sm-new-btn, .sm-new-btn:hover:not(:disabled) { border: 0; cursor: pointer; font-weight: 700; background: var(--gry-3); color: var(--gry-4); }
+.filter-note:has(.sm-alert) { background: none; padding: 0; margin-top: 4px; }
+.sm-alert { display: inline-flex; align-items: center; gap: 6px; color: var(--pnk-4); font-weight: 600; }
+/* a customer on the suspicious list ordered again: solid chip and a tinted row, in every list */
+.tag.cf-new, button.tag.cf-new:hover:not(:disabled) { background: var(--pnk-5); color: #fff; }
+.tag.cf-new .cd-flag-n { color: inherit; }
+:root[data-theme='dark'] .tag.cf-new { color: #2d0f19; }
+tbody tr.sm-row-new > td, tbody tr:has(.cf-new) > td { background: var(--pnk-2); }
+tbody tr.sm-row-new > td:first-child, tbody tr:has(.cf-new) > td:first-child { box-shadow: inset 4px 0 0 var(--pnk-5); }
+@media (max-width: 1340px) { .cu-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  /* phone: customer, new order and buttons all fit; order and return counts are in the customer pop-up */
+  .sm-card th:nth-child(3), .sm-card th:nth-child(4), .sm-card tr > td:nth-child(3), .sm-card tr > td:nth-child(4) { display: none; }
+  .sm-card th:nth-child(1) { width: 46% !important; } .sm-card th:nth-child(2) { width: 32% !important; } .sm-card th:nth-child(5) { width: 22% !important; }
+}

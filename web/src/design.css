@@ -259,5 +259,5 @@ td.pin { z-index: 1; background: var(--surface); }
 .sm-who { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
 .sm-who .muted { font-size: 12px; }
 .sm-reason { white-space: normal; overflow-wrap: anywhere; }
-.sm-card { margin-bottom: 16px; }
+.cu-pair .card { margin-bottom: 0; }
 .op-mark { margin-top: 10px; }

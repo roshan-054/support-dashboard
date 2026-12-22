@@ -22,12 +22,16 @@ async function flush() {
     const part = keys.slice(i, i + 300);
     const [r, t] = await Promise.all([
       db().rpc('customer_history', { p_keys: part }),
-      db().from('orders').select('order_key,tags').in('order_key', part),
+      db().from('orders').select('order_key,tags,created_at').in('order_key', part),
     ]);
-    for (const x of (t.data ?? []) as { order_key: string; tags: string[] | null }[]) tagCache.set(x.order_key, x.tags ?? []);
+    const placed = new Map<string, string>();
+    for (const x of (t.data ?? []) as { order_key: string; tags: string[] | null; created_at: string }[]) {
+      tagCache.set(x.order_key, x.tags ?? []);
+      placed.set(x.order_key, x.created_at);
+    }
     const by = new Map<string, CustomerHistory>();
     for (const x of (r.data ?? []) as Raw[]) {
-      by.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total, phone10: x.phone10 });
+      by.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total, phone10: x.phone10, placedAt: placed.get(x.order_key) });
     }
     part.forEach((k) => cache.set(k, by.get(k) ?? null));
   }
@@ -41,7 +45,7 @@ function want(key: string) {
   if (!timer) timer = setTimeout(flush, 40);
 }
 
-/** Small chip: ↻ ×3 for a repeat customer, ⚠ 1/2 for a suspicious one. Hover for the full history. */
+/** Small chip: ↻ ×3 for a repeat customer, ⚠ 1/2 for a suspicious one, ⚠ New order when a customer on the suspicious list ordered again. Hover for the full history. */
 export function CustomerFlagIcon({ orderKey }: { orderKey: string | null | undefined }) {
   useMarks();
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => version);
@@ -51,8 +55,8 @@ export function CustomerFlagIcon({ orderKey }: { orderKey: string | null | undef
   if (!f || !h) return null;
   const bad = f.tone === 'bad';
   return (
-    <span className={`tag tag-${bad ? 'bad' : 'info'} cf-icon`} title={f.title} aria-label={f.title}>
-      <span aria-hidden="true">{bad ? '⚠' : '↻'}</span>{flagCount(h, f.tone)}
+    <span className={`tag tag-${bad ? 'bad' : 'info'} cf-icon${f.isNew ? ' cf-new' : ''}`} title={f.title} aria-label={f.title}>
+      <span aria-hidden="true">{bad ? '⚠' : '↻'}</span>{f.isNew ? 'New order' : flagCount(h, f.tone)}
     </span>
   );
 }
