@@ -220,3 +220,44 @@ test('Google limit used up by other scripts of the account: our own budget shrin
   now += 7 * 86400000;
   assert.equal(app.fetchBudget(), 18000);
 });
+
+test('Shopify sync handed to Supabase: used only while it is really running there', () => {
+  const store = { SHOPIFY_STORE: 'shop.myshopify.com', SHOPIFY_ACCESS_TOKEN: 'tok', SUPABASE_SECRET_KEY: 'sb_secret_x', SUPABASE_PUBLISHABLE_KEY: 'p',
+    ADDRESS_COLUMNS: '1', ADDRESS_LINE: '1', ITEM_COLUMNS: '1', SHIP_COLUMNS: '1', COUPON_COLUMN: '1', ORDER_EMAIL: '0' };
+  let now = Date.UTC(2026, 11, 22, 12), db = null, calls = [];
+  class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+  const c = vm.createContext({
+    Intl, Date: FakeDate, Object, String, Number, JSON, Math, isFinite, isNaN, Array, console: { warn() {}, error() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, deleteProperty: (k) => { delete store[k]; } }) },
+    Utilities: { base64Encode: (x) => x, computeDigest: (a, t) => 'h' + t.length + t.slice(-60), DigestAlgorithm: { MD5: 1 } },
+    UrlFetchApp: { fetch: (url, o) => {
+      calls.push(url.split('/').pop());
+      if (!db) return reply(404, { message: 'no function' });
+      if (/configure$/.test(url)) { const p = JSON.parse(o.payload).p; db = { ...db, sig: p.sig, token: p.token, last_ok_at: null }; }
+      return reply(200, { ready: db.ready, sig: db.sig, last_ok_at: db.last_ok_at });
+    } },
+  });
+  vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), c);
+  const app = c.DashboardApp({ projectRef: 'x' });
+  assert.equal(app.shopifyInDb(), false); // database update not applied yet
+  db = { ready: false };
+  assert.equal(app.shopifyInDb(), false); // the project can't run timers: nothing handed over
+  assert.equal(db.token, undefined);
+  db = { ready: true };
+  assert.equal(app.shopifyInDb(), false); // handed over, but not seen working yet
+  assert.equal(db.token, 'tok');
+  db.last_ok_at = new Date(now).toISOString();
+  assert.equal(app.shopifyInDb(), true);
+  calls = [];
+  now += 10 * 60000;
+  assert.equal(app.shopifyInDb(), true);
+  assert.deepEqual(calls, []); // no web request between the half-hour checks
+  now += 30 * 60000; // it stopped: Apps Script takes over again
+  assert.equal(app.shopifyInDb(), false);
+  db.last_ok_at = new Date(now).toISOString();
+  assert.equal(app.shopifyInDb(), true);
+  store.SHOPIFY_ACCESS_TOKEN = 'new';
+  assert.equal(app.shopifyInDb(), false); // a new token is handed over at once
+  assert.equal(db.token, 'new');
+});

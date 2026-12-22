@@ -921,6 +921,36 @@ var DashboardApp = function (config) {
     }
   }
 
+  /** The Shopify sync runs inside Supabase (its own timer, no Google web requests). Apps Script hands over the store,
+   *  fields and token whenever they change, checks every 30 minutes that it still runs, and syncs itself when not. */
+  function shopifyInDb() {
+    if (!shopifyStore() || !(props.getProperty('SHOPIFY_ACCESS_TOKEN') || props.getProperty('SHOPIFY_CLIENT_ID'))) return false;
+    var customer = props.getProperty('SHOPIFY_INCLUDE_CUSTOMER') === '1', address = addressReady(), items = itemsReady();
+    var cfg = {
+      store: shopifyStore(), api_version: SHOPIFY_API_VERSION, fields: orderFields(customer, address, items),
+      flags: { customer: customer, address: !!address, line: address === 'line', items: items, ship: shipReady() }
+    };
+    var token = props.getProperty('SHOPIFY_ACCESS_TOKEN');
+    if (token) cfg.token = token;
+    else { cfg.client_id = props.getProperty('SHOPIFY_CLIENT_ID'); cfg.client_secret = props.getProperty('SHOPIFY_CLIENT_SECRET'); }
+    var sig = md5(JSON.stringify(cfg));
+    if (props.getProperty('SHOPIFY_DB_SIG') === sig && Date.now() - Number(props.getProperty('SHOPIFY_DB_AT') || 0) < 30 * 60000) return true;
+    try {
+      var st = rest('post', 'rpc/shopify_sync_status', {}, 'return=representation') || {};
+      if (st.ready && st.sig !== sig) {
+        cfg.sig = sig;
+        st = rest('post', 'rpc/shopify_sync_configure', { p: cfg }, 'return=representation') || {};
+      }
+      if (st.ready && st.sig === sig && st.last_ok_at && Date.now() - new Date(st.last_ok_at).getTime() < 15 * 60000) {
+        props.setProperty('SHOPIFY_DB_SIG', sig);
+        props.setProperty('SHOPIFY_DB_AT', String(Date.now()));
+        return true;
+      }
+    } catch (e) { console.warn('Shopify sync in Supabase: ' + e.message); } // database update not applied yet
+    props.deleteProperty('SHOPIFY_DB_SIG');
+    return false;
+  }
+
   function orderFields(includeCustomer, includeAddress, includeItems) {
     var addr = [];
     if (includeCustomer) addr.push('name phone');
@@ -1551,7 +1581,9 @@ var DashboardApp = function (config) {
       }
       // Shopify: every 5 minutes, like VMS. Every minute was over half of all our web requests.
       if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > every(level, 5, 5, 15) * 60000 - 10000) {
-        try { out.shopify = syncShopify(Math.max(30000, 280000 - (Date.now() - started))); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
+        var inDb = shopifyInDb();
+        if (inDb) out.shopify = 'runs in Supabase';
+        else try { out.shopify = syncShopify(Math.max(30000, 280000 - (Date.now() - started))); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
         // the fill-ins and one-time back-fills are optional: only while under half the daily budget
         var left = level ? 0 : 300000 - (Date.now() - started);
         if (left > 60000) {
@@ -1559,7 +1591,7 @@ var DashboardApp = function (config) {
           left = level ? 0 : 300000 - (Date.now() - started);
         }
         if (left > 60000) {
-          try { out.shipping = fillShipStatus(left - 45000); } catch (e) { out.shipping = 'Error: ' + e.message; console.error(e); }
+          try { out.shipping = inDb ? 'runs in Supabase' : fillShipStatus(left - 45000); } catch (e) { out.shipping = 'Error: ' + e.message; console.error(e); }
           left = level ? 0 : 300000 - (Date.now() - started);
         }
         if (left > 60000) {
@@ -1828,6 +1860,7 @@ var DashboardApp = function (config) {
       CacheService.getScriptCache().remove('shopify_token');
       // check it works right away
       shopifyQuery(shopifyToken(), '{ shop { name } }', {});
+      shopifyInDb(); // hand the new settings to the sync in Supabase
       return status();
     },
 
@@ -2061,6 +2094,7 @@ var DashboardApp = function (config) {
     fetchUrl: fetchUrl,
     fetchBudget: fetchBudget,
     budgetLevel: budgetLevel,
+    shopifyInDb: shopifyInDb,
     setup: setup,
     tick: tick,
     doPost: doPost,

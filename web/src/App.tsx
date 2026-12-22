@@ -290,7 +290,8 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
   const isAdmin = me?.role === 'admin';
   const pwRequests = usePwRequestCount(isAdmin);
-  const lastSync = sync ? Object.values(sync).map((s) => s.at).sort().pop() : undefined;
+  // Shopify syncs inside Supabase, on its own: only the sheets and their timer tell whether Apps Script is running
+  const lastSync = sync ? Object.entries(sync).filter(([k]) => !k.startsWith('shopify:')).map(([, s]) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
   const inSettings = page.group === 'Settings' && isAdmin;
   const name = me?.name || session.user.email || '';
@@ -298,7 +299,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const syncError = syncList.some((x) => x.message?.startsWith('Error'));
   const minsAgo = lastSync ? (Date.now() - new Date(lastSync).getTime()) / 60000 : Infinity;
   const syncTone = !online || syncError ? 'bad' : minsAgo <= 30 ? 'good' : 'warn';
-  const syncText = !online ? 'Offline' : syncError ? 'Sync error' : minsAgo <= 30 ? 'Cloud synced' : lastSync ? 'Sync delayed' : 'Not synced yet';
+  const syncText = !online ? 'Offline' : syncError ? 'Sync error' : minsAgo <= 30 ? 'Cloud synced' : lastSync ? 'Sheet sync delayed' : 'Not synced yet';
 
   return (
     <div className={['layout', menuOpen ? 'menu-open' : '', sideHidden ? 'side-hidden' : ''].join(' ').trim()}>
