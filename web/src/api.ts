@@ -87,7 +87,7 @@ export type DrillCall = {
 };
 export type DrillData = { orders: DrillOrder[]; calls: DrillCall[] };
 
-let drillCache: { key: string; data: Promise<DrillData> } | null = null;
+let drillCache: { key: string; at: number; data: Promise<DrillData> } | null = null;
 
 // The last order rows each range returned, so a page can show them at once (also after a reload) while fresh ones load.
 const DRILL_KEEP = 'dashboard.drill.last';
@@ -97,7 +97,9 @@ try {
   if (saved?.key && saved.data) lastDrill.set(saved.key, saved.data);
 } catch { /* nothing saved */ }
 /** Drop the request in flight, so the next load asks the database again. */
-export function forgetDrill() { drillCache = null; }
+export function forgetDrill() { drillCache = null; deskCache = null; }
+/** When the order rows held for a range were asked for (0 = not held). */
+export function drillAt(from: string, to: string): number { return drillCache?.key === `${from}|${to}` ? drillCache.at : 0; }
 export function peekDrill(from: string, to: string): DrillData | null {
   return lastDrill.get(`${from}|${to}`) ?? null;
 }
@@ -113,7 +115,7 @@ export function loadDrillCached(from: string, to: string): Promise<DrillData> {
   const key = `${from}|${to}`;
   if (!drillCache || drillCache.key !== key) {
     const data = loadDrill(from, to);
-    drillCache = { key, data };
+    drillCache = { key, at: Date.now(), data };
     data.catch(() => { if (drillCache?.data === data) drillCache = null; });
   }
   return drillCache.data;
@@ -173,20 +175,78 @@ export type OrderLine = {
   wh_remark?: string | null;
 };
 
-export async function loadDashboard(from: string, to: string): Promise<DashboardData> {
-  drillCache = null; // fresh numbers: the order lists are fetched again on next use
-  const [main, extra, returns] = await Promise.all([
-    db().rpc('dashboard', { p_from: from, p_to: to }),
-    db().rpc('dashboard_extra', { p_from: from, p_to: to }),
-    db().rpc('returns_report', { p_from: from, p_to: to }),
-  ]);
-  const { data, error } = main;
-  if (error) throw new Error(error.message === 'not allowed' ? 'Your login is not on the staff list. Ask an admin.' : error.message);
+/** The three report requests. Each page loads only the ones it shows. */
+export type Part = 'main' | 'extra' | 'returns';
+type Held = { at: number; done: boolean; data: unknown; promise: Promise<unknown> };
+// Reports already loaded in this visit, so moving between pages does not ask the database again.
+const held = new Map<string, Held>();
+const partKey = (part: Part, from: string, to: string) => `${part}|${from}|${to}`;
+
+/** Forget every loaded report and order list (new data arrived, or Refresh was pressed). */
+export function forgetReports() { held.clear(); drillCache = null; deskCache = null; }
+
+function loadPart(part: Part, from: string, to: string): Promise<unknown> {
+  const key = partKey(part, from, to);
+  const have = held.get(key);
+  if (have && !(have.done && !have.at)) return have.promise; // at 0: it failed, so ask again
+  const args = { p_from: from, p_to: to };
+  const entry: Held = { at: Date.now(), done: false, data: null, promise: Promise.resolve() };
+  entry.promise = (async () => {
+    const { data, error } = await db().rpc(part === 'main' ? 'dashboard' : part === 'extra' ? 'dashboard_extra' : 'returns_report', args);
+    if (error && part === 'main') throw new Error(error.message === 'not allowed' ? 'Your login is not on the staff list. Ask an admin.' : error.message);
+    // extra and returns stay empty when they fail; ask again next time
+    entry.data = error ? null : data;
+    entry.done = true;
+    if (error) entry.at = 0;
+  })();
+  held.set(key, entry);
+  entry.promise.catch(() => { if (held.get(key) === entry) held.delete(key); });
+  return entry.promise;
+}
+
+/** The report for a range when every part in `parts` is already loaded, with the time of its oldest part. */
+export function heldDashboard(from: string, to: string, parts: Part[]): { data: DashboardData; at: number } | null {
+  const got = parts.map((p) => held.get(partKey(p, from, to)));
+  if (!got.length || got.some((e) => !e?.done)) return null;
+  const val = (p: Part) => held.get(partKey(p, from, to))?.data ?? null;
   return {
-    ...(data as DashboardData),
-    extra: extra.error ? null : (extra.data as DashboardExtra),
-    returns: returns.error ? null : (returns.data as ReturnsReport),
+    data: { ...(val('main') as DashboardData), extra: val('extra') as DashboardExtra | null, returns: val('returns') as ReturnsReport | null },
+    at: Math.min(...got.map((e) => e!.at)),
   };
+}
+
+/** Load the parts of the report that are not held yet. */
+export async function loadDashboard(from: string, to: string, parts: Part[]): Promise<DashboardData | null> {
+  await Promise.all(parts.map((p) => loadPart(p, from, to)));
+  return heldDashboard(from, to, parts)?.data ?? null;
+}
+
+/** When each source last synced. */
+export async function loadSync(): Promise<DashboardData['sync'] | null> {
+  const { data, error } = await db().from('sync_state').select('source,synced_at,rows,message');
+  if (error) return null;
+  return Object.fromEntries(((data ?? []) as { source: string; synced_at: string; rows: number | null; message: string | null }[])
+    .map((r) => [r.source, { at: r.synced_at, rows: r.rows, message: r.message }]));
+}
+
+/** One order's customer on Make calls. h = [orders, returns, cancelled, delivered, in transit] of that customer. */
+export type DeskCustomer = {
+  order_key: string; customer_name: string | null; phone: string | null; total: number | null; tags: string[] | null;
+  phone10: string | null; h: [number, number, number, number, number] | null;
+};
+let deskCache: { key: string; data: Promise<DeskCustomer[] | null> } | null = null;
+/** Customers of every order in a range, in one request. Null when the database update has not run yet. */
+export function loadDeskCustomers(from: string, to: string): Promise<DeskCustomer[] | null> {
+  const key = `${from}|${to}`;
+  if (deskCache?.key === key) return deskCache.data;
+  const data = (async () => {
+    const r = await db().rpc('calldesk_customers', { p_from: from, p_to: to });
+    return r.error ? null : (r.data as DeskCustomer[]);
+  })();
+  deskCache = { key, data };
+  const again = () => { if (deskCache?.data === data) deskCache = null; }; // failed: ask again next time
+  data.then((list) => { if (!list) again(); }, again);
+  return data;
 }
 
 /** Admin actions run by the Apps Script web app (it holds the secrets). */

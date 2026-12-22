@@ -37,5 +37,6 @@
   "20261221010000_complaint_proof.sql",
   "20261221020000_ship_status.sql",
   "20261222010000_suspicious_marks.sql",
+  "20261222020000_calldesk_speed.sql",
   "20261222020000_suspicious_new_orders.sql"
 ]

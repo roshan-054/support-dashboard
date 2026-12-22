@@ -196,3 +196,27 @@ test('dashboard complaint -> complaints tab cells, by header name', () => {
   assert.equal(withProof['Proof Links'], 'Video: https://drive.google.com/file/d/abc/view\nImage: https://i.example.com/a.jpg');
   assert.ok(ctx.COMPLAINT_HEADERS.every((h) => h === 'S.NO' || h in cells));
 });
+
+test('Google limit used up by other scripts of the account: our own budget shrinks for a week', () => {
+  const store = {};
+  let blocked = false, now = Date.UTC(2026, 11, 22, 12);
+  class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const c = vm.createContext({
+    Intl, Date: FakeDate, Object, String, Number, JSON, Math, isFinite, isNaN, Array,
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, deleteProperty: (k) => { delete store[k]; } }) },
+    UrlFetchApp: { fetch: () => { if (blocked) throw new Error('Service invoked too many times for one day: urlfetch.'); return {}; } },
+  });
+  vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), c);
+  const app = c.DashboardApp({ projectRef: 'x' });
+  store.FETCH_USE = JSON.stringify({ [Math.floor(now / 3600000)]: 9000 });
+  assert.equal(app.fetchBudget(), 18000);
+  blocked = true;
+  assert.throws(() => app.fetchUrl('https://x'), /too many times/);
+  assert.equal(app.fetchBudget(), 7651); // 85% of 9,001
+  assert.equal(app.budgetLevel(), 2);
+  now += 3600000; // retries while blocked do not shrink it again
+  assert.throws(() => app.fetchUrl('https://x'));
+  assert.equal(app.fetchBudget(), 7651);
+  now += 7 * 86400000;
+  assert.equal(app.fetchBudget(), 18000);
+});

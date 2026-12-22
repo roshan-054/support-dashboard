@@ -50,7 +50,7 @@ function Who({ name, phone10, orderKey }: { name: string | null; phone10: string
 const outcome = (o: CouponOrder) => (o.returned ? <span className="tag tag-bad">Returned</span> : o.cancelled ? <span className="tag tag-warn">Cancelled</span> : '');
 
 /** Customers the team added as suspicious by hand: its own card with add, change reason and remove. */
-function MarkedCard({ data }: { data: DashboardData }) {
+function MarkedCard({ data }: { data: Pick<DashboardData, 'range'> }) {
   const version = useMarks(); // reload when anyone adds or removes a customer
   const [rows, setRows] = useState<Marked[] | null>(null);
   const [notReady, setNotReady] = useState(false);
@@ -156,7 +156,7 @@ function MarkedCard({ data }: { data: DashboardData }) {
   );
 }
 
-export function Customers({ data }: { data: DashboardData }) {
+export function Customers({ data }: { data: Pick<DashboardData, 'range'> }) {
   const { from, to } = data.range;
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState('');

@@ -414,7 +414,7 @@ var DashboardApp = function (config) {
     try {
       return UrlFetchApp.fetch(url, options);
     } catch (e) {
-      if (/too many times|Bandwidth quota|quota/i.test(String(e && e.message))) props.setProperty('QUOTA_HIT_AT', String(Date.now()));
+      if (/too many times|Bandwidth quota|quota/i.test(String(e && e.message))) { props.setProperty('QUOTA_HIT_AT', String(Date.now())); learnBudget(); }
       throw e;
     }
   }
@@ -434,7 +434,20 @@ var DashboardApp = function (config) {
     fetchCount = 0;
     try { props.setProperty('FETCH_USE', JSON.stringify(keep)); } catch (e) { /* ignore */ }
   }
-  function fetchBudget() { return Number(props.getProperty('FETCH_BUDGET') || 18000); } // under the 20,000 limit
+  // Google counts the limit per Google account, so other scripts of the same account use it too. When it is hit while
+  // our own count is lower, only about that many requests are ours: stay under 85% of it for the next 7 days.
+  function learnBudget() {
+    var old = learnedBudget();
+    if (old && Date.now() - old.at < 24 * 3600000) return; // one lesson a day: retries while blocked say nothing new
+    props.setProperty('FETCH_LEARNED', JSON.stringify({ at: Date.now(), n: Math.max(5000, Math.round(usage24() * 0.85)) }));
+  }
+  function learnedBudget() {
+    try { return JSON.parse(props.getProperty('FETCH_LEARNED') || 'null'); } catch (e) { return null; }
+  }
+  function fetchBudget() {
+    var max = Number(props.getProperty('FETCH_BUDGET') || 18000), l = learnedBudget(); // under the 20,000 limit
+    return l && Date.now() - l.at < 7 * 86400000 ? Math.min(max, l.n) : max;
+  }
   /** 0 = normal, 1 = over half the daily budget used (slower), 2 = over 80% (essentials only). */
   function budgetLevel() {
     var u = usage24() / fetchBudget();
@@ -1498,6 +1511,9 @@ var DashboardApp = function (config) {
     if (!lock.tryLock(1000)) { props.setProperty('SYNC_PENDING', '1'); return 'queued (a sync is running)'; }
     var out = {}, started = Date.now();
     try {
+      // a limit hit before this code was loaded
+      var hit = Number(props.getProperty('QUOTA_HIT_AT') || 0);
+      if (!learnedBudget() && Date.now() - hit < 24 * 3600000) learnBudget();
       // Google's daily limit was hit: wait 30 minutes before trying again (each try would fail and waste the run)
       if (Date.now() - Number(props.getProperty('QUOTA_HIT_AT') || 0) < 30 * 60000) {
         props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: { paused: 'Google daily web-request limit reached; trying again within 30 minutes' } }));
@@ -1519,9 +1535,9 @@ var DashboardApp = function (config) {
       if (props.getProperty('MAINT_DONE') !== MAINT_VERSION && props.getProperty('PRUNE_OK') === '1') {
         try { out.maintenance = maintainDb(); } catch (e) { out.maintenance = 'Error: ' + e.message; }
       }
-      // dashboard calls/complaints -> sheet: catch-up every 3 minutes (each check is a few web requests; the
+      // dashboard calls/complaints -> sheet: catch-up every 10 minutes (each check is a few web requests; the
       // dashboard asks for its own calls right away when they are logged)
-      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > every(level, 3, 6, 15) * 60000 - 10000) {
+      if (Date.now() - Number(props.getProperty('CALLS_PUSH_AT') || 0) > every(level, 10, 10, 15) * 60000 - 10000) {
         out.calls = syncCallsNow();
         props.setProperty('CALLS_PUSH_AT', String(Date.now()));
       }
@@ -1533,8 +1549,8 @@ var DashboardApp = function (config) {
         } while (props.getProperty('SYNC_PENDING') && Date.now() - started < 200000);
         props.setProperty('SHEETS_AT', String(Date.now()));
       }
-      // Shopify: at most once a minute (edits in the sheets can fire many runs)
-      if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > every(level, 1, 5, 15) * 60000 - 10000) {
+      // Shopify: every 5 minutes, like VMS. Every minute was over half of all our web requests.
+      if (Date.now() - Number(props.getProperty('LAST_SHOPIFY_RUN') || 0) > every(level, 5, 5, 15) * 60000 - 10000) {
         try { out.shopify = syncShopify(Math.max(30000, 280000 - (Date.now() - started))); } catch (e) { out.shopify = 'Error: ' + e.message; console.error(e); }
         // the fill-ins and one-time back-fills are optional: only while under half the daily budget
         var left = level ? 0 : 300000 - (Date.now() - started);
@@ -2042,6 +2058,9 @@ var DashboardApp = function (config) {
   }
 
   return {
+    fetchUrl: fetchUrl,
+    fetchBudget: fetchBudget,
+    budgetLevel: budgetLevel,
     setup: setup,
     tick: tick,
     doPost: doPost,

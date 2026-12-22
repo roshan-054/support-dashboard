@@ -1,6 +1,6 @@
 import { searchOrders, type Hit } from '../findOrders';
 import { useEffect, useMemo, useState } from 'react';
-import { AISENSY_CONFIRMED, defaultConfirmation, admin, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
+import { AISENSY_CONFIRMED, defaultConfirmation, admin, db, loadDrillCached, peekDrill, forgetDrill, loadDeskCustomers, type DashboardData, type DrillOrder, type Staff } from '../api';
 import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
@@ -136,10 +136,28 @@ function nextAttempt(cur: string | null | undefined) {
   return `Call Attempt ${Math.min(3, n + 1)}`;
 }
 
-export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }) {
+/** The calls logged since a date, newest first. The database returns at most 1,000 rows a time, so read on until done. */
+async function readEntries(since: string): Promise<CallEntry[] | null> {
+  const all: CallEntry[] = [];
+  for (let page = 0; page < 20; page++) {
+    let q = db().from('call_entries').select('*').gte('created_at', since).order('id', { ascending: false }).limit(1000);
+    if (all.length) q = q.lt('id', all[all.length - 1].id);
+    const { data: rows, error } = await q;
+    if (error) return null;
+    all.push(...((rows ?? []) as CallEntry[]));
+    if ((rows ?? []).length < 1000) break;
+  }
+  return all;
+}
+
+// Customer names and history last shown, so coming back to this page shows them at once.
+let lastCustomers: { customers: Map<string, Customer>; history: Map<string, CustomerHistory> } | null = null;
+
+/** data is a new object whenever the lists should load again (new range, Refresh, or new data synced). */
+export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me: Staff | null }) {
   const [orders, setOrders] = useState<DrillOrder[] | null>(null);
   const [entries, setEntries] = useState<CallEntry[]>([]);
-  const [customers, setCustomers] = useState<Map<string, Customer>>(new Map());
+  const [customers, setCustomers] = useState<Map<string, Customer>>(() => lastCustomers?.customers ?? new Map());
   const [queue, setQueue] = useState<Queue>('todo');
   const [codOnly, setCodOnly] = useState(true);
   const [open, setOpen] = useState<Row | null>(null);
@@ -149,7 +167,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [logStatus, setLogStatus] = useState(''); // Logged calls status dropdown ('' = all)
   const [remarkWho, setRemarkWho] = useState(''); // Remarks list: who left the remark ('' = anyone)
   const [listStatus, setListStatus] = useState(''); // Called today / All orders: one confirmation status from the score card ('' = all)
-  const [history, setHistory] = useState<Map<string, CustomerHistory>>(new Map());
+  const [history, setHistory] = useState<Map<string, CustomerHistory>>(() => lastCustomers?.history ?? new Map());
   const [undoing, setUndoing] = useState<number | null>(null);
   const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -176,7 +194,6 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   useEffect(() => {
     let alive = true;
     setLoadErr('');
-    if (retry) forgetDrill();
     const slow = setTimeout(() => alive && setLoadErr('slow'), 20000);
     loadDrillCached(data.range.from, data.range.to).then(
       (d) => { if (alive) { setOrders(d.orders); setLoadErr(''); } },
@@ -188,20 +205,53 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // calls logged here in the range (newest first), kept live
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      db().from('call_entries').select('*').gte('created_at', `${data.range.from}T00:00:00+05:30`).order('id', { ascending: false }).limit(2000)
-        .then(({ data: rows, error }) => {
-          if (!alive) return;
-          if (error) { setTableReady(false); return; }
-          setTableReady(true);
-          setEntries((rows ?? []) as CallEntry[]);
-        });
-    load();
-    const ch = db().channel('call-entries').on('postgres_changes', { event: '*', schema: 'public', table: 'call_entries' }, () => load()).subscribe();
-    return () => { alive = false; db().removeChannel(ch); };
+    const since = `${data.range.from}T00:00:00+05:30`;
+    readEntries(since).then((rows) => {
+      if (!alive) return;
+      setTableReady(!!rows);
+      if (rows) setEntries(rows);
+    }, () => {});
+    // a call logged or changed by anyone: read only those rows again, not the whole list
+    const changed = new Set<number>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const readChanged = async () => {
+      timer = undefined;
+      const ids = [...changed];
+      changed.clear();
+      const { data: rows, error } = await db().from('call_entries').select('*').in('id', ids).gte('created_at', since);
+      if (!alive || error) return;
+      setEntries((cur) => [...((rows ?? []) as CallEntry[]), ...cur.filter((x) => !ids.includes(x.id))].sort((a, b) => b.id - a.id));
+    };
+    const ch = db().channel('call-entries').on('postgres_changes', { event: '*', schema: 'public', table: 'call_entries' }, (msg) => {
+      const id = (msg.new as { id?: number }).id ?? (msg.old as { id?: number }).id;
+      if (id == null) return;
+      changed.add(id);
+      timer ??= setTimeout(readChanged, 300);
+    }).subscribe();
+    return () => { alive = false; clearTimeout(timer); db().removeChannel(ch); };
   }, [data.range.from]);
 
-  const keys = useMemo(() => (orders ?? []).map((o) => o.order_key).filter(Boolean).sort().join(','), [orders]);
+  // Customer names, tags and history for the whole range in one request, alongside the orders.
+  const [perOrder, setPerOrder] = useState(false); // the database update has not run yet: ask per order, as before
+  useEffect(() => {
+    let alive = true;
+    loadDeskCustomers(data.range.from, data.range.to).then((list) => {
+      if (!alive) return;
+      setPerOrder(!list);
+      if (!list) return;
+      const c = new Map<string, Customer>(), h = new Map<string, CustomerHistory>();
+      for (const x of list) {
+        c.set(x.order_key, x);
+        if (x.h) h.set(x.order_key, { orders: x.h[0], returns: x.h[1], cancelled: x.h[2], delivered: x.h[3], inTransit: x.h[4], phone10: x.phone10 });
+      }
+      lastCustomers = { customers: c, history: h };
+      setCustomers(c);
+      setHistory(h);
+    }, () => { if (alive) setPerOrder(true); });
+    return () => { alive = false; };
+  }, [data, retry]);
+
+  const keys = useMemo(() => (perOrder ? orders ?? [] : []).map((o) => o.order_key).filter(Boolean).sort().join(','), [orders, perOrder]);
   useEffect(() => {
     if (!keys) return;
     if (keys.split(',').every((k) => customers.has(k))) return; // already have them all
@@ -361,7 +411,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       {loadErr ? (
         <div className="banner warn" role="status">
           <span className="cd-note">{loadErr === 'slow' ? (orders ? 'Fresh orders are taking long to load; showing the last ones loaded.' : 'Orders are taking longer than usual to load.') : `Orders did not load: ${loadErr}`}</span>
-          <button className="cd-undo" onClick={() => setRetry((n) => n + 1)}><Icon name="refresh" size={12} /> Try again</button>
+          <button className="cd-undo" onClick={() => { forgetDrill(); setRetry((n) => n + 1); }}><Icon name="refresh" size={12} /> Try again</button>
         </div>
       ) : null}
       {!tableReady ? <p className="banner warn">Make calls needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}

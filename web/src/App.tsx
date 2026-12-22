@@ -2,7 +2,7 @@ import { OrderPopHost } from './components/OrderPop';
 import { VideoPopHost } from './components/Videos';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { connect, db, loadDashboard, loadDrillCached, type DashboardData, type Staff } from './api';
+import { connect, db, drillAt, forgetReports, heldDashboard, loadDashboard, loadDeskCustomers, loadDrillCached, loadSync, type DashboardData, type Part, type Staff } from './api';
 import { loadConnection } from './config';
 import { DateRange, presets, type Range } from './components/DateRange';
 import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
@@ -63,6 +63,9 @@ const PAGES: Page[] = [
 
 const REPORTS = PAGES.filter((p) => p.group === 'Reports');
 const TAB_LABEL: Record<string, string> = { processing: 'Orders', calldesk: 'Calls' };
+
+/** The report requests each page shows. Pages not listed read their own rows, so they never wait for a report. */
+const PARTS: Record<string, Part[]> = { processing: ['main'], calls: ['main', 'extra'], logistics: ['main', 'returns'] };
 
 function pageFromHash(): Page {
   const id = location.hash.replace(/^#\/?/, '').replace(/^settings$/, 'sync');
@@ -141,7 +144,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     if (page.id === 'processing') setOrderFilter(NO_FILTER);
     setResetKey((k) => ({ n: k.n + 1, dirty: false }));
   }, [page.id]);
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [sync, setSync] = useState<DashboardData['sync'] | null>(null);
   const online = useOnline();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -181,30 +184,51 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     return () => { alive = false; clearTimeout(timer); window.removeEventListener('staff-changed', again); };
   }, [session.user.id]);
 
-  const pageRef = useRef(page.id);
-  pageRef.current = page.id;
+  const parts = PARTS[page.id];
+  const viewKey = `${page.id}|${range.from}|${range.to}`;
+  const [stamp, setStamp] = useState(0); // a report arrived
+  const [version, setVersion] = useState(0); // new data asked for: pages that read their own rows load again
+  // The report this page shows, taken from what is already loaded. While a reload runs the last one stays on screen,
+  // but never another page's or another range's.
+  const lastShown = useRef<{ key: string; data: DashboardData } | null>(null);
+  const data = useMemo(() => {
+    const got = parts ? heldDashboard(range.from, range.to, parts)?.data : null;
+    if (got) lastShown.current = { key: viewKey, data: got };
+    return lastShown.current?.key === viewKey ? lastShown.current.data : null;
+  }, [viewKey, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const own = useMemo(() => ({ range: { from: range.from, to: range.to } }), [range.from, range.to, version]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const inFlight = useRef(false);
+  const seq = useRef(0);
   const lastLoadAt = useRef(0);
   const hiddenChange = useRef(false); // live data changed while the tab was hidden
-  const load = useCallback(async (quiet?: boolean) => {
+  /** Load what this page shows. fresh: ask the database again for everything; otherwise only for what is missing. */
+  const load = useCallback(async (quiet = false, fresh = true) => {
     // a quiet (live) reload never stacks on one still running: piled-up reports were what slowed the database
-    if (quiet && inFlight.current) return;
+    if (quiet && fresh && inFlight.current) return;
+    const mine = ++seq.current;
     inFlight.current = true;
     lastLoadAt.current = Date.now();
     if (!quiet) setLoading(true);
     setError('');
-    try {
-      const pending = loadDashboard(range.from, range.to);
-      if (pageRef.current === 'processing' || pageRef.current === 'calldesk') loadDrillCached(range.from, range.to).catch(() => {});
-      const d = await pending;
-      setData(d);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      inFlight.current = false;
-      setLoading(false);
+    if (fresh) {
+      forgetReports();
+      setVersion((n) => n + 1);
+      loadSync().then((s) => { if (s) setSync(s); }, () => {});
     }
-  }, [range]);
+    try {
+      // the order rows load at the same time as the report; the pages show their own message if they fail
+      const drill = page.id === 'processing' || page.id === 'calldesk' ? loadDrillCached(range.from, range.to).catch(() => {}) : null;
+      if (page.id === 'calldesk') loadDeskCustomers(range.from, range.to).catch(() => {});
+      if (parts) await loadDashboard(range.from, range.to, parts);
+      else await drill;
+      if (mine === seq.current) setStamp((n) => n + 1);
+    } catch (e) {
+      if (mine === seq.current) setError((e as Error).message);
+    } finally {
+      if (mine === seq.current) { inFlight.current = false; setLoading(false); }
+    }
+  }, [page.id, range.from, range.to, parts]);
 
   // Live: Apps Script writes sync_state when new data lands; reload the numbers (quietly) when it does.
   const [live, setLive] = useState(false);
@@ -217,11 +241,9 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sync_state' }, (msg) => {
         const row = msg.new as { source?: string; synced_at?: string; rows?: number | null; message?: string | null } | undefined;
         if (!row?.source) return;
-        if (row.source === 'heartbeat') {
-          // nothing new, only "still syncing": update the time shown, no reload
-          setData((d) => (d ? { ...d, sync: { ...d.sync, heartbeat: { at: row.synced_at ?? new Date().toISOString(), rows: null, message: 'ok' } } } : d));
-          return;
-        }
+        const { source } = row;
+        setSync((s) => ({ ...s, [source]: { at: row.synced_at ?? new Date().toISOString(), rows: row.rows ?? null, message: row.message ?? null } }));
+        if (source === 'heartbeat') return; // nothing new, only "still syncing": no reload
         // extra sheets that feed no figures (e.g. the packing video log) and Shopify housekeeping don't need a reload
         if (/^extra:/.test(row.source) && !/aisensy|return|master|complaint/i.test(row.source)) return;
         if (/^shopify:(returns|coupons|backfill)/.test(row.source)) return;
@@ -239,16 +261,12 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     return () => { clearTimeout(timer); db().removeChannel(ch); };
   }, []);
 
-  // Backup for the live channel (browsers pause it in background tabs): read the last Apps Script run every
+  // Backup for the live channel (browsers pause it in background tabs): read the last sync times every
   // minute, keep "x min ago" current, and reload quietly when the tab is shown again.
   const [, setTick] = useState(0);
   useEffect(() => {
-    const beat = () =>
-      db().from('sync_state').select('synced_at').eq('source', 'heartbeat').maybeSingle().then(({ data: hb }) => {
-        const at = (hb as { synced_at?: string } | null)?.synced_at;
-        if (at) setData((d) => (d && d.sync.heartbeat?.at !== at ? { ...d, sync: { ...d.sync, heartbeat: { at, rows: null, message: 'ok' } } } : d));
-        setTick((n) => n + 1);
-      });
+    const beat = () => loadSync().then((s) => { if (s) setSync(s); setTick((n) => n + 1); }, () => {});
+    beat();
     const iv = setInterval(beat, 60000);
     const onShow = () => {
       if (document.visibilityState !== 'visible') return;
@@ -261,17 +279,22 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   }, []);
 
   useEffect(() => {
-    setData(null); // never show another range's numbers while this one loads
-    load();
-  }, [range, load]);
+    // Opening a page: show what is already loaded, ask only for what is missing, and renew what is over 2 minutes old.
+    const at = parts ? heldDashboard(range.from, range.to, parts)?.at ?? 0 : page.id === 'calldesk' ? drillAt(range.from, range.to) : Date.now();
+    inFlight.current = false; // the page that was loading is no longer on screen
+    if (!at) load(false, false);
+    else if (Date.now() - at > LIVE_GAP) load(true);
+    else { seq.current++; setLoading(false); setError(''); }
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => forgetReports(), []); // signed out
 
   const isAdmin = me?.role === 'admin';
   const pwRequests = usePwRequestCount(isAdmin);
-  const lastSync = data ? Object.values(data.sync).map((s) => s.at).sort().pop() : undefined;
+  const lastSync = sync ? Object.values(sync).map((s) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
   const inSettings = page.group === 'Settings' && isAdmin;
   const name = me?.name || session.user.email || '';
-  const syncList = data ? Object.values(data.sync) : [];
+  const syncList = Object.values(sync ?? {});
   const syncError = syncList.some((x) => x.message?.startsWith('Error'));
   const minsAgo = lastSync ? (Date.now() - new Date(lastSync).getTime()) / 60000 : Infinity;
   const syncTone = !online || syncError ? 'bad' : minsAgo <= 30 ? 'good' : 'warn';
@@ -406,16 +429,17 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           {error ? <p className="error">{error}</p> : null}
           <Suspense fallback={<Skeleton />}>
           {page.section ? (
-            isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
-          ) : data || page.id === 'complaints' ? (
+            isAdmin ? <Settings key={page.section} section={page.section} sync={sync ?? {}} onChanged={() => load()} /> : <p className="sub">Only admins can open Settings.</p>
+          ) : data || !parts ? (
             <div className={loading ? 'dim' : ''} key={`${page.id}-${resetKey.n}`} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('td, .table-chips button')) setResetKey((k) => (k.dirty ? k : { ...k, dirty: true })); }}>
               {data && page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
               {data && page.id === 'calls' && <Calls data={data} />}
-              {data && page.id === 'calldesk' && <CallDesk data={data} me={me} />}
+              {/* these read their own rows, so they open at once instead of waiting for the reports */}
+              {page.id === 'calldesk' && <CallDesk data={own} me={me} />}
               {data && page.id === 'logistics' && <Logistics data={data} />}
               {/* reads its own rows, so it stays open (same list, same filters) while a new date range loads */}
               {page.id === 'complaints' && <Complaints range={range} onRange={setRange} />}
-              {data && page.id === 'customers' && <Customers data={data} />}
+              {page.id === 'customers' && <Customers data={own} />}
             </div>
           ) : !error ? <Skeleton /> : null}
           </Suspense>
