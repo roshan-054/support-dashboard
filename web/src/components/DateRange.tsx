@@ -74,7 +74,7 @@ function Month({ start, from, to, hover, today, onPick, onHover }: {
 }
 
 /** Presets plus one calendar: click the start date, then the end date. */
-export function DateRange({ value, onChange, children }: { value: Range; onChange: (r: Range) => void; children?: React.ReactNode }) {
+export function DateRange({ value, onChange, children, compact }: { value: Range; onChange: (r: Range) => void; children?: React.ReactNode; compact?: boolean /* only the calendar button */ }) {
   const list = presets();
   const active = list.find((p) => p.range.from === value.from && p.range.to === value.to)?.label;
   const [open, setOpen] = useState(false);
@@ -110,14 +110,14 @@ export function DateRange({ value, onChange, children }: { value: Range; onChang
   const shownTo = start ? '' : value.to;
 
   return (
-    <div className="daterange" role="group" aria-label="Date range">
-      <div className="presets">
+    <div className={compact ? 'daterange dr-compact' : 'daterange'} role="group" aria-label="Date range">
+      {compact ? null : <div className="presets">
         {list.map((p) => (
           <button key={p.label} className={active === p.label ? 'chip on' : 'chip'} onClick={() => onChange(p.range)}>
             {p.label}
           </button>
         ))}
-      </div>
+      </div>}
       {children}
       <div className="cal-wrap" ref={box}>
         <button className={open ? 'cal-trigger open' : 'cal-trigger'} onClick={toggle} aria-expanded={open} aria-haspopup="dialog">
