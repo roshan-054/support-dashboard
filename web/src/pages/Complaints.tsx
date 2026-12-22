@@ -645,7 +645,6 @@ export function Complaints({ range, onRange }: { range: Range; onRange: (r: Rang
             subtitle="Every product with a complaint. Click one to see all its complaints."
             rows={byProduct as (ProductRow & Record<string, unknown>)[]}
             totals
-            pageSize={8}
             onCellClick={(r) => choose({ product: r.product, any: true })}
             selected={(r, col) => col === 'product' && pick?.product === r.product && !!pick.any}
             csvName="complaints-by-product.csv"
@@ -666,7 +665,6 @@ export function Complaints({ range, onRange }: { range: Range; onRange: (r: Rang
             subtitle="Same product and same issue counted together. Click to filter."
             rows={byIssue as (IssueRow & Record<string, unknown>)[]}
             totals
-            pageSize={8}
             onCellClick={(r) => choose({ product: r.product, issue: r.issue })}
             selected={(r, col) => col === 'issue' && pick?.product === r.product && pick.issue === r.issue}
             csvName="complaints-by-issue.csv"

@@ -1,4 +1,5 @@
-/* Tokens and base styles, loaded after styles.css. The look follows Task Management (TaskFlow): lilac frame,
+/* Tokens and base styles, loaded after styles.css. The look follows Task Management (TaskFlow) with a black frame
+   and side menu (Deepak's pick),
    one rounded warm-white panel, pastel tones, white cards, near-black buttons. look.css holds the parts that are
    specific to that look (side menu, page header, score cards, tiles). Colours always come from the tokens here,
    so dark mode follows. Prepaid = blue and COD = orange everywhere; green / yellow / pink = good / waiting / bad. */
@@ -7,9 +8,9 @@
   --font: 'DM Sans Variable', 'DM Sans', 'Segoe UI', system-ui, sans-serif;
   --head: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', 'Trebuchet MS', sans-serif;
   color-scheme: light;
-  /* page: lilac frame, warm white panel, white cards, near-black ink */
-  --chrome: #e4d9e4; --chrome-text: #3b3644; --chrome-dim: #57525f; --side-bg: #e4d9e4;
-  --side-on: #ffffff; --side-box: rgb(255 255 255 / .55); --side-hover: rgb(255 255 255 / .35);
+  /* page: black frame, warm white panel, white cards, near-black ink */
+  --chrome: #121115; --chrome-on: #ffffff; --chrome-text: #d3ced9; --chrome-dim: #a39cab; --side-bg: #121115; --wash: #e4d9e4;
+  --seg-on: #ffffff; --side-on: #35313e; --side-box: rgb(255 255 255 / .1); --side-hover: rgb(255 255 255 / .08);
   --bg: #fdfbfa; --panel: #fdfbfa; --surface: #ffffff; --surface-2: #f3f0f2; --card: #ffffff;
   --line: #ebe6ea; --line-strong: #d3ccd4; --card-border: #e4dde4; --border: #ebe6ea;
   --grid-line: #ebe6ea; --grid-strong: #dcd5dc;
@@ -41,8 +42,8 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --chrome: #28232f; --chrome-text: #d6d0e0; --chrome-dim: #b9b3c4; --side-bg: #28232f;
-  --side-on: #3b3650; --side-box: rgb(255 255 255 / .07); --side-hover: rgb(255 255 255 / .08);
+  --chrome: #0a090c; --chrome-on: #ffffff; --chrome-text: #d3ced9; --chrome-dim: #a39cab; --side-bg: #0a090c; --wash: #28232f;
+  --seg-on: #3b3650; --side-on: #35313e; --side-box: rgb(255 255 255 / .07); --side-hover: rgb(255 255 255 / .08);
   --bg: #17151d; --panel: #17151d; --surface: #24212c; --surface-2: #2a2733; --card: #24212c;
   --line: #322e3c; --line-strong: #4a4557; --card-border: #3a3546; --border: #322e3c;
   --grid-line: #322e3c; --grid-strong: #454052;
@@ -63,8 +64,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) {
     color-scheme: dark;
-    --chrome: #28232f; --chrome-text: #d6d0e0; --chrome-dim: #b9b3c4; --side-bg: #28232f;
-    --side-on: #3b3650; --side-box: rgb(255 255 255 / .07); --side-hover: rgb(255 255 255 / .08);
+    --chrome: #0a090c; --chrome-on: #ffffff; --chrome-text: #d3ced9; --chrome-dim: #a39cab; --side-bg: #0a090c; --wash: #28232f;
+    --seg-on: #3b3650; --side-on: #35313e; --side-box: rgb(255 255 255 / .07); --side-hover: rgb(255 255 255 / .08);
     --bg: #17151d; --panel: #17151d; --surface: #24212c; --surface-2: #2a2733; --card: #24212c;
     --line: #322e3c; --line-strong: #4a4557; --card-border: #3a3546; --border: #322e3c;
     --grid-line: #322e3c; --grid-strong: #454052;

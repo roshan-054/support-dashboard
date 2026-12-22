@@ -37,12 +37,13 @@ export function KpiRow({ children }: { children: React.ReactNode }) {
   return <div className="kpis">{children}</div>;
 }
 
-type Item = { label: string; value: number; tone?: Tone; note?: string; onClick?: () => void; noBar?: boolean; small?: boolean; sep?: boolean };
+type Item = { label: string; value: number; tone?: Tone; note?: string; onClick?: () => void; noBar?: boolean; small?: boolean; sep?: boolean; code?: string; text?: string };
 
 /** One compact card for a group of related numbers, with an optional share bar. */
 /** extra: a smaller row under the bar that splits one figure, e.g. not processed by confirmation status. */
-/** row: the usual card. strip: one section of a shared one-row panel (Order processing), with the
- *  main figure on the left, the other figures beside it and any split (small items) as chips below the bar. */
+/** row: the usual card. strip: one of the Order processing cards. All of them share one layout (title and
+ *  main figure, share bar, then one line per figure) so the lines match up across the row. Any split
+ *  (small items) is a list on the right. code: the team's short name for a figure. text: shown instead of the value. */
 export type KpiLayout = 'row' | 'strip';
 
 function clickProps(it: Item) {
@@ -65,36 +66,34 @@ export function KpiGroup(props: { title: string; tone?: Tone; items: Item[]; bar
   const [main, ...rest] = items;
   const big = rest.filter((it) => !it.small);
   const split = rest.filter((it) => it.small);
+  const line = (it: Item, share: boolean) => (
+    <div key={it.label} className={`ks-line${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? 'neutral'}`} {...clickProps(it)} title={it.onClick ? 'See these orders' : undefined}>
+      <span className="ks-dot" />
+      <span className="ks-label">{it.label}{it.code ? <small>{it.code}</small> : null}</span>
+      <b>{it.text ?? fmtNum(it.value)}</b>
+      {share && it.note ? <span className="ks-share">{it.note}</span> : null}
+    </div>
+  );
   return (
-    <div className={`kgroup kg-strip kpi-${tone}${props.hero ? ' kg-hero' : ''}`}>
-      <div className="kgroup-head">
-        {props.icon ? <span className="kg-ic"><Icon name={props.icon} size={16} /></span> : null}
-        <div className="kg-title">
-          <span className="kpi-label">{title}</span>
-          {main.note && !props.hero ? <span className="kitem-note">{main.note}</span> : null}
-        </div>
-        <div className={`kitem kitem-main${main.onClick ? ' kitem-click' : ''} kpi-${tone}`} {...clickProps(main)} aria-label={`${main.label} ${fmtNum(main.value)}`}>
-          <div className="kitem-value">{fmtNum(main.value)}</div>
-        </div>
-      </div>
-      <div className="ks-items">
-        {big.map((it) => (
-          <div key={it.label} className={`kitem${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? 'neutral'}`} {...clickProps(it)}>
-            <div className="kitem-label">{it.label}</div>
-            <div className="kitem-value">{fmtNum(it.value)}{it.note ? <small>{it.note}</small> : null}</div>
+    <div className={`kgroup kg-strip kpi-${tone}${props.hero ? ' kg-hero' : ''}${split.length ? ' kg-has-split' : ''}`}>
+      <div className="ks-main">
+        <div className="kgroup-head">
+          {props.icon ? <span className="kg-ic"><Icon name={props.icon} size={16} /></span> : null}
+          <div className="kg-title">
+            <span className="kpi-label">{title}</span>
+            {main.note ? <span className="kitem-note">{main.note}</span> : null}
           </div>
-        ))}
+          <div className={`kitem kitem-main${main.onClick ? ' kitem-click' : ''} kpi-${tone}`} {...clickProps(main)} aria-label={`${main.label} ${fmtNum(main.value)}`}>
+            <div className="kitem-value">{fmtNum(main.value)}</div>
+          </div>
+        </div>
+        {bar ? <Bar items={items} /> : null}
+        <div className="ks-lines">{big.map((it) => line(it, true))}</div>
       </div>
-      {main.note && props.hero ? <span className="kitem-note">{main.note}</span> : null}
-      {bar ? <Bar items={items} /> : null}
       {split.length ? (
         <div className="ks-split">
-          {props.splitTitle ? <span className="ks-split-title">{props.splitTitle}</span> : null}
-          {split.map((it) => (
-            <span key={it.label} className={`ks-chip${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? 'neutral'}`} {...clickProps(it)} title={it.note ? `${it.note} · see these orders` : 'See these orders'}>
-              {it.label} <b>{fmtNum(it.value)}</b>
-            </span>
-          ))}
+          {props.splitTitle ? <div className="ks-split-title">{props.splitTitle}</div> : null}
+          <div className="ks-lines">{split.map((it) => line(it, false))}</div>
         </div>
       ) : null}
     </div>
