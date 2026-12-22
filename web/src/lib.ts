@@ -7,6 +7,9 @@ export function fmtDate(iso: string | null | undefined): string {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
+/** The India date of a timestamp, as YYYY-MM-DD. */
+export const istDay = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10);
+
 export function fmtNum(n: number | null | undefined): string {
   return (n ?? 0).toLocaleString('en-IN');
 }

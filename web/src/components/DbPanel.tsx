@@ -27,7 +27,7 @@ const PLAN_KEY = 'dashboard.dbPlan';
 const TABLE_NAMES: Record<string, string> = {
   cs_calls: 'Call sheet rows', wh_orders: 'Warehouse rows', rto_calls: 'RTO call rows', orders: 'Shopify orders',
   sheet_rows: 'More sheets', order_events: 'Order history', sync_state: 'Sync status', admin_log: 'Admin log',
-  app_settings: 'Settings', staff: 'Users', schema_migrations: 'Database updates',
+  app_settings: 'Settings', staff: 'Users', suspicious_customers: 'Suspicious customers', schema_migrations: 'Database updates',
 };
 
 function mb(bytes: number) {

@@ -3,7 +3,9 @@ import { db, type DashboardData } from '../api';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, type Col } from '../components/Table';
 import { OrderLink, openOrder } from '../components/OrderPop';
-import { fmtDate, fmtNum, fmtPhone, pct } from '../lib';
+import { Icon } from '../components/Icon';
+import { MarkDialog, removeMark, saveMark, useMarks } from '../components/SuspiciousMarks';
+import { fmtDate, fmtNum, fmtPhone, istDay, pct } from '../lib';
 
 type Customer = {
   phone10: string; name: string | null; place: string | null; last_key: string; orders: number; returns: number; cancelled: number;
@@ -25,6 +27,10 @@ type Report = {
   };
   customers?: Customer[]; repeat: Customer[]; coupons: Coupon[]; coupon_orders: CouponOrder[]; suspicious: Customer[];
 };
+type Marked = {
+  phone10: string; reason: string | null; added_at: string; added_by_name: string | null; name: string | null;
+  last_key: string | null; orders: number; returns: number; cancelled: number; last_date: string | null;
+};
 type R<T> = T & Record<string, unknown>;
 
 const money = (n: number | null | undefined) => (n == null ? '' : `₹${fmtNum(Math.round(n))}`);
@@ -40,6 +46,77 @@ function Who({ name, phone10, orderKey }: { name: string | null; phone10: string
 }
 
 const outcome = (o: CouponOrder) => (o.returned ? <span className="tag tag-bad">Returned</span> : o.cancelled ? <span className="tag tag-warn">Cancelled</span> : '');
+
+/** Customers the team added as suspicious by hand: its own card with add, change reason and remove. */
+function MarkedCard() {
+  const version = useMarks(); // reload when anyone adds or removes a customer
+  const [rows, setRows] = useState<Marked[] | null>(null);
+  const [notReady, setNotReady] = useState(false);
+  const [dialog, setDialog] = useState<null | 'add' | Marked>(null);
+  const [removed, setRemoved] = useState<Marked | null>(null);
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    db().rpc('suspicious_marks').then(({ data, error }) => {
+      if (!alive) return;
+      const missing = !!error && /suspicious_marks/.test(error.message);
+      setNotReady(missing);
+      if (error) { if (!missing) setErr(error.message); setRows((r) => r ?? []); } else setRows((data ?? []) as Marked[]);
+    });
+    return () => { alive = false; };
+  }, [version]);
+
+  async function remove(r: Marked) {
+    const e = await removeMark(r.phone10);
+    setErr(e);
+    if (!e) { setRemoved(r); setNote(`${r.name || phone(r.phone10)} removed.`); }
+  }
+  async function undo(r: Marked) {
+    const e = await saveMark(r.phone10, r.reason ?? '');
+    setErr(e);
+    if (!e) { setRemoved(null); setNote(''); }
+  }
+
+  const cols: Col<R<Marked>>[] = [
+    { key: 'name', label: 'Customer', render: (r) => (r.last_key ? <Who name={r.name} phone10={r.phone10} orderKey={r.last_key} /> : <span className="muted">No orders yet</span>), csv: (r) => r.name ?? '' },
+    { key: 'phone10', label: 'Phone', render: (r) => phone(r.phone10), csv: (r) => r.phone10 },
+    { key: 'reason', label: 'Reason', render: (r) => <span className="sm-reason">{r.reason || <span className="muted">No reason given</span>}</span>, csv: (r) => r.reason ?? '', width: '30%' },
+    { key: 'orders', label: 'Orders', num: true },
+    { key: 'returns', label: 'Returns', num: true },
+    { key: 'last_date', label: 'Last order', render: (r) => fmtDate(r.last_date), csv: (r) => r.last_date ?? '' },
+    { key: 'added_at', label: 'Added', render: (r) => `${fmtDate(istDay(r.added_at))}${r.added_by_name ? ` · ${r.added_by_name}` : ''}`, csv: (r) => `${istDay(r.added_at)} ${r.added_by_name ?? ''}`.trim() },
+    { key: 'cancelled', label: '', pin: true, sortable: false, csv: () => '', render: (r) => (
+      <span className="cd-acts">
+        <button className="icon-btn" title="Change the reason" aria-label={`Change the reason for ${r.name || r.phone10}`} onClick={() => setDialog(r)}><Icon name="edit" size={13} /></button>
+        <button className="cd-undo" onClick={() => remove(r)}>Remove</button>
+      </span>
+    ) },
+  ];
+
+  return (
+    <div className="sm-card">
+      {err ? <p className="error">{err}</p> : null}
+      {note ? <p className="cp-note"><Icon name="check" size={13} /> {note} {removed ? <button className="link" onClick={() => undo(removed)}>Undo</button> : null}</p> : null}
+      <DataTable
+        title="Suspicious customers added by your team"
+        subtitle="Their orders show the ⚠ flag on every page. You can also add one from an order pop-up. Orders and returns are lifetime."
+        rows={(rows ?? []) as R<Marked>[]}
+        cols={cols}
+        search={!!rows?.length}
+        pageSize={25}
+        csvName="suspicious-customers-added-by-team.csv"
+        tools={notReady ? null : <button className="cd-log" onClick={() => setDialog('add')}><Icon name="alert" size={12} /> Add customer</button>}
+        empty={rows === null ? 'Loading…' : notReady ? 'This card starts working once Apps Script has applied the latest database update (within about 10 minutes).' : 'No customers added yet. Use “Add customer” to add the first one.'}
+      />
+      {dialog ? (
+        <MarkDialog edit={dialog === 'add' ? undefined : dialog} onClose={() => setDialog(null)}
+          onSaved={(who) => { setNote(dialog === 'add' ? `${who} added as a suspicious customer.` : `Reason saved for ${who}.`); setRemoved(null); setErr(''); setDialog(null); }} />
+      ) : null}
+    </div>
+  );
+}
 
 export function Customers({ data }: { data: DashboardData }) {
   const { from, to } = data.range;
@@ -133,7 +210,7 @@ export function Customers({ data }: { data: DashboardData }) {
           ]}
         />
         <KpiGroup
-          title="Suspicious customers"
+          title="Suspicious customers (by returns)"
           tone="bad"
           items={[
             { label: 'Lifetime', value: s.suspicious_all, note: `of ${fmtNum(s.customers_all)} customers`, onClick: () => setPop({ kind: 'suspicious', title: 'Suspicious customers (lifetime)', rows: rep.suspicious }) },
@@ -144,6 +221,8 @@ export function Customers({ data }: { data: DashboardData }) {
       </KpiGroups>
 
       {!rep.coupons_ready ? <p className="cp-note">Coupon codes are being read from Shopify for all past orders. This first load takes a few sync runs, then the coupon cards fill in.</p> : null}
+
+      <MarkedCard />
 
       <div className="cu-coupons">
         <DataTable

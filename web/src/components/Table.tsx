@@ -49,6 +49,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   filterNote?: ReactNode;
   /** Quick filter chips shown under the title. */
   chips?: ReactNode;
+  /** Extra buttons before Search and Download CSV. */
+  tools?: ReactNode;
   /** Put the chips on their own full-width line under the title and tools (for wider filter bars). */
   chipsBelow?: boolean;
   rowClass?: (row: T) => string | undefined;
@@ -166,6 +168,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
           {props.chips && !props.chipsBelow ? <div className="table-chips">{props.chips}</div> : null}
         </div>
         <div className="card-tools">
+          {props.tools}
           {props.search ? (
             <input className="search" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${props.title}`} />
           ) : null}
