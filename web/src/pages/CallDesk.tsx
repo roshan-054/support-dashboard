@@ -342,7 +342,11 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
   const isSolved = (r: Row) => { const x = solved.get(r.order_key); return !!x && (x.snapshot ?? '') === remarkSnap(r); };
   const anyRemark = (r: Row) => !!r.remark || !!(r.wh_remark ?? '').trim();
   const hasRemark = (r: Row) => anyRemark(r) && !isSolved(r);
-  const solvedCount = allRows.filter((r) => anyRemark(r) && isSolved(r)).length;
+  // Solved remarks, the last one solved first
+  const solvedRows = allRows.filter((r) => anyRemark(r) && isSolved(r))
+    .sort((a, b) => Date.parse(solved.get(b.order_key)!.solved_at) - Date.parse(solved.get(a.order_key)!.solved_at));
+  const remarkRows = showSolved ? solvedRows : allRows.filter(hasRemark);
+  const solvedView = queue === 'remarks' && showSolved;
   async function markSolved(r: Row, yes: boolean) {
     const { error } = await db().rpc('set_remark_solved', { p_order_key: r.order_key, p_solved: yes, p_snapshot: remarkSnap(r) });
     if (error) { setNote({ ok: false, text: /set_remark_solved/.test(error.message) ? 'The database update for this is still being applied (within about 10 minutes). Try again shortly.' : error.message }); return; }
@@ -361,7 +365,7 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
   const logged = entries.filter((e) => e.created_at.slice(0, 10) <= `${data.range.to}`);
   const counts = { todo: rows.filter((r) => inQueue(r, 'todo')).length, review: rows.filter((r) => inQueue(r, 'review')).length, today: rows.filter((r) => inQueue(r, 'today')).length, remarks: allRows.filter(hasRemark).length, all: allRows.length, log: logged.filter((e) => !e.undone_at).length };
   const hasFlag = (r: Row, f: Flag) => f === 'all' || (f === 'aisensy' ? r.status === AISENSY_CONFIRMED : f === 'cancelled' ? /cancel/i.test(r.status) : f === 'suspicious' ? /Suspicious/.test(r.flags) : f === 'repeat' ? /Repeat/.test(r.flags) : /Bad address/.test(r.flags));
-  const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? allRows.filter(showSolved ? (r) => anyRemark(r) && isSolved(r) : hasRemark).filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
+  const inList = queue === 'all' || queue === 'log' ? allRows : queue === 'remarks' ? remarkRows.filter((r) => !remarkWho || remarkBy(r) === remarkWho) : rows.filter((r) => inQueue(r, queue));
   const flagCounts = { suspicious: inList.filter((r) => hasFlag(r, 'suspicious')).length, repeat: inList.filter((r) => hasFlag(r, 'repeat')).length, badaddr: inList.filter((r) => hasFlag(r, 'badaddr')).length, aisensy: inList.filter((r) => hasFlag(r, 'aisensy')).length, cancelled: inList.filter((r) => hasFlag(r, 'cancelled')).length }; // every count follows the selected card
   const withScore = queue === 'today' || queue === 'all';
   const flagNow: Flag = withScore && (flag === 'aisensy' || flag === 'cancelled') ? 'all' : flag; // those two are statuses in the score card here
@@ -436,7 +440,7 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
           ['remarks', 'Remarks', 'To be solved', 'rose', 'alert'],
           ['log', 'Logged calls', 'Can be undone', 'violet', 'history'],
         ] as [Queue, string, string, string, string][]).map(([q, label, sub, tone, icon]) => (
-          <button key={q} role="tab" aria-selected={queue === q} className={`cd-tile cd-${tone}${queue === q ? ' on' : ''}`} onClick={() => setQueue(q)}>
+          <button key={q} role="tab" aria-selected={queue === q} className={`cd-tile cd-${tone}${queue === q ? ' on' : ''}`} onClick={() => { setQueue(q); setShowSolved(false); }}>
             <span className="cd-ico"><Icon name={icon} size={18} /></span>
             <span className="cd-txt">
               <span className="cd-label">{label}</span>
@@ -487,23 +491,28 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
         </div>
       ) : (
       <DataTable
-        title={QUEUE_TITLE[queue]}
-        subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : QUEUE_SUB[queue]} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
+        title={solvedView ? 'Solved remarks' : QUEUE_TITLE[queue]}
+        subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : solvedView ? 'Remarks already dealt with, the last one solved first. Undo solved puts an order back in To solve.' : QUEUE_SUB[queue]} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
         chips={<>
+          {queue === 'remarks' ? (
+            <div className="seg" role="group" aria-label="Which remarks to show">
+              <button type="button" aria-pressed={!showSolved} className={showSolved ? '' : 'on'} onClick={() => setShowSolved(false)}><Icon name="alert" size={14} /> To solve <b>{counts.remarks.toLocaleString('en-IN')}</b></button>
+              <button type="button" aria-pressed={showSolved} className={showSolved ? 'on done' : 'done'} onClick={() => setShowSolved(true)}><Icon name="check" size={14} /> Solved <b>{solvedRows.length.toLocaleString('en-IN')}</b></button>
+            </div>
+          ) : null}
           <ListDates label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
-          {queue === 'remarks' ? <ValuePick label="Remark by" values={allRows.filter(hasRemark).map(remarkBy)} value={remarkWho} onChange={setRemarkWho} /> : null}
-          {queue === 'remarks' ? <label className="chip-check"><input type="checkbox" checked={showSolved} onChange={(e) => setShowSolved(e.target.checked)} /> Show solved ({solvedCount})</label> : null}
+          {queue === 'remarks' ? <ValuePick label="Remark by" values={remarkRows.map(remarkBy)} value={remarkWho} onChange={setRemarkWho} /> : null}
           {queue === 'all' || queue === 'remarks' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
           <FlagPick value={flagNow} onChange={setFlag} options={([['all', 'Everyone', inList.length], ['suspicious', 'Suspicious', flagCounts.suspicious], ['repeat', 'Repeat customers', flagCounts.repeat], ['badaddr', 'Bad address', flagCounts.badaddr], ...(withScore ? [] : [['aisensy', 'AiSensy confirmed', flagCounts.aisensy], ['cancelled', 'Cancelled', flagCounts.cancelled]])] as [Flag, string, number][])} />
           {withScore ? <ScoreCard totalLabel={queue === 'today' ? 'Total calls' : 'Total orders'} total={onDayRows.length} items={scoreStatus} callers={scoreCallers} value={listStatus} onChange={setListStatus} /> : null}
         </>}
         chipsBelow
         rows={shown as (Row & Record<string, unknown>)[]}
-        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day?.from}|${day?.to}|${listStatus}`}
+        resetPageOn={`${rangeKey}|${queue}|${showSolved}|${remarkWho}|${codOnly}|${flag}|${day?.from}|${day?.to}|${listStatus}`}
         rowClass={(r) => (/Suspicious/.test(r.flags) ? 'cd-row-sus' : undefined)}
         search
         pageSize={50}
-        empty={orders === null ? 'Loading orders…' : queue === 'todo' ? 'Nothing left to call in this range.' : 'No orders here.'}
+        empty={orders === null ? 'Loading orders…' : queue === 'todo' ? 'Nothing left to call in this range.' : solvedView ? 'No solved remarks in this range.' : queue === 'remarks' ? 'No remarks left to solve.' : 'No orders here.'}
         csvName="call-desk.csv"
         cols={([
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
@@ -521,6 +530,12 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
               </span>
             </span>
           ), csv: (r) => [r.customer, fmtPhone(r.phone)?.text, r.flags].filter(Boolean).join(' · ') },
+          ...(solvedView ? [
+            { key: 'solved', label: 'Solved', sortValue: (r: Row) => solved.get(r.order_key)?.solved_at ?? '', render: (r: Row) => {
+              const x = solved.get(r.order_key);
+              return x ? <span className="cd-solved"><b>{x.solved_by_name || 'Solved'}</b><span>{fmtSaved(x.solved_at)}</span></span> : '—';
+            }, csv: (r: Row) => { const x = solved.get(r.order_key); return x ? [fmtSaved(x.solved_at), x.solved_by_name].filter(Boolean).join(' · ') : ''; } },
+          ] : []),
           { key: 'amount', label: 'Amount', num: true, sum: false, render: (r) => (r.amount == null ? '—' : `₹${Math.round(r.amount).toLocaleString('en-IN')}`) },
           { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => csText(r.status) },
           { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
@@ -540,7 +555,7 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
           { key: 'order_key', label: '', sum: false, sortable: false, pin: true, render: (r) => (
             <span className="cd-acts">
               {queue === 'remarks' ? (isSolved(r)
-                ? <button className="cd-undo" onClick={() => markSolved(r, false)} title={`Solved ${fmtWhen(solved.get(r.order_key)!.solved_at)}${solved.get(r.order_key)!.solved_by_name ? ' by ' + solved.get(r.order_key)!.solved_by_name : ''}`}><Icon name="undo" size={12} /> Undo solved</button>
+                ? <button className="cd-undo" onClick={() => markSolved(r, false)} title="Put this remark back in To solve"><Icon name="undo" size={12} /> Undo solved</button>
                 : <button className="cd-solve" onClick={() => markSolved(r, true)} title="Remark dealt with: hide it from this list"><Icon name="check" size={12} /> Solved</button>) : null}
               <button className="cd-log" onClick={() => setOpen(r)}><Icon name="phone" size={13} /> Log call</button>
             </span>
