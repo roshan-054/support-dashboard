@@ -104,6 +104,19 @@ button.refresh-btn { height: 42px; padding: 0 16px; border-radius: 11px; font-si
 .filterbar { padding: 16px 26px 0; }
 main { padding: 16px 26px 28px; }
 
+/* Two-way switch above a list (Remarks: To solve / Solved) */
+.seg { display: inline-flex; gap: 3px; margin-right: 10px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
+.seg button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; box-shadow: none; color: var(--text-2); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.seg button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.seg button b { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: color-mix(in oklab, var(--text) 9%, transparent); font-size: 12.5px; text-align: center; font-variant-numeric: tabular-nums; }
+.seg button.on, .seg button.on:hover:not(:disabled) { background: var(--primary); color: var(--primary-text); }
+.seg button.on b { background: color-mix(in oklab, var(--primary-text) 20%, transparent); }
+.seg button.on.done, .seg button.on.done:hover:not(:disabled) { background: var(--grn-3); color: var(--grn-4); }
+.seg button.on.done b { background: color-mix(in oklab, var(--grn-4) 16%, transparent); }
+.cd-solved { display: inline-flex; flex-direction: column; gap: 1px; white-space: nowrap; }
+.cd-solved b { font-weight: 600; }
+.cd-solved span { font-size: 12px; color: var(--text-2); }
+
 /* Dates as one segmented control, dropdowns and the calendar beside it, straight on the panel */
 .filterbar .daterange { padding: 0; gap: 10px; border: 0; background: none; }
 .filterbar .presets { flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
@@ -302,13 +315,16 @@ td .cd-order.id-only { grid-template-columns: minmax(82px, max-content) 22px; }
 td .cd-order:not(:has(> .copy-btn)) { grid-template-columns: minmax(82px, max-content) 22px; }
 td .cd-order:not(:has(> .copy-btn)) > .vid-btn { grid-column: 2; }
 
-/* Tables by date: bold dates and a clear line between days; a day's other rows repeat the date faintly */
-.by-date td:first-child { font-weight: 600; }
+/* Tables by date: bold dates and a clear line between days; each day's date shows once */
+.by-date:not(.date-groups) td:first-child, .date-groups tfoot td:first-child { font-weight: 600; }
 .by-date tbody td { border-bottom-color: var(--grid-strong); }
 .date-groups tbody td { border-bottom-color: var(--grid-line); }
 .date-groups tr.group-start td { border-top: 2px solid var(--text-3); }
 .date-groups tr.band { --row-bg: var(--gry-2); }
-.same-date { font-weight: 400; color: var(--text-3); }
+/* one date per day: a tall cell, and the date stays under the header while that day scrolls past */
+td.group-cell { overflow: visible; vertical-align: top; font-weight: 600; }
+.group-label { position: sticky; top: 44px; display: inline-block; }
+.date-groups tbody td:first-child:not(.group-cell) { padding-left: 12px; }
 
 /* Cards side by side end at the same height: the shorter table spreads its rows, so no blank area is left */
 .logi-cards { align-items: stretch; }
@@ -377,18 +393,11 @@ button.cd-tile:hover:not(:disabled) { border-color: var(--k5); }
 .login input { min-height: 46px; padding-left: 14px; }
 .login > button.primary { height: 48px; font-size: 15px; }
 
-/* ---- Daily calls line (Call reports): fills its card, so it ends level with the table beside it ---- */
-.calls-chart { display: flex; flex-direction: column; }
-.calls-plot { position: relative; flex: 1 1 auto; min-height: 320px; }
-.calls-plot svg { position: absolute; inset: 0; display: block; border-radius: 8px; }
-.calls-plot svg.can-open { cursor: pointer; }
-.cc-grid { stroke: var(--grid-line); stroke-width: 1; }
-.cc-axis { fill: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.cc-cross { stroke: var(--line-strong); stroke-width: 1; }
-.cc-area { fill: var(--accent); opacity: .1; }
-.cc-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.cc-dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
-.cc-peak { fill: var(--text); font-size: 12.5px; font-weight: 600; }
+/* ---- Daily calls line (Call reports): the Daily orders chart, with days that open ---- */
+.chart.can-open { cursor: pointer; }
+.line-calls { stroke: var(--accent); }
+.marker-calls { fill: var(--accent); }
+.cc-tip { transform: none; }
 .cc-tip strong { font-size: 14px; }
 .cc-tip span { color: var(--text-2); }
 
