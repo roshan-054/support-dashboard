@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { DashboardData, ReturnLine, ReturnsReport } from '../api';
-import { DataTable } from '../components/Table';
+import { DataTable, type Col } from '../components/Table';
 import { Icon } from '../components/Icon';
 import { Kpi, KpiRow } from '../components/Kpi';
 import { fmtDate, pct } from '../lib';
@@ -8,6 +8,7 @@ import { CallDoneTag, OrderFlags, flagsCsv, orderFlags, useCallDone, useMasterNa
 
 /** What the returned-orders list is filtered to, picked by clicking a number in a card above it. */
 type Pick = { kind: 'partner' | 'date' | 'product' | 'tag' | 'area'; value: string; label: string } | null;
+type Issue = 'issues' | 'damaged' | 'wrong' | 'lost';
 type AreaMode = 'state' | 'city' | 'pincode';
 /** A pincode with this many returns or more in the range is a high-RTO area. */
 const HIGH_RTO_MIN = 2;
@@ -41,6 +42,7 @@ export function Logistics({ data }: { data: DashboardData }) {
 function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
   const [pick, setPick] = useState<Pick>(null);
   const [areaMode, setAreaMode] = useState<AreaMode>('state');
+  const [win, setWin] = useState<{ title: string; show: 'all' | Issue } | null>(null); // list opened from a card at the top
   const choose = (p: NonNullable<Pick>) => {
     setPick((cur) => (cur && cur.kind === p.kind && cur.value === p.value ? null : p));
     scrollTo('returned-orders');
@@ -58,6 +60,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
     wrong: known.filter(isWrong).length,
     lost: known.filter(isLost).length,
   };
+  const issue: Record<Issue, (r: ReturnLine) => boolean> = { issues: (r) => isDamaged(r) || isWrong(r), damaged: isDamaged, wrong: isWrong, lost: isLost };
   const processed = ret.partners.reduce((n, r) => n + r.processed, 0);
   const shownProcessed = ret.partners.filter((r) => r.partner !== 'Unknown').reduce((n, r) => n + r.processed, 0); // share % of the table's Grand total
   const partners = ret.partners
@@ -97,13 +100,33 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
     return { tag: g, returns: n, cod: rows.filter((r) => r.payment_type === 'COD').length, share: known.length ? pct(n, known.length) : '—' };
   });
 
+  type ListRow = ReturnLine & { flags: string } & Record<string, unknown>;
+  const toRows = (rows: ReturnLine[]) => rows.map((r) => ({ ...r, product: nameOf(r), flags: groupOf(r) === 'Call done' ? 'Call done' : flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as ListRow[];
+  const rowClass = (r: ListRow) => (r.remark || /wrong|damage|lost/i.test(`${r.return_status ?? ''} ${r.damage === 'Yes' ? 'damage' : ''}`) ? 'has-remark' : undefined);
+  const listCols: Col<ListRow>[] = [
+    { key: 'return_date', label: 'Return date', render: (r) => fmtDate(r.return_date) },
+    { key: 'order_id', label: 'Order ID' },
+    { key: 'flags', label: 'Shopify tags', render: (r) => { const c = callOf(r); return groupOf(r) === 'Call done' && c ? <CallDoneTag call={c} /> : <OrderFlags tags={r.order_key ? retTags.get(r.order_key) : undefined} />; }, csv: (r) => r.flags },
+    { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
+    { key: 'partner', label: 'Courier' },
+    { key: 'pincode', label: 'Pincode', render: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '—' : <span className="area-cell">{p}{highRto(p) ? <span className="tag tag-bad" title={`${pinCount.get(p)} returns from this pincode in this range`}><span aria-hidden="true">!</span>High RTO</span> : null}</span>; }, csv: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '' : p + (highRto(p) ? ' (High RTO)' : ''); } },
+    { key: 'payment_type', label: 'Payment', render: (r) => r.payment_type ?? '—' },
+    { key: 'product', label: 'Product', render: (r) => <span title={r.sku ? `SKU ${r.sku}` : undefined}>{nameOf(r) ?? '—'}</span>, csv: (r) => nameOf(r) },
+    { key: 'qty', label: 'Qty', num: true },
+    { key: 'tracking_id', label: 'Tracking ID' },
+    { key: 'return_status', label: 'Return status' },
+    { key: 'damage', label: 'Damaged' },
+    { key: 'remark', label: 'Remark', remark: true },
+  ];
+  const winRows = win ? (win.show === 'all' ? known : known.filter(issue[win.show])) : [];
+
   return (
     <>
       <KpiRow>
         <Kpi label="Orders processed" value={processed} tone="good" note={`${ret.partners.filter((p) => p.processed).length} logistic partners, by processed date`} />
-        <Kpi label="Returns received" value={k.returns} tone="bad" note={`by return date · ${k.cod} COD · ${k.prepaid} prepaid`} />
+        <Kpi label="Returns received" value={k.returns} tone="bad" note={`by return date · ${k.cod} COD · ${k.prepaid} prepaid`} onClick={() => setWin({ title: 'Returns received', show: 'all' })} />
         <Kpi label="RTO %" value={0} display={processed ? pct(k.returns, processed) : '—'} tone="warn" note="returns received ÷ orders processed, same dates" />
-        <Kpi label="Damaged or wrong" value={k.damaged + k.wrong} tone="neutral" note={`${k.damaged} damaged · ${k.wrong} wrong return · ${k.lost} lost`} />
+        <Kpi label="Damaged or wrong" value={known.filter(issue.issues).length} tone="neutral" note={`${k.damaged} damaged · ${k.wrong} wrong return · ${k.lost} lost`} onClick={() => setWin({ title: 'Damaged or wrong returns', show: 'issues' })} />
       </KpiRow>
       <div className="logi-cards">
         <div className="compact">
@@ -166,14 +189,33 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
         </div>
       </div>
 
+      {win ? (
+        <DataTable
+          key={win.title}
+          title={win.title}
+          subtitle={`${winRows.length} ${winRows.length === 1 ? 'return' : 'returns'} received in this range. Search, or download as CSV.`}
+          chips={win.show === 'all' ? undefined : ([['issues', 'Damaged or wrong'], ['damaged', 'Damaged'], ['wrong', 'Wrong return'], ['lost', 'Lost']] as [Issue, string][]).map(([v, label]) => (
+            <button key={v} className={`chip${win.show === v ? ' on' : ''}`} aria-pressed={win.show === v} onClick={() => setWin({ ...win, show: v })}>{label} ({known.filter(issue[v]).length})</button>
+          ))}
+          rows={toRows(winRows)}
+          cols={listCols}
+          search
+          startFull
+          onClose={() => setWin(null)}
+          rowClass={rowClass}
+          empty="No returns here."
+          csvName={`${win.show === 'all' ? 'returns-received' : `returns-${win.show}`}.csv`}
+        />
+      ) : null}
+
       <div id="returned-orders">
         <DataTable
           title="Returned orders"
           subtitle="Every return received in this range, newest first, with its courier and order details."
-          rows={list.map((r) => ({ ...r, product: nameOf(r), flags: groupOf(r) === 'Call done' ? 'Call done' : flagsCsv(r.order_key ? retTags.get(r.order_key) : undefined) })) as (ReturnLine & { flags: string } & Record<string, unknown>)[]}
+          rows={toRows(list)}
           search
           pageSize={50}
-          rowClass={(r) => (r.remark || /wrong|damage|lost/i.test(`${r.return_status ?? ''} ${r.damage === 'Yes' ? 'damage' : ''}`) ? 'has-remark' : undefined)}
+          rowClass={rowClass}
           filterNote={pick ? (
             <span className="filter-note">
               Showing {pick.label}
@@ -182,21 +224,7 @@ function Returns({ data, ret }: { data: DashboardData; ret: ReturnsReport }) {
           ) : undefined}
           empty={pick ? 'No returns for this selection.' : 'No returns received in this range.'}
           csvName="returned-orders.csv"
-          cols={[
-            { key: 'return_date', label: 'Return date', render: (r) => fmtDate(r.return_date) },
-            { key: 'order_id', label: 'Order ID' },
-            { key: 'flags', label: 'Shopify tags', render: (r) => { const c = callOf(r); return groupOf(r) === 'Call done' && c ? <CallDoneTag call={c} /> : <OrderFlags tags={r.order_key ? retTags.get(r.order_key) : undefined} />; }, csv: (r) => r.flags },
-            { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-            { key: 'partner', label: 'Courier' },
-            { key: 'pincode', label: 'Pincode', render: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '—' : <span className="area-cell">{p}{highRto(p) ? <span className="tag tag-bad" title={`${pinCount.get(p)} returns from this pincode in this range`}><span aria-hidden="true">!</span>High RTO</span> : null}</span>; }, csv: (r) => { const p = areaOf(r, 'pincode'); return p === 'Unknown' ? '' : p + (highRto(p) ? ' (High RTO)' : ''); } },
-            { key: 'payment_type', label: 'Payment', render: (r) => r.payment_type ?? '—' },
-            { key: 'product', label: 'Product', render: (r) => <span title={r.sku ? `SKU ${r.sku}` : undefined}>{nameOf(r) ?? '—'}</span>, csv: (r) => nameOf(r) },
-            { key: 'qty', label: 'Qty', num: true },
-            { key: 'tracking_id', label: 'Tracking ID' },
-            { key: 'return_status', label: 'Return status' },
-            { key: 'damage', label: 'Damaged' },
-            { key: 'remark', label: 'Remark', remark: true },
-          ]}
+          cols={listCols}
         />
       </div>
     </>
