@@ -315,13 +315,16 @@ td .cd-order.id-only { grid-template-columns: minmax(82px, max-content) 22px; }
 td .cd-order:not(:has(> .copy-btn)) { grid-template-columns: minmax(82px, max-content) 22px; }
 td .cd-order:not(:has(> .copy-btn)) > .vid-btn { grid-column: 2; }
 
-/* Tables by date: bold dates and a clear line between days; a day's other rows repeat the date faintly */
-.by-date td:first-child { font-weight: 600; }
+/* Tables by date: bold dates and a clear line between days; each day's date shows once */
+.by-date:not(.date-groups) td:first-child, .date-groups tfoot td:first-child { font-weight: 600; }
 .by-date tbody td { border-bottom-color: var(--grid-strong); }
 .date-groups tbody td { border-bottom-color: var(--grid-line); }
 .date-groups tr.group-start td { border-top: 2px solid var(--text-3); }
 .date-groups tr.band { --row-bg: var(--gry-2); }
-.same-date { font-weight: 400; color: var(--text-3); }
+/* one date per day: a tall cell, and the date stays under the header while that day scrolls past */
+td.group-cell { overflow: visible; vertical-align: top; font-weight: 600; }
+.group-label { position: sticky; top: 44px; display: inline-block; }
+.date-groups tbody td:first-child:not(.group-cell) { padding-left: 12px; }
 
 /* Cards side by side end at the same height: the shorter table spreads its rows, so no blank area is left */
 .logi-cards { align-items: stretch; }
