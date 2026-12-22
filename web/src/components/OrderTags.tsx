@@ -84,6 +84,32 @@ export function useCallDone(keys: (string | null | undefined)[]) {
   return calls;
 }
 
+/** The support team's remark on each order's latest call. `fresh` = the page's data object: a reload reads the remarks again. */
+export function useSupportRemarks(keys: (string | null | undefined)[], fresh: unknown) {
+  const [state, setState] = useState<{ remarks: Map<string, string>; failed: boolean }>({ remarks: new Map(), failed: false });
+  const wanted = [...new Set(keys.filter((k): k is string => !!k))].sort().join(',');
+  useEffect(() => {
+    if (!wanted) { setState({ remarks: new Map(), failed: false }); return; }
+    let alive = true;
+    const list = wanted.split(',');
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
+    Promise.all(chunks.map((c) => db().from('v_call_latest').select('order_key,remarks').in('order_key', c)))
+      .then((res) => {
+        if (!alive) return;
+        const m = new Map<string, string>();
+        for (const r of res) {
+          if (r.error) throw r.error;
+          for (const x of r.data as { order_key: string; remarks: string | null }[]) if (x.remarks?.trim()) m.set(x.order_key, x.remarks.trim());
+        }
+        setState({ remarks: m, failed: false });
+      })
+      .catch(() => { if (alive) setState((s) => ({ ...s, failed: true })); });
+    return () => { alive = false; };
+  }, [wanted, fresh]);
+  return state;
+}
+
 export function CallDoneTag({ call }: { call: CallInfo }) {
   const t = ['Customer support call', call.date, call.action, call.by].filter(Boolean).join(' · ');
   return <span className="tag tag-info" title={t}><span aria-hidden="true">☎</span>Call done</span>;
