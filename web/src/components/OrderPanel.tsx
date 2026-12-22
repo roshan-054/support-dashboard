@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { admin, db, defaultConfirmation, numberAttempts } from '../api';
 import { Tag } from './Table';
 import { Icon } from './Icon';
@@ -218,42 +218,55 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const products = o ? [...new Set((o.skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))] : [];
   const place = o ? [o.city, o.state, o.pincode].filter(Boolean).join(', ') : '';
 
-  return (
-    <>
-      <div className="card-backdrop light" onClick={onClose} />
-      <aside className="card order-panel" role="dialog" aria-modal="true" aria-label={`Order ${o?.order_name ?? orderKey}`}>
-        <header className="op-head">
-          <div>
-            <div className="op-id">{o?.order_name ?? `#${orderKey}`}
-              <CopyButton text={o?.order_name ?? orderKey} label="Copy order ID" />
-              <VideoButton orderKey={orderKey} name={o?.order_name} />
-              {o ? <span className={`cd-pay ${o.payment_type === 'COD' ? 'cod' : 'pre'}`}>{o.payment_type}</span> : null}
-            </div>
-            <div className="op-sub">
-              {o ? <>Ordered {fmtDate(o.order_date)}{o.total != null ? <> · <b>₹{Math.round(o.total).toLocaleString('en-IN')}</b></> : null}{o.cancelled_at ? <> · <span className="tag tag-bad">Cancelled</span></> : null}</> : o === null ? 'Not found in Shopify data' : 'Loading…'}
-            </div>
-            {o ? (
-              <div className="op-status">
-                <span className="op-st-l">Confirmation</span>
-                {calls === null ? <span className="muted">…</span> : <Tag value={calls.find((c) => !c.undone && c.action)?.action ?? defaultConfirmation({ payment_type: o.payment_type, aisensy: (o.tags ?? []).some(isAisensyConfirmedTag) })} />}
-                <span className="op-st-l">Warehouse</span>
-                {wh === undefined ? <span className="muted">…</span> : wh?.processed
-                  ? <span className="tag tag-good">✓ Processed{wh.processed_date ? ` · ${fmtDate(wh.processed_date)}` : ''}{wh.logistic_partner ? ` · ${wh.logistic_partner}` : ''}</span>
-                  : <span className="tag tag-idle">{wh?.process_status || 'Not processed'}</span>}
-              </div>
-            ) : null}
-          </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
-        </header>
+  const cell = (label: string, value: ReactNode, note?: ReactNode) => (
+    <div className="od-cell"><span className="od-l">{label}</span><div className="od-v">{value}</div>{note ? <div className="od-n">{note}</div> : null}</div>
+  );
+  /** Shopify's own word in plain English; the exact one shows on hover. */
+  const shopWord = (raw: string | null) => (raw ? <span title={`Shopify: ${raw}`}>{words(raw.replace('FULFILLMENT_NOT_REQUIRED', 'NOT_REQUIRED'))}</span> : '—');
 
-        {o ? (
-          <div className="op-body">
-            <section className="op-sec">
-              <div className="op-cust">
-                <span className="op-name">{o.customer_name || 'Customer name not synced'}</span>
-                <CustomerFlag h={hist} />
-              </div>
-              {phone ? (
+  // where the order stands, one glance
+  const status = o ? (
+    <div className="od-status">
+      {cell('Confirmation', calls === null ? <span className="muted">…</span> : <Tag value={calls.find((c) => !c.undone && c.action)?.action ?? defaultConfirmation({ payment_type: o.payment_type, aisensy: (o.tags ?? []).some(isAisensyConfirmedTag) })} />)}
+      {cell('Warehouse', wh === undefined ? <span className="muted">…</span> : wh?.processed
+        ? <span className="tag tag-good">✓ Processed</span> : <span className="tag tag-idle">{wh?.process_status || 'Not processed'}</span>,
+        wh?.processed ? [wh.processed_date ? fmtDate(wh.processed_date) : '', wh.logistic_partner].filter(Boolean).join(' · ') : null)}
+      {cell('Payment', shopWord(o.financial_status), paidNote)}
+      {cell('Fulfilment', shopWord(o.fulfillment_status))}
+      {returned ? cell('Returned', <span className="tag tag-bad">{fmtDate(returned.return_date)}</span>, [returned.status, returned.remark].filter(Boolean).join(' · ')) : null}
+    </div>
+  ) : null;
+
+  const flagged = !!mark || (!!hist && returnsTooMuch(hist));
+  const markActions = p10 ? (
+    <div className="od-mark">
+      {marking ? <MarkForm phone10={p10} onCancel={() => setMarking(false)} onSaved={() => setMarking(false)} /> : (
+        <span className="cd-acts">
+          <button type="button" className="cd-undo" onClick={() => setMarking(true)}><Icon name={mark ? 'edit' : 'alert'} size={12} /> {mark ? 'Change reason' : 'Mark as suspicious'}</button>
+          {mark ? <button type="button" className="cd-undo" onClick={async () => setMarkErr(await removeMark(p10))}><Icon name="x" size={12} /> Remove mark</button> : null}
+        </span>
+      )}
+      {markErr ? <p className="error">{markErr}</p> : null}
+    </div>
+  ) : null;
+  // everything about the suspicious flag in one place: who marked it, why, what the orders say, and the buttons
+  const flag = o && flagged ? (
+    <section className="od-card od-flag">
+      <h3><Icon name="alert" size={14} /> Why suspicious</h3>
+      {mark ? <p>{mark.reason || 'No reason written'}<span className="od-by">Marked{mark.added_by_name ? ` by ${mark.added_by_name}` : ''} on {fmtDate(istDay(mark.added_at))}</span></p> : null}
+      {hist && returnsTooMuch(hist) ? <p>{suspiciousReason(hist)}</p> : null}
+      {markActions}
+    </section>
+  ) : null;
+
+  const customer = o ? (
+    <section className="od-card">
+      <h3>Customer</h3>
+      <div className="op-cust">
+        <span className="op-name">{o.customer_name || 'Customer name not synced'}</span>
+        <CustomerFlag h={hist} />
+      </div>
+      {phone ? (
                 <div className="op-phone">
                   <a href={`tel:${phone.tel}`} className="op-call"><Icon name="phone" size={13} /> {phone.text}</a>
                   <button className="icon-btn" title="Copy number" onClick={() => { navigator.clipboard?.writeText(phone.text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
@@ -262,52 +275,38 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                   <a className="op-wa" href={`https://wa.me/${phone.tel.replace('+', '')}`} target="_blank" rel="noreferrer">WhatsApp</a>
                 </div>
               ) : <div className="muted">No phone number</div>}
-              {o.email ? <div className="op-email"><span aria-hidden="true">✉</span> <a href={`mailto:${o.email}`}>{o.email}</a></div> : null}
-              <div className="op-addr">
-                <Icon name="pin" size={14} />
-                <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">Address not synced yet</span>}</span>
-              </div>
-              {fetching === 'busy' ? <div className="muted op-note">Getting the full address and email from Shopify…</div> : null}
-              {p10 ? (
-                <div className="op-mark">
-                  {mark ? (
-                    <div className="op-reason bad">
-                      <b>⚠ Marked suspicious{mark.added_by_name ? ` by ${mark.added_by_name}` : ''} on {fmtDate(istDay(mark.added_at))}</b>{mark.reason ? `: ${mark.reason}` : ''}
-                    </div>
-                  ) : null}
-                  {marking ? <MarkForm phone10={p10} onCancel={() => setMarking(false)} onSaved={() => setMarking(false)} /> : (
-                    <span className="cd-acts">
-                      <button type="button" className="cd-undo" onClick={() => setMarking(true)}><Icon name={mark ? 'edit' : 'alert'} size={12} /> {mark ? 'Change reason' : 'Mark as suspicious'}</button>
-                      {mark ? <button type="button" className="cd-undo" onClick={async () => setMarkErr(await removeMark(p10))}><Icon name="x" size={12} /> Remove mark</button> : null}
-                    </span>
-                  )}
-                  {markErr ? <p className="error">{markErr}</p> : null}
-                </div>
-              ) : null}
-              {blocked.length ? (
+      {o.email ? <div className="op-email"><Icon name="mail" size={14} /> <a href={`mailto:${o.email}`}>{o.email}</a></div> : null}
+      <div className="op-addr">
+        <Icon name="pin" size={14} />
+        <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">Address not synced yet</span>}</span>
+      </div>
+      {fetching === 'busy' ? <div className="muted op-note">Getting the full address and email from Shopify…</div> : null}
+      {blocked.length ? (
                 <div className="op-note warn">
                   Shopify does not let this app read the customer's {blocked.includes('address') ? 'street address and email' : 'email'}. Turn on
                   “protected customer data” ({blocked.includes('address') ? 'Name, Address, Email' : 'Email'}) for the dashboard's app in Shopify admin › Apps › Develop apps › your app › API access.
                 </div>
               ) : null}
-            </section>
+      {flagged ? null : markActions}
+    </section>
+  ) : null;
 
-            <section className="op-sec">
-              <h3>Shopify tags</h3>
-              <div className="op-tags">
-                {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : isAisensyConfirmedTag(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : isAisensyConfirmedTag(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
-              </div>
-              <div className="op-kv">
-                <span>Payment</span><b>{o.financial_status ?? '—'}{paidNote ? <span className="muted op-paid"> · {paidNote}</span> : null}</b>
-                <span>Fulfilment</span><b>{o.fulfillment_status ?? '—'}</b>
-                {returned ? <><span>Returned</span><b className="bad">{fmtDate(returned.return_date)}{returned.status ? ` · ${returned.status}` : ''}</b></> : null}
-              </div>
-            </section>
+  const order = o ? (
+    <section className="od-card">
+      <h3>Products{products.length > 1 ? <span className="od-count">{products.length}</span> : null}</h3>
+      {products.length ? <ul className="op-list">{products.map((p) => <li key={p}>{p}</li>)}</ul> : <div className="muted">No products synced</div>}
+      <h3 className="od-sub">Shopify tags</h3>
+      <div className="op-tags">
+        {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : isAisensyConfirmedTag(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : isAisensyConfirmedTag(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
+      </div>
+      <OrderVideos orderKey={orderKey} />
+    </section>
+  ) : null;
 
-            {track ? (
-              <section className="op-sec">
-                <h3>Tracking</h3>
-                {track === 'busy' ? <div className="muted">Getting tracking from Shopify…</div>
+  const tracking = track ? (
+    <section className="od-card">
+      <h3>Tracking</h3>
+      {track === 'busy' ? <div className="muted">Getting tracking from Shopify…</div>
                   : track === 'error' ? <div className="muted">Couldn't get tracking from Shopify just now. Close and open the order to try again.</div>
                   : !track.shipments.length ? <div className="muted">Not shipped yet: Shopify has no shipment for this order.</div>
                   : track.shipments.map((f, i) => {
@@ -334,36 +333,22 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                       </div>
                     );
                   })}
-              </section>
-            ) : null}
+    </section>
+  ) : null;
 
-            <OrderVideos orderKey={orderKey} />
-
-            {products.length ? (
-              <section className="op-sec">
-                <h3>Products</h3>
-                <ul className="op-list">{products.map((p) => <li key={p}>{p}</li>)}</ul>
-              </section>
-            ) : null}
-
-            <section className="op-sec">
-              <h3>Customer history</h3>
-              {hist && hist.orders > 1 ? (
-                <>
-                  <div className="op-stats">
-                    {([['Orders', hist.orders, ''], ['Delivered', hist.delivered ?? 0, 'good'], ['In transit', hist.inTransit ?? 0, 'info'],
-                      ['Returned', hist.returns, 'bad'], ['Cancelled', hist.cancelled, 'warn']] as [string, number, string][]).map(([l, n, tone]) => (
-                      <div key={l} className={`op-stat ${tone}${n ? '' : ' zero'}`}><b>{n}</b><span>{l}</span></div>
-                    ))}
-                  </div>
-                  {returnsTooMuch(hist) ? (
-                    <div className="op-reason bad"><b>⚠ Why suspicious:</b> {suspiciousReason(hist)}</div>
-                  ) : (
-                    <div className="op-reason info"><b>↻ Repeat customer:</b> {historyLine(hist)}{hist.orders - hist.cancelled > 0 ? ` (${Math.round(((hist.delivered ?? 0) / Math.max(1, (hist.delivered ?? 0) + hist.returns)) * 100)}% of shipped orders delivered)` : ''}.</div>
-                  )}
-                </>
-              ) : null}
-              {past === null ? <div className="muted">Loading…</div> : !others.length ? <div className="muted">{o.phone ? 'First order from this number.' : 'Needs the phone number to match orders.'}</div> : (
+  const shippedN = hist ? (hist.delivered ?? 0) + hist.returns : 0;
+  const history = o ? (
+    <section className="od-card">
+      <h3>Customer history{hist && hist.orders > 1 && shippedN ? <span className="od-aside">{Math.round(((hist.delivered ?? 0) / shippedN) * 100)}% of shipped orders delivered</span> : null}</h3>
+      {hist && hist.orders > 1 ? (
+        <div className="od-counts">
+          {([['Orders', hist.orders, ''], ['Delivered', hist.delivered ?? 0, 'good'], ['In transit', hist.inTransit ?? 0, 'info'],
+            ['Returned', hist.returns, 'bad'], ['Cancelled', hist.cancelled, 'warn']] as [string, number, string][]).map(([l, n, tone]) => (
+            <div key={l} className={`op-stat ${tone}${n ? '' : ' zero'}`}><b>{n}</b><span>{l}</span></div>
+          ))}
+        </div>
+      ) : null}
+      {past === null ? <div className="muted">Loading…</div> : !others.length ? <div className="muted">{o.phone ? 'First order from this number.' : 'Needs the phone number to match orders.'}</div> : (
                 <ul className="op-orders">
                   <li className="head" aria-hidden="true"><span>Order ID</span><span>Order date</span><span>Payment</span><span>Amount</span><span>Status</span></li>
                   {(past ?? []).slice(0, 15).map((p) => (
@@ -379,11 +364,13 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                   ))}
                 </ul>
               )}
-            </section>
+    </section>
+  ) : null;
 
-            <section className="op-sec">
-              <h3>Calls for this order</h3>
-              {calls === null ? <div className="muted">Loading…</div> : !calls.length ? <div className="muted">No calls yet.</div> : (
+  const callList = o ? (
+    <section className="od-card">
+      <h3>Calls for this order{calls?.length ? <span className="od-count">{calls.length}</span> : null}</h3>
+      {calls === null ? <div className="muted">Loading…</div> : !calls.length ? <div className="muted">No calls yet.</div> : (
                 <ol className="op-calls">
                   {calls.map((c, i) => (
                     <li key={i} className={c.undone ? 'undone' : ''}>
@@ -393,7 +380,35 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                   ))}
                 </ol>
               )}
-            </section>
+    </section>
+  ) : null;
+
+  return (
+    <>
+      <div className="card-backdrop light" onClick={onClose} />
+      <aside className="card order-panel od" role="dialog" aria-modal="true" aria-label={`Order ${o?.order_name ?? orderKey}`}>
+        <header className="op-head">
+          <div>
+            <div className="op-id">{o?.order_name ?? `#${orderKey}`}
+              <CopyButton text={o?.order_name ?? orderKey} label="Copy order ID" />
+              <VideoButton orderKey={orderKey} name={o?.order_name} />
+              {o ? <span className={`cd-pay ${o.payment_type === 'COD' ? 'cod' : 'pre'}`}>{o.payment_type}</span> : null}
+            </div>
+            <div className="op-sub">
+              {o ? <>Ordered {fmtDate(o.order_date)}{o.total != null ? <> · <b>₹{Math.round(o.total).toLocaleString('en-IN')}</b></> : null}{o.cancelled_at ? <> · <span className="tag tag-bad">Cancelled</span></> : null}</> : o === null ? 'Not found in Shopify data' : 'Loading…'}
+            </div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+        </header>
+
+        {o ? (
+          <div className="op-body">
+            {status}
+            <div className="od-grid">
+              {/* products move to the right when there is no tracking, so both columns stay about the same height */}
+              <div className="od-col">{customer}{flag}{tracking ? order : null}</div>
+              <div className="od-col">{tracking ?? order}{history}{callList}</div>
+            </div>
           </div>
         ) : null}
         {onLogCall ? <footer className="op-foot"><button className="cd-log" onClick={onLogCall}><Icon name="phone" size={13} /> Log call</button></footer> : null}
