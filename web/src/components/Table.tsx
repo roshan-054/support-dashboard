@@ -40,6 +40,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   groupFirst?: boolean;
   pageSize?: number;
   csvName?: string;
+  /** Columns for the CSV and the search when a table cell combines several values (default: cols). */
+  csvCols?: Col<T>[];
   empty?: string;
   search?: boolean;
   /** Click on a cell: lets a page filter other tables. */
@@ -62,6 +64,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   resetPageOn?: string;
 }) {
   const { rows, cols, pageSize = 0 } = props;
+  const dataCols = props.csvCols ?? cols;
   const [shown, setShown] = useState(pageSize || Infinity);
   const [q, setQ] = useState('');
   const [full, setFullRaw] = useState(!!props.startFull);
@@ -92,7 +95,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
     let out = rows;
     if (q.trim()) {
       const needle = q.trim().toLowerCase();
-      out = out.filter((r) => cols.some((c) => String(r[c.key] ?? '').toLowerCase().includes(needle)));
+      out = out.filter((r) => dataCols.some((c) => String(r[c.key] ?? '').toLowerCase().includes(needle)));
     }
     const col = sort && cols.find((c) => c.key === sort.key);
     if (col) {
@@ -159,7 +162,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   }, [byDate, visible.length]);
 
   const table = (
-    <section className={full ? 'card card-full' : 'card'} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? props.title : undefined}>
+    <section className={full ? (cols.length <= 6 && !props.startFull ? 'card card-full card-fit' : 'card card-full') : 'card'} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? props.title : undefined}>
       <header className="card-head">
         <div>
           <h2>{props.title}</h2>
@@ -178,8 +181,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
               onClick={() =>
                 downloadCsv(
                   props.csvName!,
-                  filtered.map((r) => Object.fromEntries(cols.map((c) => [c.key, c.csv ? c.csv(r) : r[c.key]]))),
-                  cols.map((c) => ({ key: c.key, label: c.label })),
+                  filtered.map((r) => Object.fromEntries(dataCols.map((c) => [c.key, c.csv ? c.csv(r) : r[c.key]]))),
+                  dataCols.map((c) => ({ key: c.key, label: c.label })),
                 )
               }
             >
@@ -193,7 +196,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
         {props.chips && props.chipsBelow ? <div className="table-chips table-chips-row">{props.chips}</div> : null}
       </header>
       <div className="table-wrap" ref={wrapRef}>
-        <table>
+        <table className={byDate ? (props.groupFirst ? 'by-date date-groups' : 'by-date') : undefined}>
           <thead>
             <tr>
               {cols.map((c) => {
@@ -251,7 +254,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                           style={style}
                           title={c.heat ? `${c.label}: ${fmtNum(Number(v))}` : typeof v === 'string' && v.length > 30 ? v : undefined}
                         >
-                          {hidden ? '' : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
+                          {hidden ? <span className="same-date">{c.render ? c.render(r) : (v as ReactNode)}</span> : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
                         </td>
                       );
                     })}

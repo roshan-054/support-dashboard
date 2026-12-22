@@ -5,13 +5,13 @@ import { Icon } from './Icon';
 import { fmtDate, fmtPhone, fmtWhen, istDay } from '../lib';
 import { isAisensyConfirmedTag, productName, useMasterNames } from './OrderTags';
 import { OrderVideos, VideoButton } from './Videos';
-import { MarkForm, markOf, removeMark, toPhone10, useMarks } from './SuspiciousMarks';
+import { MarkForm, markOf, orderedAfterMark, removeMark, toPhone10, useMarks } from './SuspiciousMarks';
 
 type OrderRow = {
   order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; tags: string[] | null;
   financial_status: string | null; fulfillment_status: string | null; cancelled_at: string | null;
   customer_name?: string | null; phone?: string | null; address?: string | null; city?: string | null; state?: string | null;
-  pincode?: string | null; skus?: string[] | null; email?: string | null;
+  pincode?: string | null; skus?: string[] | null; email?: string | null; created_at?: string | null;
 };
 type Outcome = 'delivered' | 'in_transit' | 'not_shipped' | 'returned' | 'cancelled';
 type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean; outcome?: Outcome };
@@ -62,7 +62,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /** Customer flags from their order history (same mobile number). */
-export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number; phone10?: string | null };
+export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number; phone10?: string | null; /** when this order was placed */ placedAt?: string | null };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** "3 orders: 1 delivered, 2 returned (RTO)" */
@@ -85,10 +85,11 @@ export function suspiciousReason(h: CustomerHistory): string {
 /** The automatic rule: this customer keeps returning orders. */
 const returnsTooMuch = (h: CustomerHistory) => h.returns >= 2 || (h.returns >= 1 && h.orders >= 2);
 /** Suspicious = marked by the team, or by the automatic rule. Components that call this also call useMarks(). */
-export function customerFlag(h: CustomerHistory | undefined): { label: string; tone: 'bad' | 'info'; title: string } | null {
+export function customerFlag(h: CustomerHistory | undefined): { label: string; tone: 'bad' | 'info'; title: string; isNew?: boolean } | null {
   if (!h) return null;
   const m = markOf(h.phone10);
-  if (m) return { label: 'Suspicious', tone: 'bad', title: `Marked suspicious${m.added_by_name ? ` by ${m.added_by_name}` : ''}${m.reason ? `: ${m.reason}` : ''}. ${historyLine(h)}` };
+  const isNew = orderedAfterMark(h.phone10, h.placedAt);
+  if (m) return { label: 'Suspicious', tone: 'bad', isNew, title: `${isNew ? 'New order, placed after this customer was marked. ' : ''}Marked suspicious${m.added_by_name ? ` by ${m.added_by_name}` : ''}${m.reason ? `: ${m.reason}` : ''}. ${historyLine(h)}` };
   if (returnsTooMuch(h)) return { label: 'Suspicious', tone: 'bad', title: `Suspicious: ${suspiciousReason(h)}` };
   if (h.orders >= 2) return { label: 'Repeat customer', tone: 'info', title: `Repeat customer: ${historyLine(h)}` };
   return null;
@@ -102,13 +103,13 @@ export function CustomerFlag({ h, compact }: { h: CustomerHistory | undefined; c
   const f = customerFlag(h);
   if (!f || !h) return null;
   if (compact) return (
-    <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cf-icon`} title={f.title} aria-label={f.title}>
-      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{flagCount(h, f.tone)}
+    <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cf-icon${f.isNew ? ' cf-new' : ''}`} title={f.title} aria-label={f.title}>
+      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.isNew ? 'New order' : flagCount(h, f.tone)}
     </span>
   );
   return (
-    <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cd-flag`} title={f.title}>
-      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.label}
+    <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cd-flag${f.isNew ? ' cf-new' : ''}`} title={f.title}>
+      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.isNew ? 'Suspicious: new order' : f.label}
       <span className="cd-flag-n">{flagCount(h, f.tone)}</span>
     </span>
   );
@@ -200,7 +201,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const outcomeOf = (p: PastOrder): Outcome => p.outcome ?? (p.returned ? 'returned' : p.cancelled ? 'cancelled' : 'not_shipped');
   const count = (k: Outcome) => (past ?? []).filter((p) => outcomeOf(p) === k).length;
   const hist: CustomerHistory | undefined = past && past.length
-    ? { orders: past.length, returns: count('returned'), cancelled: count('cancelled'), delivered: count('delivered'), inTransit: count('in_transit'), phone10: toPhone10(o?.phone) }
+    ? { orders: past.length, returns: count('returned'), cancelled: count('cancelled'), delivered: count('delivered'), inTransit: count('in_transit'), phone10: toPhone10(o?.phone), placedAt: o?.created_at }
     : undefined;
   const p10 = toPhone10(o?.phone);
   const mark = markOf(p10);

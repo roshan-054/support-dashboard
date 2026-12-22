@@ -8,6 +8,7 @@ import { downloadOrders, useDrill } from '../components/Drill';
 import { dailySeries, daysBetween, fmtDate, fmtNum, pct, todayIso } from '../lib';
 import { DailyChart } from '../components/DailyChart';
 import { OrderLink } from '../components/OrderPop';
+import { inRange, ListDates, type Range } from '../components/DateRange';
 import { useOrderFacts } from '../components/CustomerFlags';
 import { customerFlag } from '../components/OrderPanel';
 
@@ -39,11 +40,11 @@ function FilterNote({ pick, onClear }: { pick: Pick; onClear: () => void }) {
   );
 }
 
-/** Order date dropdown and customer chips for a not-processed list (same chips as Make calls). */
+/** Order date calendar and customer chips for a not-processed list (same chips as Make calls). */
 type LFlag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'remark';
-type LFilter = { day: string; flag: LFlag };
+type LFilter = { day: Range | null; flag: LFlag };
 function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
-  const [f, setF] = useState<LFilter>({ day: '', flag: 'all' });
+  const [f, setF] = useState<LFilter>({ day: null, flag: 'all' });
   const facts = useOrderFacts(rows.map((r) => r.order_key));
   const test = (r: OrderLine, flag: LFlag) => {
     if (flag === 'all') return true;
@@ -52,19 +53,9 @@ function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
     const cf = customerFlag(facts.hist(r.order_key))?.label;
     return flag === 'suspicious' ? cf === 'Suspicious' : cf === 'Repeat customer';
   };
-  const onDay = f.day ? rows.filter((r) => r.order_date === f.day) : rows;
+  const onDay = rows.filter((r) => inRange(r.order_date, f.day));
   const out = onDay.filter((r) => test(r, f.flag));
-  const days = new Map<string, number>();
-  for (const r of rows) days.set(r.order_date, (days.get(r.order_date) ?? 0) + 1);
-  const select = (
-      <label className="conf-select">
-        <span>Order date</span>
-        <select value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })}>
-          <option value="">All dates ({rows.length})</option>
-          {[...days.keys()].sort().reverse().map((d) => <option key={d} value={d}>{fmtDate(d)} ({days.get(d)})</option>)}
-        </select>
-      </label>
-  );
+  const select = <ListDates label="Order date" days={rows.map((r) => r.order_date)} value={f.day} onChange={(day) => setF({ ...f, day })} />;
   const flags = (
       <span className="cd-flagbar np-flags" role="group" aria-label="Customer filters">
         {([['all', 'Everyone'], ['repeat', '↻ Repeat'], ['suspicious', '⚠ Suspicious'], ['remark', '✎ Warehouse remark']] as [LFlag, string][]).map(([k, label]) => (
@@ -74,7 +65,7 @@ function useListFilter(rows: (OrderLine & Record<string, unknown>)[]) {
         ))}
       </span>
   );
-  return { rows: out, select, flags, key: `${f.day}|${f.flag}`, active: !!f.day || f.flag !== 'all' };
+  return { rows: out, select, flags, key: `${f.day?.from}|${f.day?.to}|${f.flag}`, active: !!f.day || f.flag !== 'all' };
 }
 
 function RemarkCount({ rows }: { rows: { wh_remark?: string | null }[] }) {

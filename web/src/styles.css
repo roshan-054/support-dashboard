@@ -1100,7 +1100,6 @@ table.sources td.cols .sub { font-size: 11.5px; margin-top: 2px; }
 
 /* Customers page: customer name opens their details */
 .cu-who { font-weight: 600; }
-.cu-coupons { max-width: 760px; }
 .cu-coupons td:first-child { white-space: normal; overflow-wrap: anywhere; max-width: none; }
 
 /* Packing videos (VMS OrderLog) */
