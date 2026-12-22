@@ -118,7 +118,7 @@ function MarkedCard() {
   );
 }
 
-export function Customers({ data }: { data: DashboardData }) {
+export function Customers({ data }: { data: Pick<DashboardData, 'range'> }) {
   const { from, to } = data.range;
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState('');
