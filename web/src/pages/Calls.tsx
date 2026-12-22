@@ -63,6 +63,7 @@ export function Calls({ data }: { data: DashboardData }) {
       <div className="grid-2">
         <DataTable
           title="Daily orders count"
+          subtitle="Number of orders placed on each date."
           rows={orders}
           totals
           clickHint="Click a number to see those orders."

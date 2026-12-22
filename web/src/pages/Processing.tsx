@@ -282,11 +282,14 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
             <KpiGroup
               layout="strip"
               title="Net orders"
+              icon="check"
+              hero
               bar
               items={[
-                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet), note: gap > 0 ? `${gap.toLocaleString('en-IN')} fewer than All orders (cancelled + under review)` : 'No cancelled / under review' },
+                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet) },
                 { label: 'COD', value: k.net_cod, onClick: show('Net COD orders (cancelled and under review left out)', (o) => o.payment_type === 'COD' && isNet(o)), tone: 'cod', note: pct(k.net_cod, net) },
                 { label: 'Prepaid', value: k.net_prepaid ?? 0, onClick: show('Net prepaid orders (cancelled and under review left out)', (o) => o.payment_type !== 'COD' && isNet(o)), tone: 'prepaid', note: pct(k.net_prepaid ?? 0, net) },
+                { label: 'Cancelled, in review', value: gap, text: gap > 0 ? `−${fmtNum(gap)}` : '0', noBar: true, onClick: show('Left out of Net orders (cancelled or under review)', (o) => !isNet(o)) },
               ]}
             />
           );
@@ -294,9 +297,10 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         <KpiGroup
           layout="strip"
           title="All orders"
+          icon="box"
           bar
           items={[
-            { label: 'Order count', value: k.orders, onClick: show('All orders', () => true), note: `${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid` },
+            { label: 'Order count', value: k.orders, onClick: show('All orders', () => true) },
             { label: 'Processed', value: k.processed, onClick: show('Processed orders', (o) => o.wh_processed), tone: 'good', note: pct(k.processed, k.orders) },
             { label: 'Not processed', value: k.not_processed, onClick: show('Orders not processed, cancelled left out', (o) => !o.wh_processed && (k.cancelled == null || !isCancelled(o))), tone: 'bad', note: pct(k.not_processed, k.orders) },
             ...(k.cancelled != null ? [{ label: 'Cancelled', value: k.cancelled, onClick: show('Orders cancelled (not shipped)', (o) => !o.wh_processed && isCancelled(o)), tone: 'warn' as const, note: pct(k.cancelled, k.orders) }] : []),
@@ -305,24 +309,27 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         <KpiGroup
           layout="strip"
           title="Prepaid"
+          icon="card"
           tone="prepaid"
           bar
           items={[
             { label: 'Prepaid orders', value: k.prepaid, onClick: show('Prepaid orders', (o) => o.payment_type === 'Prepaid') },
-            { label: 'Processed (POP)', value: k.pop, onClick: show('Prepaid orders processed (POP)', (o) => o.payment_type === 'Prepaid' && o.wh_processed), tone: 'good', note: pct(k.pop, k.prepaid) },
-            { label: 'Not processed (PNP)', value: k.pnp, onClick: show('Prepaid orders not processed (PNP)', (o) => o.payment_type === 'Prepaid' && !o.wh_processed), tone: 'bad', note: pct(k.pnp, k.prepaid) },
+            { label: 'Processed', code: 'POP', value: k.pop, onClick: show('Prepaid orders processed (POP)', (o) => o.payment_type === 'Prepaid' && o.wh_processed), tone: 'good', note: pct(k.pop, k.prepaid) },
+            { label: 'Not processed', code: 'PNP', value: k.pnp, onClick: show('Prepaid orders not processed (PNP)', (o) => o.payment_type === 'Prepaid' && !o.wh_processed), tone: 'bad', note: pct(k.pnp, k.prepaid) },
+            { label: 'Share of all orders', value: k.prepaid, text: '', note: pct(k.prepaid, k.orders), noBar: true },
           ]}
         />
         <KpiGroup
           layout="strip"
-          splitTitle="Not processed:"
+          splitTitle="Why not processed"
           title="COD"
+          icon="cash"
           tone="cod"
           bar
           items={[
-            { label: 'COD orders', value: k.cod, onClick: show('COD orders', (o) => o.payment_type === 'COD') },
+            { label: 'COD orders', value: k.cod, onClick: show('COD orders', (o) => o.payment_type === 'COD'), note: `${pct(k.cod, k.orders)} of all orders` },
             { label: 'Processed', value: k.cod_processed, onClick: show('COD orders processed', (o) => o.payment_type === 'COD' && o.wh_processed), tone: 'good', note: pct(k.cod_processed, k.cod) },
-            { label: 'Not processed (CODNP)', value: k.codnp, onClick: show('COD orders not processed (CODNP), cancelled left out', (o) => o.payment_type === 'COD' && !o.wh_processed && (k.cod_cancelled == null || !isCancelled(o))), tone: 'bad', note: pct(k.codnp, k.cod) },
+            { label: 'Not processed', code: 'CODNP', value: k.codnp, onClick: show('COD orders not processed (CODNP), cancelled left out', (o) => o.payment_type === 'COD' && !o.wh_processed && (k.cod_cancelled == null || !isCancelled(o))), tone: 'bad', note: pct(k.codnp, k.cod) },
             // not processed (CODNP) split by confirmation status; not part of the bar
             ...(k.cod_np_split ? NP_SPLIT.map(([label, test, tone], i) => ({
               label, value: k.cod_np_split![i], tone, noBar: true, small: true, note: `${pct(k.cod_np_split![i], k.codnp)} of NP`,

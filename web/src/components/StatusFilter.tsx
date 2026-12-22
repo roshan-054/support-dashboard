@@ -53,7 +53,7 @@ export function StatusFilter({ value, onChange }: { value: OrderFilter; onChange
       <label>
         <span>Payment</span>
         <select value={value.pay} onChange={(e) => onChange({ ...value, pay: e.target.value as OrderFilter['pay'] })}>
-          <option value="all">All</option>
+          <option value="all">All payments</option>
           <option value="COD">COD</option>
           <option value="Prepaid">Prepaid</option>
         </select>
@@ -61,7 +61,7 @@ export function StatusFilter({ value, onChange }: { value: OrderFilter; onChange
       <label>
         <span>Warehouse</span>
         <select value={value.wh} onChange={(e) => onChange({ ...value, wh: e.target.value as OrderFilter['wh'] })}>
-          <option value="all">All</option>
+          <option value="all">All warehouse</option>
           <option value="processed">Processed</option>
           <option value="not">Not processed</option>
         </select>
@@ -84,7 +84,7 @@ function ConfFilter({ value, onChange }: { value: CsValue[]; onChange: (v: CsVal
     return () => { document.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc); };
   }, [open]);
   const toggle = (v: CsValue) => onChange(value.includes(v) ? value.filter((x) => x !== v) : CS_OPTIONS.map((x) => x[0]).filter((x) => x === v || value.includes(x)));
-  const text = !value.length ? 'All' : value.length <= 2 ? value.map(csLabel).join(', ') : `${value.length} statuses`;
+  const text = !value.length ? 'All confirmations' : value.length <= 2 ? value.map(csLabel).join(', ') : `${value.length} statuses`;
   return (
     <div className="label multi-filter" ref={ref}>
       <span>Confirmation</span>
