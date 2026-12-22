@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { admin, db, type DashboardData } from '../api';
+import { admin, db } from '../api';
 import { DataTable, Tag, type Col } from '../components/Table';
+import { DateRange, type Range } from '../components/DateRange';
 import { Icon } from '../components/Icon';
 import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { productName, useMasterNames } from '../components/OrderTags';
@@ -26,6 +27,9 @@ type OrderInfo = Hit & {
 };
 type Status = { cs_action: string | null; wh_processed: boolean; wh_status: string | null; logistic_partner: string | null; processed_date: string | null };
 type Tab = 'open' | 'resolved' | 'all';
+
+/** The India date (YYYY-MM-DD) of a saved time. */
+const istDay = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10);
 
 const money = (n: number | null | undefined) => (n != null ? `₹${Math.round(n).toLocaleString('en-IN')}` : '');
 
@@ -484,9 +488,11 @@ type Pick = { product: string; issue?: string; any?: boolean } | null;
 type IssueRow = { key: string; product: string; issue: string; complaints: number; open: number; share: string };
 type ProductRow = { product: string; complaints: number; total: number; open: number; top: string; last: string };
 
+const LISTS: [Tab, string][] = [['open', 'Not resolved'], ['resolved', 'Resolved'], ['all', 'All']];
+
 type Row = Complaint & { added: string; customer: string; products: string; wh: string; age: string };
 
-export function Complaints({ data }: { data: DashboardData }) {
+export function Complaints({ range, onRange }: { range: Range; onRange: (r: Range) => void }) {
   const master = useMasterNames();
   const [list, setList] = useState<Complaint[] | null>(null);
   const [err, setErr] = useState('');
@@ -530,11 +536,12 @@ export function Complaints({ data }: { data: DashboardData }) {
     upsert(d as Complaint);
   }
 
-  // Not resolved: every open complaint, whatever the date. Resolved and All: complaints added in the date range.
-  const inRange = (c: Complaint) => { const d = new Date(new Date(c.created_at).getTime() + 330 * 60000).toISOString().slice(0, 10); return d >= data.range.from && d <= data.range.to; };
+  // Not resolved: every open complaint, whatever the date. Resolved: by the day it was resolved. All: by the day it was added.
+  const between = (iso: string | null | undefined) => { const d = iso ? istDay(iso) : ''; return !!d && d >= range.from && d <= range.to; };
+  const inRange = (c: Complaint) => between(c.created_at);
   const all = (list ?? []).filter((c) => !c.deleted_at);
   const open = all.filter((c) => c.status === 'open');
-  const resolved = all.filter((c) => c.status === 'resolved' && inRange(c));
+  const resolved = all.filter((c) => c.status === 'resolved' && between(c.resolved_at ?? c.created_at));
   const ranged = all.filter(inRange);
   const NO_PRODUCT = 'No product set', NO_ISSUE = 'No issue set';
   const prodOf = (c: Complaint) => c.product || NO_PRODUCT;
@@ -561,7 +568,7 @@ export function Complaints({ data }: { data: DashboardData }) {
       const top = [...issues.entries()].sort((a, b) => b[1] - a[1])[0];
       return { ...r, top: top ? `${top[0]} (${top[1]})` : '' };
     }).sort((a, b) => b.complaints - a.complaints || b.total - a.total || a.product.localeCompare(b.product));
-  }, [list, data.range.from, data.range.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, range.from, range.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const perProductInRange = useMemo(() => new Map(byProduct.map((p) => [p.product, p.complaints])), [byProduct]);
   const byIssue: IssueRow[] = useMemo(() => {
     const m = new Map<string, IssueRow>();
@@ -575,6 +582,7 @@ export function Complaints({ data }: { data: DashboardData }) {
     return [...m.values()].map((r) => ({ ...r, share: `${Math.round((100 * r.complaints) / (perProduct.get(r.product) || 1))}%` }))
       .sort((a, b) => b.complaints - a.complaints || a.product.localeCompare(b.product));
   }, [ranged, perProductInRange]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openTab = (t: Tab) => { setTab(t); if (pick?.any) setPick(null); };
   const choose = (p: NonNullable<Pick>) => {
     setPick((cur) => (cur && cur.product === p.product && cur.issue === p.issue && !!cur.any === !!p.any ? null : p));
     requestAnimationFrame(() => document.getElementById('cp-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -586,26 +594,26 @@ export function Complaints({ data }: { data: DashboardData }) {
     customer: [c.customer_name, fmtPhone(c.phone)?.text].filter(Boolean).join(' · '),
     products: productsText(master, c.items, c.skus),
     wh: whText(c),
-    age: c.status === 'resolved' ? (c.resolved_at ? fmtWhen(c.resolved_at) : '') : fmtWhen(c.created_at),
+    age: c.status === 'resolved' ? (c.resolved_at ? fmtDate(istDay(c.resolved_at)) : '') : fmtWhen(c.created_at),
   })), [shown, master]);
 
   const cols: Col<Row>[] = [
-    { key: 'added', label: 'Added', render: (r) => <><div>{fmtDate(r.created_at.slice(0, 10))}</div><div className="sub">{r.created_by_name ?? ''}</div></>, csv: (r) => r.created_at },
+    { key: 'added', label: 'Added', render: (r) => <><div>{fmtDate(istDay(r.created_at))}</div><div className="sub">{r.created_by_name ?? ''}</div></>, csv: (r) => r.created_at },
     { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)}>{r.order_name ?? r.order_key}</button><CopyButton text={r.order_name ?? r.order_key} label="Copy order ID" /></span> },
     { key: 'customer', label: 'Customer', render: (r) => { const ph = fmtPhone(r.phone); return <><div>{r.customer_name || '—'}</div>{ph ? <a className="sub" href={`tel:${ph.tel}`}>{ph.text}</a> : null}</>; } },
-    { key: 'products', label: 'Products', render: (r) => <span className="cd-remark" title={r.products}>{r.products || '—'}</span> },
-    { key: 'wh', label: 'Warehouse', render: (r) => (r.wh_processed ? <span className="tag tag-good">✓ {r.wh}</span> : <span className="tag tag-none">{r.wh}</span>) },
+    { key: 'products', label: 'Products', render: (r) => <div className="cp-full cp-products">{r.products || '—'}</div> },
+    { key: 'wh', label: 'Warehouse', render: (r) => (r.wh_processed ? <><span className="tag tag-good">✓ Processed</span><div className="sub">{[r.processed_date ? fmtDate(r.processed_date) : '', r.logistic_partner].filter(Boolean).join(' · ')}</div></> : <span className="tag tag-none">{r.wh}</span>) },
     { key: 'category', label: 'Complaint', render: (r) => (
       <>
         <span className="cp-cat"><span className="tag tag-warn">{r.category}</span>
           <button className="cp-issue" onClick={() => setEditing(r)} title="Edit complaint">{r.product || r.issue ? [r.product, r.issue].filter(Boolean).join(' · ') : '+ Product / issue'}</button>
         </span>
-        {r.details ? <div className="sub cd-remark" title={r.details}>{r.details}</div> : null}
+        {r.details ? <div className="cp-full">{r.details}</div> : null}
         <ProofLinks proof={r.proof} />
       </>), csv: (r) => [r.product, r.issue, r.category, r.details, ...(r.proof ?? []).map((p) => `${p.kind === 'image' ? 'Image' : 'Video'}: ${p.url}`)].filter(Boolean).join(' | ') },
 
     { key: 'status', label: 'Status', render: (r) => (r.status === 'resolved'
-      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button><button className="icon-btn cp-edit" onClick={() => setEditing(r)} aria-label="Edit complaint" title="Edit complaint"><Icon name="edit" size={13} /></button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span>{r.resolution ? <div className="sub cd-remark" title={r.resolution}>{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
+      ? <><span className="cp-st"><span className="tag tag-good">✓ Resolved</span><button className="cd-undo" onClick={() => reopen(r)}><Icon name="undo" size={12} /> Reopen</button><button className="icon-btn cp-edit" onClick={() => setEditing(r)} aria-label="Edit complaint" title="Edit complaint"><Icon name="edit" size={13} /></button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span>{r.resolution ? <div className="cp-full cp-fix">{r.resolution}</div> : null}<div className="sub">{[r.resolved_by_name, r.age].filter(Boolean).join(' · ')}</div></>
       : <><span className="cp-st"><span className="tag tag-bad">Not resolved</span><button className="cd-log" onClick={() => setResolving(r)}><Icon name="check" size={12} /> Resolve</button><button className="icon-btn cp-edit" onClick={() => setEditing(r)} aria-label="Edit complaint" title="Edit complaint"><Icon name="edit" size={13} /></button><button className="icon-btn cp-del" onClick={() => setRemoving(r)} aria-label="Remove complaint" title="Remove (entered by mistake)"><Icon name="trash" size={13} /></button></span><div className="sub">{openFor(r.created_at)}</div></>), csv: (r) => (r.status === 'resolved' ? `Resolved: ${r.resolution ?? ''}` : 'Not resolved') },
   ];
 
@@ -617,10 +625,10 @@ export function Complaints({ data }: { data: DashboardData }) {
       <div className="cd-tiles cp-tiles" role="tablist" aria-label="Complaints">
         {([
           ['open', 'Not resolved', 'Open complaints, any date', 'red', 'alert', open.length],
-          ['resolved', 'Resolved', 'Added in this date range', 'green', 'check', resolved.length],
+          ['resolved', 'Resolved', 'Resolved in this date range', 'green', 'check', resolved.length],
           ['all', 'All complaints', 'Added in this date range', 'grey', 'sheet', ranged.length],
         ] as [Tab, string, string, string, string, number][]).map(([t, label, sub, tone, icon, n]) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={`cd-tile cd-${tone}${tab === t ? ' on' : ''}`} onClick={() => { setTab(t); if (pick?.any) setPick(null); }}>
+          <button key={t} role="tab" aria-selected={tab === t} className={`cd-tile cd-${tone}${tab === t ? ' on' : ''}`} onClick={() => openTab(t)}>
             <span className="cd-ico"><Icon name={icon} size={18} /></span>
             <span className="cd-txt">
               <span className="cd-label">{label}</span>
@@ -676,7 +684,10 @@ export function Complaints({ data }: { data: DashboardData }) {
       <div id="cp-list" className="anchor" />
       <DataTable
         title={pick?.any ? `Complaints for ${pick.product}` : tab === 'open' ? 'Complaints not resolved' : tab === 'resolved' ? 'Resolved complaints' : 'All complaints'}
-        subtitle="Find an order above and press Add complaint. Name, phone, address, products and warehouse status fill in by themselves."
+        subtitle={pick?.any ? undefined : tab === 'open' ? 'Every open complaint, any date.' : `${tab === 'resolved' ? 'Resolved' : 'Added'} ${fmtDate(range.from)} – ${fmtDate(range.to)}.`}
+        chips={<>{LISTS.map(([t, label]) => (
+          <button key={t} className={`chip${!pick?.any && tab === t ? ' on' : ''}`} aria-pressed={!pick?.any && tab === t} onClick={() => openTab(t)}>{label} ({(t === 'open' ? open : t === 'resolved' ? resolved : ranged).length})</button>
+        ))}{tab !== 'open' && !pick?.any ? <DateRange value={range} onChange={onRange} compact /> : null}</>}
         rows={rows as (Row & Record<string, unknown>)[]}
         cols={cols as Col<Row & Record<string, unknown>>[]}
         search
@@ -689,7 +700,7 @@ export function Complaints({ data }: { data: DashboardData }) {
             <button onClick={() => setPick(null)} aria-label="Clear filter"><Icon name="x" size={12} /> Clear</button>
           </span>
         ) : undefined}
-        empty={list === null ? 'Loading complaints…' : tab === 'open' ? 'No open complaints.' : 'No complaints in this date range.'}
+        empty={list === null ? 'Loading complaints…' : tab === 'open' ? 'No open complaints.' : tab === 'resolved' ? 'No complaints were resolved in this date range. Pick other dates above.' : 'No complaints in this date range.'}
       />
       {picked ? <NewComplaint hit={picked} onClose={() => setPicked(null)} onSaved={(c, msg) => { upsert(c); setPicked(null); setTab('open'); setUndoId(null); setNote(msg ?? `Complaint added for ${c.order_name}.`); }} /> : null}
       {resolving ? <Resolve c={resolving} onClose={() => setResolving(null)} onDone={(c) => { upsert(c); setResolving(null); setNote(`${c.order_name}: complaint resolved.`); }} /> : null}

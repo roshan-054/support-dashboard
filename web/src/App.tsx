@@ -405,14 +405,15 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           <Suspense fallback={<Skeleton />}>
           {page.section ? (
             isAdmin ? <Settings key={page.section} section={page.section} sync={data?.sync ?? {}} onChanged={load} /> : <p className="sub">Only admins can open Settings.</p>
-          ) : data ? (
+          ) : data || page.id === 'complaints' ? (
             <div className={loading ? 'dim' : ''} key={`${page.id}-${resetKey.n}`} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('td, .table-chips button')) setResetKey((k) => (k.dirty ? k : { ...k, dirty: true })); }}>
-              {page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
-              {page.id === 'calls' && <Calls data={data} />}
-              {page.id === 'calldesk' && <CallDesk data={data} me={me} />}
-              {page.id === 'logistics' && <Logistics data={data} />}
-              {page.id === 'complaints' && <Complaints data={data} />}
-              {page.id === 'customers' && <Customers data={data} />}
+              {data && page.id === 'processing' && <Processing data={data} filter={orderFilter} />}
+              {data && page.id === 'calls' && <Calls data={data} />}
+              {data && page.id === 'calldesk' && <CallDesk data={data} me={me} />}
+              {data && page.id === 'logistics' && <Logistics data={data} />}
+              {/* reads its own rows, so it stays open (same list, same filters) while a new date range loads */}
+              {page.id === 'complaints' && <Complaints range={range} onRange={setRange} />}
+              {data && page.id === 'customers' && <Customers data={data} />}
             </div>
           ) : !error ? <Skeleton /> : null}
           </Suspense>
