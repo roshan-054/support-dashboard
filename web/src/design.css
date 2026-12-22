@@ -343,3 +343,17 @@ th.pin::before, td.pin::before { content: ''; position: absolute; inset: 0 auto 
 th.pin { z-index: 2; }
 td.pin { z-index: 1; background: var(--surface); }
 @media (max-width: 700px) { td.pin { padding-left: 8px; padding-right: 8px; } td.pin .cd-acts { flex-direction: column; align-items: stretch; gap: 4px; } }
+
+/* Customers marked suspicious by hand */
+.sm-dialog { width: min(520px, calc(100vw - 32px)); }
+.sm-form { margin-top: 8px; }
+.sm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.sm-dialog .op-body { padding-top: 14px; }
+.sm-hits { list-style: none; margin: 6px 0 0; padding: 0; }
+.sm-hits li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--grid-line); }
+.sm-hits li:first-child { border-top: 0; }
+.sm-who { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.sm-who .muted { font-size: 12px; }
+.sm-reason { white-space: normal; overflow-wrap: anywhere; }
+.sm-card { margin-bottom: 16px; }
+.op-mark { margin-top: 10px; }

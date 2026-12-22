@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { db } from '../api';
-import { customerFlag, type CustomerHistory } from './OrderPanel';
+import { customerFlag, flagCount, type CustomerHistory } from './OrderPanel';
+import { useMarks } from './SuspiciousMarks';
 
 // Repeat / suspicious customer flag beside any order ID (same rule as Make calls, matched by mobile number).
 // Every flag asks for its order; the asks are batched into customer_history calls.
@@ -11,7 +12,7 @@ const subs = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let version = 0;
 
-type Raw = { order_key: string; orders_total: number; returns_total: number; cancelled_total: number; delivered_total?: number; in_transit_total?: number };
+type Raw = { order_key: string; phone10?: string | null; orders_total: number; returns_total: number; cancelled_total: number; delivered_total?: number; in_transit_total?: number };
 
 async function flush() {
   timer = null;
@@ -26,7 +27,7 @@ async function flush() {
     for (const x of (t.data ?? []) as { order_key: string; tags: string[] | null }[]) tagCache.set(x.order_key, x.tags ?? []);
     const by = new Map<string, CustomerHistory>();
     for (const x of (r.data ?? []) as Raw[]) {
-      by.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total });
+      by.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total, phone10: x.phone10 });
     }
     part.forEach((k) => cache.set(k, by.get(k) ?? null));
   }
@@ -42,6 +43,7 @@ function want(key: string) {
 
 /** Small chip: ↻ ×3 for a repeat customer, ⚠ 1/2 for a suspicious one. Hover for the full history. */
 export function CustomerFlagIcon({ orderKey }: { orderKey: string | null | undefined }) {
+  useMarks();
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => version);
   useEffect(() => { if (orderKey) want(orderKey); }, [orderKey]);
   const h = orderKey ? cache.get(orderKey) ?? undefined : undefined;
@@ -50,13 +52,14 @@ export function CustomerFlagIcon({ orderKey }: { orderKey: string | null | undef
   const bad = f.tone === 'bad';
   return (
     <span className={`tag tag-${bad ? 'bad' : 'info'} cf-icon`} title={f.title} aria-label={f.title}>
-      <span aria-hidden="true">{bad ? '⚠' : '↻'}</span>{bad ? `${h.returns}/${h.orders}` : `×${h.orders}`}
+      <span aria-hidden="true">{bad ? '⚠' : '↻'}</span>{flagCount(h, f.tone)}
     </span>
   );
 }
 
 /** History and Shopify tags for a list of orders (for list filters). Loads what is missing, in batches. */
 export function useOrderFacts(keys: string[]): { hist: (k: string) => CustomerHistory | undefined; tags: (k: string) => string[]; ready: boolean } {
+  useMarks();
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => version);
   const sig = keys.join(',');
   useEffect(() => { for (const k of keys) want(k); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps

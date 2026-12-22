@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { admin, db, defaultConfirmation, numberAttempts } from '../api';
 import { Tag } from './Table';
 import { Icon } from './Icon';
-import { fmtDate, fmtPhone, fmtWhen } from '../lib';
+import { fmtDate, fmtPhone, fmtWhen, istDay } from '../lib';
 import { isAisensyConfirmedTag, productName, useMasterNames } from './OrderTags';
 import { OrderVideos, VideoButton } from './Videos';
+import { MarkForm, markOf, removeMark, toPhone10, useMarks } from './SuspiciousMarks';
 
 type OrderRow = {
   order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; tags: string[] | null;
@@ -61,7 +62,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /** Customer flags from their order history (same mobile number). */
-export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number };
+export type CustomerHistory = { orders: number; returns: number; cancelled: number; delivered?: number; inTransit?: number; phone10?: string | null };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** "3 orders: 1 delivered, 2 returned (RTO)" */
@@ -81,25 +82,34 @@ export function suspiciousReason(h: CustomerHistory): string {
   return `${h.returns} of ${plural(h.orders, 'order')} returned (RTO)${h.cancelled ? ` and ${h.cancelled} cancelled` : ''}, only ${h.delivered ?? 0} delivered. ` +
     `${rate}% of shipped orders came back.`;
 }
+/** The automatic rule: this customer keeps returning orders. */
+const returnsTooMuch = (h: CustomerHistory) => h.returns >= 2 || (h.returns >= 1 && h.orders >= 2);
+/** Suspicious = marked by the team, or by the automatic rule. Components that call this also call useMarks(). */
 export function customerFlag(h: CustomerHistory | undefined): { label: string; tone: 'bad' | 'info'; title: string } | null {
   if (!h) return null;
-  if (h.returns >= 2 || (h.returns >= 1 && h.orders >= 2)) return { label: 'Suspicious', tone: 'bad', title: `Suspicious: ${suspiciousReason(h)}` };
+  const m = markOf(h.phone10);
+  if (m) return { label: 'Suspicious', tone: 'bad', title: `Marked suspicious${m.added_by_name ? ` by ${m.added_by_name}` : ''}${m.reason ? `: ${m.reason}` : ''}. ${historyLine(h)}` };
+  if (returnsTooMuch(h)) return { label: 'Suspicious', tone: 'bad', title: `Suspicious: ${suspiciousReason(h)}` };
   if (h.orders >= 2) return { label: 'Repeat customer', tone: 'info', title: `Repeat customer: ${historyLine(h)}` };
   return null;
 }
 
+/** The figure in the chip: returns/orders for a suspicious customer ("Marked" when nothing came back), ×orders for a repeat one. */
+export const flagCount = (h: CustomerHistory, tone: 'bad' | 'info') => (tone === 'info' ? `×${h.orders}` : h.returns ? `${h.returns}/${h.orders}` : 'Marked');
+
 export function CustomerFlag({ h, compact }: { h: CustomerHistory | undefined; compact?: boolean }) {
+  useMarks();
   const f = customerFlag(h);
   if (!f || !h) return null;
   if (compact) return (
     <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cf-icon`} title={f.title} aria-label={f.title}>
-      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.tone === 'bad' ? `${h.returns}/${h.orders}` : `×${h.orders}`}
+      <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{flagCount(h, f.tone)}
     </span>
   );
   return (
     <span className={`tag tag-${f.tone === 'bad' ? 'bad' : 'info'} cd-flag`} title={f.title}>
       <span aria-hidden="true">{f.tone === 'bad' ? '⚠' : '↻'}</span>{f.label}
-      <span className="cd-flag-n">{f.tone === 'bad' ? `${h.returns}/${h.orders}` : `×${h.orders}`}</span>
+      <span className="cd-flag-n">{flagCount(h, f.tone)}</span>
     </span>
   );
 }
@@ -116,10 +126,14 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const [fetching, setFetching] = useState<'' | 'busy' | 'done'>('');
   const [blocked, setBlocked] = useState<string[]>([]);
   const [track, setTrack] = useState<Tracking | null | 'busy' | 'error'>(null);
+  const [marking, setMarking] = useState(false);
+  const [markErr, setMarkErr] = useState('');
   const master = useMasterNames();
+  useMarks();
 
   useEffect(() => {
     let alive = true;
+    setMarking(false); setMarkErr('');
     setO(undefined); setPast(null); setCalls(null); setReturned(null); setWh(undefined); setTrack(null);
     db().from('wh_orders').select('processed,process_status,logistic_partner,processed_date').eq('order_key', orderKey)
       .order('processed', { ascending: false }).order('row_num', { ascending: false }).limit(1)
@@ -186,9 +200,10 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const outcomeOf = (p: PastOrder): Outcome => p.outcome ?? (p.returned ? 'returned' : p.cancelled ? 'cancelled' : 'not_shipped');
   const count = (k: Outcome) => (past ?? []).filter((p) => outcomeOf(p) === k).length;
   const hist: CustomerHistory | undefined = past && past.length
-    ? { orders: past.length, returns: count('returned'), cancelled: count('cancelled'), delivered: count('delivered'), inTransit: count('in_transit') }
+    ? { orders: past.length, returns: count('returned'), cancelled: count('cancelled'), delivered: count('delivered'), inTransit: count('in_transit'), phone10: toPhone10(o?.phone) }
     : undefined;
-  const flag = customerFlag(hist);
+  const p10 = toPhone10(o?.phone);
+  const mark = markOf(p10);
   // A COD order shows PAID once someone (or a shipping app) marks it paid in Shopify; say when, so it isn't read as prepaid.
   const paidNote = (() => {
     if (!o || o.payment_type !== 'COD' || o.financial_status !== 'PAID') return '';
@@ -252,6 +267,22 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                 <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">Address not synced yet</span>}</span>
               </div>
               {fetching === 'busy' ? <div className="muted op-note">Getting the full address and email from Shopify…</div> : null}
+              {p10 ? (
+                <div className="op-mark">
+                  {mark ? (
+                    <div className="op-reason bad">
+                      <b>⚠ Marked suspicious{mark.added_by_name ? ` by ${mark.added_by_name}` : ''} on {fmtDate(istDay(mark.added_at))}</b>{mark.reason ? `: ${mark.reason}` : ''}
+                    </div>
+                  ) : null}
+                  {marking ? <MarkForm phone10={p10} onCancel={() => setMarking(false)} onSaved={() => setMarking(false)} /> : (
+                    <span className="cd-acts">
+                      <button type="button" className="cd-undo" onClick={() => setMarking(true)}><Icon name={mark ? 'edit' : 'alert'} size={12} /> {mark ? 'Change reason' : 'Mark as suspicious'}</button>
+                      {mark ? <button type="button" className="cd-undo" onClick={async () => setMarkErr(await removeMark(p10))}><Icon name="x" size={12} /> Remove mark</button> : null}
+                    </span>
+                  )}
+                  {markErr ? <p className="error">{markErr}</p> : null}
+                </div>
+              ) : null}
               {blocked.length ? (
                 <div className="op-note warn">
                   Shopify does not let this app read the customer's {blocked.includes('address') ? 'street address and email' : 'email'}. Turn on
@@ -324,7 +355,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                       <div key={l} className={`op-stat ${tone}${n ? '' : ' zero'}`}><b>{n}</b><span>{l}</span></div>
                     ))}
                   </div>
-                  {flag?.tone === 'bad' ? (
+                  {returnsTooMuch(hist) ? (
                     <div className="op-reason bad"><b>⚠ Why suspicious:</b> {suspiciousReason(hist)}</div>
                   ) : (
                     <div className="op-reason info"><b>↻ Repeat customer:</b> {historyLine(hist)}{hist.orders - hist.cancelled > 0 ? ` (${Math.round(((hist.delivered ?? 0) / Math.max(1, (hist.delivered ?? 0) + hist.returns)) * 100)}% of shipped orders delivered)` : ''}.</div>

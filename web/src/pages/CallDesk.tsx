@@ -6,6 +6,7 @@ import { fmtDate, fmtPhone, fmtWhen } from '../lib';
 import { OrderFlags, isAisensyConfirmedTag, orderFlags } from '../components/OrderTags';
 import { LOG_FOR } from '../components/OrderPop';
 import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistory } from '../components/OrderPanel';
+import { useMarks } from '../components/SuspiciousMarks';
 import { useCallOptions, type CallOptions } from '../callOptions';
 import { VideoButton } from '../components/Videos';
 
@@ -238,8 +239,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     Promise.all(chunks.map((c) => db().rpc('customer_history', { p_keys: c }))).then((res) => {
       if (!alive) return;
       const m = new Map<string, CustomerHistory>();
-      for (const r of res) for (const x of (r.data ?? []) as { order_key: string; orders_total: number; returns_total: number; cancelled_total: number; delivered_total?: number; in_transit_total?: number }[]) {
-        m.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total });
+      for (const r of res) for (const x of (r.data ?? []) as { order_key: string; phone10?: string | null; orders_total: number; returns_total: number; cancelled_total: number; delivered_total?: number; in_transit_total?: number }[]) {
+        m.set(x.order_key, { orders: x.orders_total, returns: x.returns_total, cancelled: x.cancelled_total, delivered: x.delivered_total, inTransit: x.in_transit_total, phone10: x.phone10 });
       }
       setHistory(m);
     }, () => {});
@@ -258,6 +259,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     return m;
   }, [entries]);
 
+  const marksV = useMarks(); // customers marked suspicious by hand
   const today = istToday();
   // every order of the range (All orders shows prepaid too); the other lists follow "COD orders only"
   const allRows: Row[] = useMemo(() => (orders ?? [])
@@ -284,7 +286,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         remark: (remarkEdits.get(o.order_key) ?? (useEntry ? e!.remarks : o.cs_remark) ?? '').trim(),
         wh: o.wh_processed ? 'Processed' : (o.wh_status || ''),
       };
-    }), [orders, latestEntry, undoneOf, customers, history, remarkEdits]);
+    }), [orders, latestEntry, undoneOf, customers, history, remarkEdits, marksV]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => (codOnly ? allRows.filter((r) => r.payment_type === 'COD') : allRows), [allRows, codOnly]);
   // "Log call" from an order pop-up on another page: open the call form for that order here
   useEffect(() => {
