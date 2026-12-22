@@ -62,6 +62,13 @@ export function Calls({ data }: { data: DashboardData }) {
         />
       </KpiGroups>
 
+      <CallsChart
+        rows={data.calls_daily}
+        from={data.range.from}
+        to={data.range.to}
+        onPick={(date) => drill.open({ kind: 'calls', title: `Calls on ${fmtDate(date)}`, filter: (c) => c.calling_date === date })}
+      />
+
       <div className="grid-2">
         <DataTable
           title="Daily orders count"
@@ -82,11 +89,28 @@ export function Calls({ data }: { data: DashboardData }) {
             { key: 'total', label: 'Orders', num: true, heat: 'blue' },
           ]}
         />
-        <CallsChart
-          rows={data.calls_daily}
-          from={data.range.from}
-          to={data.range.to}
-          onPick={(date) => drill.open({ kind: 'calls', title: `Calls on ${fmtDate(date)}`, filter: (c) => c.calling_date === date })}
+        <DataTable
+          title="Call record with status"
+          subtitle="Calls on each date by reason and result."
+          rows={status}
+          totals
+          groupFirst
+          clickHint="Click a number to see the calls and orders behind it."
+          onCellClick={(r, col) => {
+            if (col !== 'calls') return;
+            drill.open({
+              kind: 'calls',
+              title: `${r.action === '(blank)' ? 'No status' : r.action} calls, ${fmtDate(r.date)}`,
+              filter: (c) => c.calling_date === r.date && c.reason === r.reason && c.action === r.action,
+            });
+          }}
+          csvName="call-status.csv"
+          cols={[
+            { key: 'day', label: 'Calling date', csv: (r) => r.date },
+            { key: 'reason', label: 'Reason to call' },
+            { key: 'action', label: 'Call status', width: '30%', render: (r) => <Tag value={r.action === '(blank)' ? null : r.action} /> },
+            { key: 'calls', label: 'Calls', num: true, heat: 'blue', width: '17%' },
+          ]}
         />
       </div>
 
@@ -131,8 +155,8 @@ export function Calls({ data }: { data: DashboardData }) {
           { key: 'prepaid', label: 'Prepaid', num: true },
           { key: 'cod', label: 'COD', num: true },
           { key: 'cod_called', label: 'COD called', num: true, heat: 'orange' },
-          { key: 'cod_not_called', label: 'Not called yet', num: true, heat: 'blue' },
           ...(hasAi ? [{ key: 'cod_aisensy', label: 'AiSensy confirmed', num: true }] : []),
+          { key: 'cod_not_called', label: 'Not called yet', num: true, heat: 'blue' },
           { key: 'called_pct', label: '% called', num: true, sum: false as const, render: (r) => (toCall(r) ? `${Math.round((Number(r.cod_called) / toCall(r)) * 100)}%` : '—'), csv: (r) => (toCall(r) ? Math.round((Number(r.cod_called) / toCall(r)) * 100) : '') },
           ...(detailed ? [
             { key: 'cod_confirmed', label: 'Confirmed', num: true },
@@ -143,30 +167,6 @@ export function Calls({ data }: { data: DashboardData }) {
           ] : []),
         ]}
       />
-
-      <DataTable
-          title="Call record with status"
-          rows={status}
-          totals
-          groupFirst
-          pageSize={40}
-          clickHint="Click a number to see the calls and orders behind it."
-          onCellClick={(r, col) => {
-            if (col !== 'calls') return;
-            drill.open({
-              kind: 'calls',
-              title: `${r.action === '(blank)' ? 'No status' : r.action} calls, ${fmtDate(r.date)}`,
-              filter: (c) => c.calling_date === r.date && c.reason === r.reason && c.action === r.action,
-            });
-          }}
-          csvName="call-status.csv"
-          cols={[
-            { key: 'day', label: 'Calling date', csv: (r) => r.date },
-            { key: 'reason', label: 'Reason to call' },
-            { key: 'action', label: 'Call status', render: (r) => <Tag value={r.action === '(blank)' ? null : r.action} /> },
-            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
-          ]}
-        />
 
       <DataTable
         title="Under review orders"
