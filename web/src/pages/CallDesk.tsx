@@ -10,6 +10,7 @@ import { CopyButton, CustomerFlag, customerFlag, OrderPanel, type CustomerHistor
 import { useMarks } from '../components/SuspiciousMarks';
 import { useCallOptions, type CallOptions } from '../callOptions';
 import { VideoButton } from '../components/Videos';
+import { inRange, ListDates, type Range } from '../components/DateRange';
 
 // Callers, actions, reasons and responses come from Settings > Make calls (defaults: the call sheet's own lists).
 
@@ -19,7 +20,7 @@ export type CallEntry = {
   created_at: string; sheet_row: number | null; sheet_error: string | null; customer_name?: string | null; phone?: string | null;
   undone_at?: string | null; sheet_removed_at?: string | null; action_norm?: string | null;
 };
-type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
+type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null; created_at?: string | null };
 type Queue = 'todo' | 'review' | 'today' | 'remarks' | 'all' | 'log';
 type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'aisensy' | 'cancelled';
 type Row = DrillOrder & {
@@ -144,7 +145,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const [open, setOpen] = useState<Row | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
   const [flag, setFlag] = useState<Flag>('all');
-  const [day, setDay] = useState(''); // one date picked in the list's date dropdown ('' = all dates)
+  const [day, setDay] = useState<Range | null>(null); // dates picked in the list's calendar (null = all dates)
   const [logStatus, setLogStatus] = useState(''); // Logged calls status dropdown ('' = all)
   const [remarkWho, setRemarkWho] = useState(''); // Remarks list: who left the remark ('' = anyone)
   const [listStatus, setListStatus] = useState(''); // Called today / All orders: one confirmation status from the score card ('' = all)
@@ -168,7 +169,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // A new range starts empty; a live refresh of the same range keeps the list on screen until the new rows arrive.
   // The last rows seen for this range show at once (even after a reload) while fresh ones load in the background.
   const rangeKey = `${data.range.from}|${data.range.to}`;
-  useEffect(() => { setDay(''); setLogStatus(''); setRemarkWho(''); setListStatus(''); }, [rangeKey, queue]);
+  useEffect(() => { setDay(null); setLogStatus(''); setRemarkWho(''); setListStatus(''); }, [rangeKey, queue]);
   const [loadErr, setLoadErr] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => { setOrders(peekDrill(data.range.from, data.range.to)?.orders ?? null); }, [rangeKey]);
@@ -208,7 +209,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     const list = keys.split(',');
     const chunks: string[][] = [];
     for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
-    Promise.all(chunks.map((c) => db().from('orders').select('order_key,customer_name,phone,total,tags').in('order_key', c))).then((res) => {
+    Promise.all(chunks.map((c) => db().from('orders').select('order_key,customer_name,phone,total,tags,created_at').in('order_key', c))).then((res) => {
       if (!alive) return;
       const m = new Map<string, Customer>();
       for (const r of res) for (const x of (r.data ?? []) as ({ order_key: string } & Customer)[]) m.set(x.order_key, x);
@@ -258,7 +259,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       if (sheetIsUndone) o = { ...o, cs_action: defaultConfirmation(o), calling_date: null, call_attempt: null, call_done_by: null } as DrillOrder;
       const c = customers.get(o.order_key);
       const status = useEntry ? e!.action ?? '' : o.cs_action ?? defaultConfirmation(o) ?? '';
-      const hist = history.get(o.order_key);
+      const h = history.get(o.order_key);
+      const hist = h && { ...h, placedAt: c?.created_at };
       const tags = c?.tags ?? [];
       const flags = [customerFlag(hist)?.label, ...orderFlags(tags).filter((f) => f.tone === 'bad').map((f) => f.label)].filter(Boolean).join(', ');
       return {
@@ -314,7 +316,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const withScore = queue === 'today' || queue === 'all';
   const flagNow: Flag = withScore && (flag === 'aisensy' || flag === 'cancelled') ? 'all' : flag; // those two are statuses in the score card here
   const flagged = inList.filter((r) => hasFlag(r, flagNow));
-  const onDayRows = day ? flagged.filter((r) => r.order_date === day) : flagged;
+  const onDayRows = day ? flagged.filter((r) => inRange(r.order_date, day)) : flagged;
   // Called today / All orders score card: orders by confirmation status and by caller, following the filters above
   const statusOf = (r: Row) => normStatus(r.status);
   const shown = withScore && listStatus ? onDayRows.filter((r) => statusOf(r) === listStatus) : onDayRows;
@@ -323,7 +325,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   // Logged calls by the day they were saved (India time)
   const savedDay = (e: CallEntry) => new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const logLabel = (e: CallEntry) => (e.undone_at ? 'Undone' : normStatus(e.action));
-  const loggedOnDay = day ? logged.filter((e) => savedDay(e) === day) : logged;
+  const loggedOnDay = day ? logged.filter((e) => inRange(savedDay(e), day)) : logged;
   const loggedShown = logStatus ? loggedOnDay.filter((e) => logLabel(e) === logStatus) : loggedOnDay;
   // Summary of the calls on the picked day: totals by outcome (click one to filter) and by caller.
   const liveOnDay = loggedOnDay.filter((e) => !e.undone_at);
@@ -399,13 +401,13 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         <DataTable
           title="Logged calls"
           chips={<>
-            <DayPick label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />
+            <ListDates label="Saved on" days={logged.map(savedDay)} value={day} onChange={setDay} />
             <ScoreCard totalLabel="Total calls" total={liveOnDay.length} items={undoneOnDay ? [...logByStatus, ['Undone', undoneOnDay]] : logByStatus} callers={logByCaller} value={logStatus} onChange={setLogStatus} />
           </>}
           chipsBelow
           subtitle="Every call saved on this page in this range, newest first. Undo takes the call back: the order returns to its list and the row is removed from the call sheet."
           rows={loggedShown as (CallEntry & Record<string, unknown>)[]}
-          resetPageOn={`${rangeKey}|log|${day}|${logStatus}`}
+          resetPageOn={`${rangeKey}|log|${day?.from}|${day?.to}|${logStatus}`}
           search
           pageSize={50}
           empty={tableReady ? 'No calls logged here in this range yet.' : 'Waiting for the database update.'}
@@ -438,7 +440,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         title={QUEUE_TITLE[queue]}
         subtitle={`${queue === 'all' ? 'Every order placed in this range, COD and prepaid, with its confirmation, warehouse status and remarks. Click an order ID for all details.' : QUEUE_SUB[queue]} Log a call and it is saved at once, then added to the call sheet within a minute.${noCustomer ? ' Customer names and phones appear once Shopify customer details are turned on in Settings › Shopify.' : ''}`}
         chips={<>
-          <DayPick label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
+          <ListDates label="Order date" days={flagged.map((r) => r.order_date)} value={day} onChange={setDay} />
           {queue === 'remarks' ? <ValuePick label="Remark by" values={allRows.filter(hasRemark).map(remarkBy)} value={remarkWho} onChange={setRemarkWho} /> : null}
           {queue === 'remarks' ? <label className="chip-check"><input type="checkbox" checked={showSolved} onChange={(e) => setShowSolved(e.target.checked)} /> Show solved ({solvedCount})</label> : null}
           {queue === 'all' || queue === 'remarks' ? null : <label className="chip-check"><input type="checkbox" checked={codOnly} onChange={(e) => setCodOnly(e.target.checked)} /> COD orders only</label>}
@@ -447,7 +449,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         </>}
         chipsBelow
         rows={shown as (Row & Record<string, unknown>)[]}
-        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day}|${listStatus}`}
+        resetPageOn={`${rangeKey}|${queue}|${codOnly}|${flag}|${day?.from}|${day?.to}|${listStatus}`}
         rowClass={(r) => (/Suspicious/.test(r.flags) ? 'cd-row-sus' : undefined)}
         search
         pageSize={50}
@@ -455,7 +457,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
         csvName="call-desk.csv"
         cols={([
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date) },
-          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><VideoButton orderKey={r.order_key} name={r.order_name} /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
+          { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span><VideoButton orderKey={r.order_key} name={r.order_name} /></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
               <span className={`cd-avatar ${avatarTone(r.customer || r.order_name)}`}>{initials(r.customer)}</span>
@@ -721,23 +723,6 @@ const QUEUE_SUB: Record<string, string> = {
   remarks: 'Orders placed in this range (COD and prepaid) with a remark from the warehouse team or customer support.',
   all: '', log: '',
 };
-
-/** One date of the list, newest first, with how many rows each date has. */
-function DayPick({ label, days, value, onChange }: { label: string; days: string[]; value: string; onChange: (d: string) => void }) {
-  const counts = new Map<string, number>();
-  for (const d of days) if (d) counts.set(d, (counts.get(d) ?? 0) + 1);
-  const list = [...counts.keys()].sort().reverse();
-  return (
-    <label className="conf-select cd-daypick">
-      <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">All dates ({days.length})</option>
-        {value && !counts.has(value) ? <option value={value}>{fmtDate(value)} (0)</option> : null}
-        {list.map((d) => <option key={d} value={d}>{fmtDate(d)} ({counts.get(d)})</option>)}
-      </select>
-    </label>
-  );
-}
 
 /** Edit the support remark of an order's latest call: saved at once, then written into that row of the call sheet. */
 function EditRemark({ row, onClose, onSaved }: { row: { order_key: string; order_name: string; customer: string; remark: string }; onClose: () => void; onSaved: (text: string) => void }) {

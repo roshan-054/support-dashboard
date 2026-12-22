@@ -599,7 +599,7 @@ export function Complaints({ range, onRange }: { range: Range; onRange: (r: Rang
 
   const cols: Col<Row>[] = [
     { key: 'added', label: 'Added', render: (r) => <><div>{fmtDate(istDay(r.created_at))}</div><div className="sub">{r.created_by_name ?? ''}</div></>, csv: (r) => r.created_at },
-    { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)}>{r.order_name ?? r.order_key}</button><CopyButton text={r.order_name ?? r.order_key} label="Copy order ID" /></span> },
+    { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order id-only"><button className="cd-oid" onClick={() => setPanel(r.order_key)}>{r.order_name ?? r.order_key}</button><CopyButton text={r.order_name ?? r.order_key} label="Copy order ID" /></span> },
     { key: 'customer', label: 'Customer', render: (r) => { const ph = fmtPhone(r.phone); return <><div>{r.customer_name || '—'}</div>{ph ? <a className="sub" href={`tel:${ph.tel}`}>{ph.text}</a> : null}</>; } },
     { key: 'products', label: 'Products', render: (r) => <div className="cp-full cp-products">{r.products || '—'}</div> },
     { key: 'wh', label: 'Warehouse', render: (r) => (r.wh_processed ? <><span className="tag tag-good">✓ Processed</span><div className="sub">{[r.processed_date ? fmtDate(r.processed_date) : '', r.logistic_partner].filter(Boolean).join(' · ')}</div></> : <span className="tag tag-none">{r.wh}</span>) },

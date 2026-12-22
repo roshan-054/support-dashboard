@@ -42,6 +42,12 @@ export function useMarks(): number {
 
 export const markOf = (phone10: string | null | undefined): Mark | undefined => (phone10 ? marks.get(phone10) : undefined);
 
+/** True for an order placed after its customer was added to the suspicious list. */
+export function orderedAfterMark(phone10: string | null | undefined, placedAt: string | null | undefined): boolean {
+  const m = markOf(phone10);
+  return !!m && !!placedAt && new Date(placedAt).getTime() > new Date(m.added_at).getTime();
+}
+
 /** The last 10 digits of a phone number, or null when it is too short. */
 export function toPhone10(raw: string | null | undefined): string | null {
   const d = String(raw ?? '').replace(/\D/g, '');

@@ -1,15 +1,17 @@
 import { AISENSY_CONFIRMED, type DashboardData, type DrillOrder, type OrderLine, type OrderCallsDay } from '../api';
+import { CallsChart } from '../components/CallsChart';
 import { useDrill } from '../components/Drill';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
 import { fmtDate, pct } from '../lib';
-import { OrderFlags, flagsCsv, useOrderTags } from '../components/OrderTags';
+import { OrderFlags, flagsCsv, useOrderTags, useSupportRemarks } from '../components/OrderTags';
 
 export function Calls({ data }: { data: DashboardData }) {
   const k = data.kpis;
   const urTags = useOrderTags(data.under_review.map((r) => r.order_key));
+  const urRemarks = useSupportRemarks(data.under_review.map((r) => r.order_key), data);
+  const urWithRemark = data.under_review.filter((r) => urRemarks.remarks.has(r.order_key)).length;
   const orders = data.orders_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
-  const calls = data.calls_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const drill = useDrill(data.range.from, data.range.to);
   const extra = data.extra;
@@ -80,21 +82,11 @@ export function Calls({ data }: { data: DashboardData }) {
             { key: 'total', label: 'Orders', num: true, heat: 'blue' },
           ]}
         />
-        <DataTable
-          title="Daily calls by calling date"
-          subtitle="Number of calls the support team made on each date."
-          rows={calls}
-          totals
-          clickHint="Click a number to see those calls."
-          onCellClick={(r, col) => {
-            if (col === 'day') return;
-            drill.open({ kind: 'calls', title: `Calls on ${fmtDate(r.date)}`, filter: (c) => c.calling_date === r.date });
-          }}
-          csvName="daily-calls.csv"
-          cols={[
-            { key: 'day', label: 'Calling date', csv: (r) => r.date },
-            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
-          ]}
+        <CallsChart
+          rows={data.calls_daily}
+          from={data.range.from}
+          to={data.range.to}
+          onPick={(date) => drill.open({ kind: 'calls', title: `Calls on ${fmtDate(date)}`, filter: (c) => c.calling_date === date })}
         />
       </div>
 
@@ -179,11 +171,13 @@ export function Calls({ data }: { data: DashboardData }) {
       <DataTable
         title="Under review orders"
         subtitle="Orders in this range whose latest call says Under Review."
-        rows={data.under_review.map((r) => ({ ...r, flags: flagsCsv(urTags.get(r.order_key)) })) as (OrderLine & { flags: string } & Record<string, unknown>)[]}
+        rows={data.under_review.map((r) => ({ ...r, flags: flagsCsv(urTags.get(r.order_key)), cs_remark: urRemarks.remarks.get(r.order_key) ?? '' })) as (OrderLine & { flags: string; cs_remark: string } & Record<string, unknown>)[]}
         pageSize={50}
         search
         csvName="under-review.csv"
         empty="No orders under review in this range."
+        footNote={urRemarks.failed ? <span className="error">Could not load the support remarks. Refresh to try again.</span>
+          : urWithRemark ? <span className="remark-count"><span className="remark-dot" aria-hidden="true" />{urWithRemark} with a support remark</span> : undefined}
         cols={[
           { key: 'order_date', label: 'Order date', render: (r) => fmtDate(r.order_date), csv: (r) => r.order_date },
           { key: 'order_name', label: 'Order ID' },
@@ -192,6 +186,7 @@ export function Calls({ data }: { data: DashboardData }) {
           { key: 'calling_date', label: 'Calling date', render: (r) => fmtDate(r.calling_date), csv: (r) => r.calling_date },
           { key: 'call_done_by', label: 'Call done by' },
           { key: 'customer_response', label: 'Customer response' },
+          { key: 'cs_remark', label: 'Support remark', width: '280px', render: (r) => (r.cs_remark ? <span className="remark remark-full">{r.cs_remark}</span> : '') },
           { key: 'flags', label: 'Shopify tags', render: (r) => <OrderFlags tags={urTags.get(r.order_key)} />, csv: (r) => r.flags },
         ]}
       />
