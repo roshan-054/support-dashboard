@@ -30,6 +30,8 @@ type Report = {
 type Marked = {
   phone10: string; reason: string | null; added_at: string; added_by_name: string | null; name: string | null;
   last_key: string | null; orders: number; returns: number; cancelled: number; last_date: string | null;
+  // orders placed after the customer was added (missing until the database update has run)
+  new_orders?: number; new_open?: number; new_key?: string | null; new_name?: string | null; new_date?: string | null; new_type?: string | null;
 };
 type R<T> = T & Record<string, unknown>;
 
@@ -48,7 +50,7 @@ function Who({ name, phone10, orderKey }: { name: string | null; phone10: string
 const outcome = (o: CouponOrder) => (o.returned ? <span className="tag tag-bad">Returned</span> : o.cancelled ? <span className="tag tag-warn">Cancelled</span> : '');
 
 /** Customers the team added as suspicious by hand: its own card with add, change reason and remove. */
-function MarkedCard() {
+function MarkedCard({ data }: { data: DashboardData }) {
   const version = useMarks(); // reload when anyone adds or removes a customer
   const [rows, setRows] = useState<Marked[] | null>(null);
   const [notReady, setNotReady] = useState(false);
@@ -66,7 +68,7 @@ function MarkedCard() {
       if (error) { if (!missing) setErr(error.message); setRows((r) => r ?? []); } else setRows((data ?? []) as Marked[]);
     });
     return () => { alive = false; };
-  }, [version]);
+  }, [version, data]); // and on each live refresh, so a new order shows up by itself
 
   async function remove(r: Marked) {
     const e = await removeMark(r.phone10);
@@ -79,20 +81,52 @@ function MarkedCard() {
     if (!e) { setRemoved(null); setNote(''); }
   }
 
+  const waiting = (rows ?? []).filter((r) => r.new_open);
+  const added = (r: Marked) => `${fmtDate(istDay(r.added_at))}${r.added_by_name ? ` by ${r.added_by_name}` : ''}`;
   const cols: Col<R<Marked>>[] = [
-    { key: 'name', label: 'Customer', render: (r) => (r.last_key ? <Who name={r.name} phone10={r.phone10} orderKey={r.last_key} /> : <span className="muted">No orders yet</span>), csv: (r) => r.name ?? '' },
-    { key: 'phone10', label: 'Phone', render: (r) => phone(r.phone10), csv: (r) => r.phone10 },
-    { key: 'reason', label: 'Reason', render: (r) => <span className="sm-reason">{r.reason || <span className="muted">No reason given</span>}</span>, csv: (r) => r.reason ?? '', width: '30%' },
-    { key: 'orders', label: 'Orders', num: true },
-    { key: 'returns', label: 'Returns', num: true },
-    { key: 'last_date', label: 'Last order', render: (r) => fmtDate(r.last_date), csv: (r) => r.last_date ?? '' },
-    { key: 'added_at', label: 'Added', render: (r) => `${fmtDate(istDay(r.added_at))}${r.added_by_name ? ` · ${r.added_by_name}` : ''}`, csv: (r) => `${istDay(r.added_at)} ${r.added_by_name ?? ''}`.trim() },
-    { key: 'cancelled', label: '', pin: true, sortable: false, csv: () => '', render: (r) => (
+    { key: 'name', label: 'Customer', width: '41%', render: (r) => (
+      <div className="sm-cust">
+        <span className="sm-line">
+          {r.last_key ? <Who name={r.name} phone10={r.phone10} orderKey={r.last_key} /> : <span className="muted">No orders yet</span>}
+          <span className="muted">{phone(r.phone10)}</span>
+        </span>
+        <span className="sm-reason">{r.reason || <span className="muted">No reason given</span>}</span>
+        <span className="muted sm-added">Added {added(r)}</span>
+      </div>
+    ) },
+    { key: 'new_orders', label: 'New orders', num: true, width: '22%', render: (r) => (r.new_orders && r.new_key ? (
+      <span className="sm-new">
+        <button className={`tag sm-new-btn${r.new_open ? ' cf-new' : ''}`} onClick={() => openOrder(r.new_key!)}
+          title={r.new_open ? `${r.new_open} new order${r.new_open === 1 ? '' : 's'} not shipped yet. Click to open ${r.new_name}.` : `Every new order is shipped or cancelled. Click to open ${r.new_name}.`}>
+          {r.new_name}
+        </button>
+        <span className="muted">{fmtDate(r.new_date)} · {r.new_type}</span>
+        {r.new_orders > 1 ? <span className="muted">+{r.new_orders - 1} more</span> : null}
+      </span>
+    ) : <span className="muted">None</span>) },
+    { key: 'orders', label: 'Orders', num: true, width: '10%' },
+    { key: 'returns', label: 'Returns', num: true, width: '10%' },
+    { key: 'cancelled', label: '', width: '17%', pin: true, sortable: false, render: (r) => (
       <span className="cd-acts">
         <button className="icon-btn" title="Change the reason" aria-label={`Change the reason for ${r.name || r.phone10}`} onClick={() => setDialog(r)}><Icon name="edit" size={13} /></button>
         <button className="cd-undo" onClick={() => remove(r)}>Remove</button>
       </span>
     ) },
+  ];
+  // the card shows several values in one cell; the CSV and the search keep each on its own
+  const csvCols: Col<R<Marked>>[] = [
+    { key: 'name', label: 'Customer' },
+    { key: 'phone10', label: 'Phone' },
+    { key: 'reason', label: 'Reason' },
+    { key: 'new_orders', label: 'New orders since added', csv: (r) => r.new_orders ?? 0 },
+    { key: 'new_open', label: 'New orders not shipped', csv: (r) => r.new_open ?? 0 },
+    { key: 'new_name', label: 'Latest new order' },
+    { key: 'new_date', label: 'New order date' },
+    { key: 'orders', label: 'Orders (lifetime)' },
+    { key: 'returns', label: 'Returns (lifetime)' },
+    { key: 'last_date', label: 'Last order' },
+    { key: 'added_at', label: 'Added', csv: (r) => istDay(r.added_at) },
+    { key: 'added_by_name', label: 'Added by' },
   ];
 
   return (
@@ -100,11 +134,15 @@ function MarkedCard() {
       {err ? <p className="error">{err}</p> : null}
       {note ? <p className="cp-note"><Icon name="check" size={13} /> {note} {removed ? <button className="link" onClick={() => undo(removed)}>Undo</button> : null}</p> : null}
       <DataTable
-        title="Suspicious customers added by your team"
-        subtitle="Their orders show the ⚠ flag on every page. You can also add one from an order pop-up. Orders and returns are lifetime."
+        title="Suspicious customers (by team)"
+        subtitle="Their orders show the ⚠ flag on every page. Orders and returns are lifetime."
+        filterNote={waiting.length ? <span className="sm-alert"><Icon name="alert" size={12} /> {waiting.length === 1 ? `${waiting[0].name || phone(waiting[0].phone10)} has` : `${waiting.length} customers have`} ordered again</span> : undefined}
+        rowClass={(r) => (r.new_open ? 'sm-row-new' : undefined)}
+        totals
         rows={(rows ?? []) as R<Marked>[]}
         cols={cols}
-        search={!!rows?.length}
+        csvCols={csvCols}
+        search={(rows?.length ?? 0) > 5}
         pageSize={25}
         csvName="suspicious-customers-added-by-team.csv"
         tools={notReady ? null : <button className="cd-log" onClick={() => setDialog('add')}><Icon name="alert" size={12} /> Add customer</button>}
@@ -222,20 +260,21 @@ export function Customers({ data }: { data: DashboardData }) {
 
       {!rep.coupons_ready ? <p className="cp-note">Coupon codes are being read from Shopify for all past orders. This first load takes a few sync runs, then the coupon cards fill in.</p> : null}
 
-      <MarkedCard />
-
-      <div className="cu-coupons">
-        <DataTable
-          title="Coupon codes"
-          subtitle="Each code used on orders placed in this period: how many times, by how many customers."
-          rows={rep.coupons as R<Coupon>[]}
-          cols={couponCols}
-          totals
-          csvName={`coupons-${from}-to-${to}.csv`}
-          clickHint="Click a code to see its orders and customers."
-          onCellClick={(r) => setCode(r.code)}
-          empty={rep.coupons_ready ? 'No coupon codes used in this period.' : 'Coupon codes are still loading from Shopify.'}
-        />
+      <div className="grid-2 cu-pair compact">
+        <MarkedCard data={data} />
+        <div className="cu-coupons">
+          <DataTable
+            title="Coupon codes"
+            subtitle="Each code used on orders placed in this period: how many times, by how many customers."
+            rows={rep.coupons as R<Coupon>[]}
+            cols={couponCols}
+            totals
+            csvName={`coupons-${from}-to-${to}.csv`}
+            clickHint="Click a code to see its orders and customers."
+            onCellClick={(r) => setCode(r.code)}
+            empty={rep.coupons_ready ? 'No coupon codes used in this period.' : 'Coupon codes are still loading from Shopify.'}
+          />
+        </div>
       </div>
       {code ? (
         <DataTable

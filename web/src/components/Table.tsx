@@ -40,6 +40,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   groupFirst?: boolean;
   pageSize?: number;
   csvName?: string;
+  /** Columns for the CSV and the search when a table cell combines several values (default: cols). */
+  csvCols?: Col<T>[];
   empty?: string;
   search?: boolean;
   /** Click on a cell: lets a page filter other tables. */
@@ -62,6 +64,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   resetPageOn?: string;
 }) {
   const { rows, cols, pageSize = 0 } = props;
+  const dataCols = props.csvCols ?? cols;
   const [shown, setShown] = useState(pageSize || Infinity);
   const [q, setQ] = useState('');
   const [full, setFullRaw] = useState(!!props.startFull);
@@ -92,7 +95,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
     let out = rows;
     if (q.trim()) {
       const needle = q.trim().toLowerCase();
-      out = out.filter((r) => cols.some((c) => String(r[c.key] ?? '').toLowerCase().includes(needle)));
+      out = out.filter((r) => dataCols.some((c) => String(r[c.key] ?? '').toLowerCase().includes(needle)));
     }
     const col = sort && cols.find((c) => c.key === sort.key);
     if (col) {
@@ -178,8 +181,8 @@ export function DataTable<T extends Record<string, unknown>>(props: {
               onClick={() =>
                 downloadCsv(
                   props.csvName!,
-                  filtered.map((r) => Object.fromEntries(cols.map((c) => [c.key, c.csv ? c.csv(r) : r[c.key]]))),
-                  cols.map((c) => ({ key: c.key, label: c.label })),
+                  filtered.map((r) => Object.fromEntries(dataCols.map((c) => [c.key, c.csv ? c.csv(r) : r[c.key]]))),
+                  dataCols.map((c) => ({ key: c.key, label: c.label })),
                 )
               }
             >

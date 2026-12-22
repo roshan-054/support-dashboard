@@ -20,7 +20,7 @@ export type CallEntry = {
   created_at: string; sheet_row: number | null; sheet_error: string | null; customer_name?: string | null; phone?: string | null;
   undone_at?: string | null; sheet_removed_at?: string | null; action_norm?: string | null;
 };
-type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null };
+type Customer = { customer_name: string | null; phone: string | null; total: number | null; tags?: string[] | null; created_at?: string | null };
 type Queue = 'todo' | 'review' | 'today' | 'remarks' | 'all' | 'log';
 type Flag = 'all' | 'suspicious' | 'repeat' | 'badaddr' | 'aisensy' | 'cancelled';
 type Row = DrillOrder & {
@@ -209,7 +209,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
     const list = keys.split(',');
     const chunks: string[][] = [];
     for (let i = 0; i < list.length; i += 150) chunks.push(list.slice(i, i + 150));
-    Promise.all(chunks.map((c) => db().from('orders').select('order_key,customer_name,phone,total,tags').in('order_key', c))).then((res) => {
+    Promise.all(chunks.map((c) => db().from('orders').select('order_key,customer_name,phone,total,tags,created_at').in('order_key', c))).then((res) => {
       if (!alive) return;
       const m = new Map<string, Customer>();
       for (const r of res) for (const x of (r.data ?? []) as ({ order_key: string } & Customer)[]) m.set(x.order_key, x);
@@ -259,7 +259,8 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       if (sheetIsUndone) o = { ...o, cs_action: defaultConfirmation(o), calling_date: null, call_attempt: null, call_done_by: null } as DrillOrder;
       const c = customers.get(o.order_key);
       const status = useEntry ? e!.action ?? '' : o.cs_action ?? defaultConfirmation(o) ?? '';
-      const hist = history.get(o.order_key);
+      const h = history.get(o.order_key);
+      const hist = h && { ...h, placedAt: c?.created_at };
       const tags = c?.tags ?? [];
       const flags = [customerFlag(hist)?.label, ...orderFlags(tags).filter((f) => f.tone === 'bad').map((f) => f.label)].filter(Boolean).join(', ');
       return {
