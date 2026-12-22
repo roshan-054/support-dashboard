@@ -8,27 +8,27 @@ Order status dashboard for customer support and the warehouse. It shows Prepaid 
 ## How it fits together
 
 ```
-Google Sheets (calls, warehouse, RTO) ─┐
-                                       ├─ Apps Script, every 10 min ─▶ Supabase (Postgres) ◀─ Dashboard (GitHub Pages)
-Shopify orders (Admin API) ────────────┘        ▲                                              │
-                                                └──── admin actions from Settings (web app) ◀───┘
+Google Sheets (calls, warehouse, RTO, more) ◀─▶ Supabase (Postgres, with timers) ◀─▶ Dashboard (GitHub Pages)
+Shopify orders (Admin API) ───────────────────▶        ▲
+                                                       └── database updates from this repo (main branch)
 ```
 
 | Part | Where | What it does |
 |---|---|---|
 | `web/` | GitHub Pages | The dashboard. It reads Supabase directly after sign-in. One database call per date range, about 30 ms for a month. |
 | `supabase/migrations/` | Supabase | Tables, row level security, and the `dashboard(from, to)` function that computes every number. New files listed in `index.json` are applied automatically, once, in order. |
-| `apps-script/Code.gs` | Your Apps Script (pasted once) | A loader. It downloads `apps-script/app.js` from this repo (cached for 10 min, with a last-good backup) and runs it, so code updates arrive on their own. |
-| `apps-script/app.js` | Runs inside your Apps Script | Applies database updates, copies the sheets and Shopify orders into Supabase, and answers admin actions from Settings: Shopify token, sheet links, users, sync now, apply updates, run SQL. |
+| Timers in Supabase (`pg_cron`) | Supabase | `sheets_pull` every minute, `sheets_push` every 10 seconds, `shopify_sync_orders` every minute, `app_update` every 5 minutes. `app_action()` answers Settings and the order pop-up. |
+| `supabase/setup.sql` | Pasted once in the SQL Editor | Applies missing database updates; the last ones set the timers. |
+| `apps-script/` | The older sync | Switches itself off once Supabase runs the sync. |
 
 ## Keys and privacy
 
 - No secrets are in this repository, in the website, or in GitHub settings.
-- The Supabase access token and secret key, and the Shopify token, live only in your Apps Script (in `CONFIG` and in Script properties).
+- The Google service account key and the Shopify token live only in Supabase Vault. An admin can run SQL, and so could read them: give the Admin role only to people you trust.
 - The team link holds the Supabase address, the publishable key (Supabase designed it to be public) and the Apps Script web app link. Without a staff login, the database returns nothing: every table has row level security that requires an active row in `staff`.
 - Customer names, phones and emails from the sheets are **not** copied. Customer details from Shopify are copied only if you tick the box in Settings (needed for Phase 2).
-- Admin actions (run SQL, users, settings) go through the Apps Script web app. It checks the person's Supabase login and admin role on every call, and logs each action in `admin_log`.
-- The Apps Script runs code from this repo's `main` branch as your Google account, and it holds the Supabase access token. **Give push access to this repository only to people you trust.**
+- Admin actions (run SQL, users, settings) go through `app_action()`, which checks the person's login and admin role on every call and logs each action in `admin_log`.
+- Supabase runs the database updates on this repo's `main` branch by itself. **Give push access to this repository only to people you trust.**
 
 ## What the numbers mean
 

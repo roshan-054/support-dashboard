@@ -9,6 +9,8 @@ import { DEFAULT_BRAND, defaultIcon, fromRow, imageToDataUrl, setBrand, useBrand
 type ExtraSource = { name: string; label: string; sheetId: string; tab: string; headerRow: number; includePersonal?: boolean; columns?: string[] };
 
 type Status = {
+  home?: 'supabase' | 'apps-script';
+  google?: { email: string | null };
   sheets: { calls: string; warehouse: string; extra?: ExtraSource[] };
   shopify: { store: string; mode: '' | 'token' | 'client'; token: string; clientId: string; includeCustomer: boolean };
   database: { index?: string[]; applied?: string[]; pending?: string[]; error?: string } | null;
@@ -26,6 +28,7 @@ const SOURCE_NAMES: Record<string, string> = {
   'sheet:cs_calls': 'Call sheet (Order_confirmation_call)',
   'sheet:wh_orders': 'Warehouse sheet (Website)',
   'sheet:rto_calls': 'Call sheet (RTO Calls)',
+  'sheet:write': 'Dashboard calls, remarks and complaints written to the sheet',
   'shopify:orders': 'Shopify orders',
   'shopify:returns': 'Shopify address + SKU (returned orders)',
   'shopify:backfill': 'Shopify address + SKU (last 120 days)',
@@ -141,6 +144,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
     }
   }, [section, setStatus]);
 
+  const inSupabase = status?.home === 'supabase';
   const needsStatus = section !== 'connection' && section !== 'users' && section !== 'branding' && section !== 'calls' && section !== 'complaints';
   // Settings come straight from the database (Apps Script copies them there after every sync and change).
   // Apps Script is asked only when the database has no copy yet (first run after this update).
@@ -189,7 +193,7 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
           <tbody>
             {[
               // one-time Shopify passes only show once they have run
-              ...Object.entries(SOURCE_NAMES).filter(([k]) => !/^shopify:backfill\d$/.test(k) || sync[k]),
+              ...Object.entries(SOURCE_NAMES).filter(([k]) => !/^(shopify:backfill\d?|shopify:coupons|sheet:write)$/.test(k) || sync[k]),
               ...(status?.sheets.extra ?? []).map((x) => [`extra:${x.name}`, `${x.label} (${x.tab})`] as [string, string]),
             ].map(([k, label]) => (
               <tr key={k}>
@@ -201,25 +205,28 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
             ))}
           </tbody>
         </table>
-        <SyncSchedule status={status} onSaved={setStatus} />
+        {inSupabase ? (
+          <p className="sub">The sync runs inside Supabase: sheets and Shopify every minute, More sheets every 5 minutes, and dashboard calls reach the sheet within seconds. The times above show when data last changed.</p>
+        ) : <SyncSchedule status={status} onSaved={setStatus} />}
         <div className="row">
           <button
             className="primary"
             disabled={!!top.busy}
-            onClick={() => top.run('sync', () => admin('syncNow'), () => 'Sync finished.').then(() => onChanged())}
+            onClick={() => top.run('sync', () => admin('syncNow'), () => (inSupabase ? 'New data arrives within a minute.' : 'Sync finished.')).then(() => onChanged())}
           >
             {top.busy === 'sync' ? 'Syncing… (up to a few minutes)' : 'Sync now'}
           </button>
           <button
             className="ghost"
             disabled={!!top.busy}
-            onClick={() => top.run('resync', () => admin('resyncSheets'), () => 'All sheet rows sent again.').then(() => onChanged())}
+            onClick={() => top.run('resync', () => admin('resyncSheets'), () => (inSupabase ? 'All sheets are read again within a minute.' : 'All sheet rows sent again.')).then(() => onChanged())}
           >
             Send all sheet rows again
           </button>
         </div>
         <Msg msg={top.msg} />
-        {status ? (
+        {status && inSupabase ? <p className="sub">Last read {fmtWhen(status.lastRun?.at)}. Database version {status.script.version || '?'}.</p> : null}
+        {status && !inSupabase ? (
           <p className="sub">
             Apps Script code version {status.script.version || '?'}, loaded {fmtWhen(status.script.loadedAt)}. Last run {fmtWhen(status.lastRun?.at)}.
             {status.budget ? (
@@ -241,13 +248,13 @@ export function Settings({ section, sync, onChanged }: { section: SettingsSectio
           <input readOnly value={teamLink(conn)} onFocus={(e) => e.target.select()} className="grow" />
           <button className="ghost" onClick={() => navigator.clipboard.writeText(teamLink(conn))}>Copy</button>
         </div>
-        <label>
+        {inSupabase ? null : <label>
           Apps Script web app URL
           <div className="row">
             <input className="grow" value={webApp} onChange={(e) => setWebApp(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" />
             <button className="ghost" onClick={saveWebApp}>Save</button>
           </div>
-        </label>
+        </label>}
       </section>
       ) : null}
 
@@ -294,11 +301,13 @@ function Sheets({ status, onSaved, sync }: { status: Status | null; onSaved: (s:
   const [warehouse, setWarehouse] = useState('');
   const a = useAction();
   const link = (id: string) => (id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '');
+  const robot = status?.google?.email;
   return (
     <>
+      <GoogleKey status={status} onSaved={onSaved} />
       <section className="card">
         <header className="card-head"><h2>Main sheets</h2></header>
-        <p className="sub">The Google account that runs the Apps Script must be able to open both sheets.</p>
+        <p className="sub">{robot ? <>Share both sheets with <code>{robot}</code> as Editor.</> : 'The Google account that runs the sync must be able to open both sheets.'}</p>
         <label>
           Customer support sheet (tabs Order_confirmation_call and RTO Calls)
           <input value={calls} onChange={(e) => setCalls(e.target.value)} placeholder={status ? link(status.sheets.calls) || 'Paste the sheet link' : 'Paste the sheet link'} />
@@ -325,6 +334,76 @@ function Sheets({ status, onSaved, sync }: { status: Status | null; onSaved: (s:
   );
 }
 
+const SETUP_SQL = `create extension if not exists http with schema extensions;
+do $$ begin
+  execute (select content from extensions.http_get('https://raw.githubusercontent.com/roshan-054/support-dashboard/main/supabase/setup.sql'));
+end $$;
+select count(*) as timers_running from cron.job where active;`;
+
+type SheetCheck = { label: string; id: string; error: string | null };
+
+/** Connects Supabase to Google Sheets: the one-time SQL, then the service account's key file. The key goes straight to
+ *  Supabase Vault; the page keeps no copy and nothing shows it again. */
+function GoogleKey({ status, onSaved }: { status: Status | null; onSaved: (s: Status) => void }) {
+  const a = useAction();
+  const [checks, setChecks] = useState<SheetCheck[] | null>(null);
+  const [copied, setCopied] = useState(false);
+  const on = status?.home === 'supabase';
+  const robot = status?.google?.email;
+  const ref = connection().supabaseUrl.match(/https:\/\/([^.]+)\./)?.[1] ?? '_';
+
+  async function save(file?: File) {
+    setChecks(null);
+    const r = await a.run('google', async () => {
+      let p: Record<string, unknown> = {};
+      if (file) {
+        let key: { client_email?: string; private_key?: string } = {};
+        try { key = JSON.parse(await file.text()); } catch { /* reported below */ }
+        if (!key.client_email || !key.private_key) throw new Error('That is not the key file. Choose the .json file Google downloaded.');
+        p = { email: key.client_email, key: key.private_key };
+      }
+      return admin<{ checks: SheetCheck[]; on: boolean; status: Status }>('saveGoogle', p);
+    }, (x) => (x.on ? 'Connected. Supabase now runs the sync; new data arrives within a minute.' : 'The key works, but not every main sheet opens yet. Share the sheets marked below, then press Check again.'));
+    if (r) { setChecks(r.checks); onSaved(r.status); }
+  }
+
+  return (
+    <section className="card">
+      <header className="card-head">
+        <h2>Google connection</h2>
+        <span className={`badge ${on ? 'badge-good' : 'badge-idle'}`}>{on ? 'Connected' : 'Not connected yet'}</span>
+      </header>
+      <p className="sub">
+        {on ? <>Supabase reads and writes the sheets as <code>{robot}</code>. Share every new sheet with it as Editor.</>
+          : 'Supabase can sync the sheets by itself, without Apps Script. Do these two steps once.'}
+      </p>
+      {on ? null : (
+        <div className="row">
+          <span><b>1.</b> Copy the setup, paste it in the Supabase SQL Editor and press Run.</span>
+          <button className="ghost" onClick={() => navigator.clipboard.writeText(SETUP_SQL).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy setup'}</button>
+          <a href={`https://supabase.com/dashboard/project/${ref}/sql/new`} target="_blank" rel="noreferrer">Open SQL Editor</a>
+        </div>
+      )}
+      <label>
+        {on ? 'Replace the key file' : <span><b>2.</b> Choose the key file (.json) from Google Cloud. It is kept in Supabase Vault and never shown again.</span>}
+        <input type="file" accept=".json,application/json" disabled={!!a.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) save(f); }} />
+      </label>
+      {robot ? <div className="row"><button className="ghost" disabled={!!a.busy} onClick={() => save()}>{a.busy ? 'Checking…' : 'Check again'}</button></div> : a.busy ? <p className="sub">Checking…</p> : null}
+      <Msg msg={a.msg} />
+      {checks ? (
+        <table className="plain">
+          <tbody>
+            {checks.map((c) => (
+              <tr key={c.id}><td>{c.label}</td><td className={c.error ? 'error' : 'good'}>{c.error ?? 'Opens'}</td>
+                <td><a href={`https://docs.google.com/spreadsheets/d/${c.id}/edit`} target="_blank" rel="noreferrer">Open sheet</a></td></tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
+  );
+}
+
 function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved: (s: Status) => void; sync: SyncInfo }) {
   const list = status?.sheets.extra;
   const [name, setName] = useState('');
@@ -346,7 +425,7 @@ function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved
     a.run(
       'add',
       () => admin<{ result: string; status: Status }>('addSource', { name, link: sheetLink, tab, headerRow, includePersonal: personal }),
-      (r) => `Added and synced: ${r.result}.`,
+      (r) => `Added: ${r.result}.`,
     ).then((r) => {
       if (r) { onSaved(r.status); setName(''); setSheetLink(''); setTabs(null); setTab(''); setHeaderRow(1); setPersonal(false); }
     });
@@ -416,7 +495,7 @@ function ExtraSheets({ status, onSaved, sync }: { status: Status | null; onSaved
               </button>
             </>
           ) : (
-            <p className="sub">Share the sheet with the Google account that runs the Apps Script first.</p>
+            <p className="sub">{status?.google?.email ? <>Share the sheet with <code>{status.google.email}</code> first.</> : 'Share the sheet with the Google account that runs the sync first.'}</p>
           )}
         </div>
       ) : null}
@@ -450,7 +529,7 @@ function Shopify({ status, onSaved }: { status: Status; onSaved: (s: Status) => 
     <section className="card">
       <header className="card-head"><h2>Shopify</h2></header>
       <p className="sub">
-        {saved}. Kept only in your Apps Script (Script properties), never in the website or GitHub. The app needs the <code>read_orders</code> access scope.
+        {saved}. Kept privately in {status.home === 'supabase' ? 'Supabase Vault' : 'your sync settings'}, never in the website or GitHub. The app needs the <code>read_orders</code> access scope.
       </p>
       <label>
         Store address
@@ -657,11 +736,11 @@ function Database({ status, reload }: { status: Status; reload: () => void }) {
         <p className="error">{d.error}</p>
       ) : (
         <p className="sub">
-          {d.applied?.length ?? 0} of {d.index?.length ?? 0} database updates applied.
-          {d.pending?.length ? ` Waiting: ${d.pending.join(', ')}.` : ' Up to date.'} New updates from GitHub are applied by themselves every 10 minutes.
+          {status.home === 'supabase' ? `${d.applied?.length ?? 0} database updates applied.` : `${d.applied?.length ?? 0} of ${d.index?.length ?? 0} database updates applied.`}
+          {d.pending?.length ? ` Waiting: ${d.pending.join(', ')}.` : ' Up to date.'} New updates from GitHub are applied by themselves within about 10 minutes.
         </p>
       )}
-      <button className="ghost" disabled={!!a.busy} onClick={() => a.run('apply', () => admin<{ applied: string[] }>('applyUpdates'), (r) => (r.applied.length ? `Applied: ${r.applied.join(', ')}` : 'Already up to date.')).then(reload)}>
+      <button className="ghost" disabled={!!a.busy} onClick={() => a.run('apply', () => admin<{ applied: string[] }>('applyUpdates'), (r) => (r.applied?.length ? `Applied: ${r.applied.join(', ')}` : 'Already up to date.')).then(reload)}>
         Apply database updates now
       </button>
 

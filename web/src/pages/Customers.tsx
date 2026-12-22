@@ -146,7 +146,7 @@ function MarkedCard({ data }: { data: Pick<DashboardData, 'range'> }) {
         pageSize={25}
         csvName="suspicious-customers-added-by-team.csv"
         tools={notReady ? null : <button className="cd-log" onClick={() => setDialog('add')}><Icon name="alert" size={12} /> Add customer</button>}
-        empty={rows === null ? 'Loading…' : notReady ? 'This card starts working once Apps Script has applied the latest database update (within about 10 minutes).' : 'No customers added yet. Use “Add customer” to add the first one.'}
+        empty={rows === null ? 'Loading…' : notReady ? 'This card starts working once the latest database update is applied (within about 10 minutes).' : 'No customers added yet. Use “Add customer” to add the first one.'}
       />
       {dialog ? (
         <MarkDialog edit={dialog === 'add' ? undefined : dialog} onClose={() => setDialog(null)}
@@ -169,7 +169,7 @@ export function Customers({ data }: { data: Pick<DashboardData, 'range'> }) {
     setErr('');
     db().rpc('customers_report', { p_from: from, p_to: to }).then(({ data: d, error }) => {
       if (!alive) return;
-      if (error) setErr(/customers_report/.test(error.message) ? 'This page appears once Apps Script has applied the latest database update (within a few minutes).' : error.message);
+      if (error) setErr(/customers_report/.test(error.message) ? 'This page appears once the latest database update is applied (within a few minutes).' : error.message);
       else setRep(d as Report);
     });
     return () => { alive = false; };

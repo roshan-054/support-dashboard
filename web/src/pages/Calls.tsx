@@ -98,7 +98,7 @@ export function Calls({ data }: { data: DashboardData }) {
         rows={byOrder}
         totals
         clickHint="Click a number to see those orders."
-        empty={extra === null ? 'This card appears once Apps Script has applied the latest database update (within about 10 minutes).' : 'No orders in this range.'}
+        empty={extra === null ? 'This card appears once the latest database update is applied (within about 10 minutes).' : 'No orders in this range.'}
         onCellClick={(r, col) => {
           if (col === 'day' || col === 'called_pct') return;
           const titles: Record<string, string> = {

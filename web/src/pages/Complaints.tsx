@@ -177,7 +177,7 @@ function ProofLinks({ proof }: { proof: Proof[] | null | undefined }) {
   );
 }
 
-/** Ask Apps Script to copy complaints into the sheet now (it also does this on every sync). */
+/** Ask for the sheet sync to copy complaints into the sheet now (it also does this on every sync). */
 const pushToSheet = () => { admin('syncComplaints', {}, 120000).catch(() => {}); };
 
 /** Find an order by order ID, phone or email. */
