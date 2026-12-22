@@ -1,4 +1,5 @@
 import { AISENSY_CONFIRMED, type DashboardData, type DrillOrder, type OrderLine, type OrderCallsDay } from '../api';
+import { CallsChart } from '../components/CallsChart';
 import { useDrill } from '../components/Drill';
 import { KpiGroup, KpiGroups } from '../components/Kpi';
 import { DataTable, Tag } from '../components/Table';
@@ -11,7 +12,6 @@ export function Calls({ data }: { data: DashboardData }) {
   const urRemarks = useSupportRemarks(data.under_review.map((r) => r.order_key), data);
   const urWithRemark = data.under_review.filter((r) => urRemarks.remarks.has(r.order_key)).length;
   const orders = data.orders_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
-  const calls = data.calls_daily.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const status = data.call_status.map((r) => ({ ...r, day: fmtDate(r.date) }));
   const drill = useDrill(data.range.from, data.range.to);
   const extra = data.extra;
@@ -82,21 +82,11 @@ export function Calls({ data }: { data: DashboardData }) {
             { key: 'total', label: 'Orders', num: true, heat: 'blue' },
           ]}
         />
-        <DataTable
-          title="Daily calls by calling date"
-          subtitle="Number of calls the support team made on each date."
-          rows={calls}
-          totals
-          clickHint="Click a number to see those calls."
-          onCellClick={(r, col) => {
-            if (col === 'day') return;
-            drill.open({ kind: 'calls', title: `Calls on ${fmtDate(r.date)}`, filter: (c) => c.calling_date === r.date });
-          }}
-          csvName="daily-calls.csv"
-          cols={[
-            { key: 'day', label: 'Calling date', csv: (r) => r.date },
-            { key: 'calls', label: 'Calls', num: true, heat: 'blue' },
-          ]}
+        <CallsChart
+          rows={data.calls_daily}
+          from={data.range.from}
+          to={data.range.to}
+          onPick={(date) => drill.open({ kind: 'calls', title: `Calls on ${fmtDate(date)}`, filter: (c) => c.calling_date === date })}
         />
       </div>
 
