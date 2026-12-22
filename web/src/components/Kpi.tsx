@@ -1,4 +1,5 @@
 import { fmtNum } from '../lib';
+import { Icon } from './Icon';
 
 export type Tone = 'neutral' | 'prepaid' | 'cod' | 'good' | 'warn' | 'bad';
 
@@ -58,30 +59,33 @@ function Bar({ items }: { items: Item[] }) {
   );
 }
 
-export function KpiGroup(props: { title: string; tone?: Tone; items: Item[]; bar?: boolean; extra?: { title: string; items: Item[] }; layout?: KpiLayout; splitTitle?: string }) {
+export function KpiGroup(props: { title: string; tone?: Tone; items: Item[]; bar?: boolean; extra?: { title: string; items: Item[] }; layout?: KpiLayout; splitTitle?: string; icon?: string; hero?: boolean }) {
   if ((props.layout ?? 'row') === 'row') return <KpiGroupRow {...props} />;
   const { title, tone = 'neutral', items, bar } = props;
   const [main, ...rest] = items;
   const big = rest.filter((it) => !it.small);
   const split = rest.filter((it) => it.small);
   return (
-    <div className={`kgroup kg-strip kpi-${tone}`}>
-      <div className="kgroup-head"><span className="kpi-label">{title}</span></div>
-      <div className="ks-top">
-        <div className={`kitem kitem-main${main.onClick ? ' kitem-click' : ''} kpi-${tone}`} {...clickProps(main)}>
-          <div className="kitem-value">{fmtNum(main.value)}</div>
-          {main.note ? <div className="kitem-note">{main.note}</div> : null}
+    <div className={`kgroup kg-strip kpi-${tone}${props.hero ? ' kg-hero' : ''}`}>
+      <div className="kgroup-head">
+        {props.icon ? <span className="kg-ic"><Icon name={props.icon} size={16} /></span> : null}
+        <div className="kg-title">
+          <span className="kpi-label">{title}</span>
+          {main.note && !props.hero ? <span className="kitem-note">{main.note}</span> : null}
         </div>
-        <div className="ks-items">
-          {big.map((it) => (
-            <div key={it.label} className={`kitem${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? 'neutral'}`} {...clickProps(it)}>
-              <div className="kitem-label">{it.label}</div>
-              <div className="kitem-value">{fmtNum(it.value)}</div>
-              {it.note ? <div className="kitem-note">{it.note}</div> : null}
-            </div>
-          ))}
+        <div className={`kitem kitem-main${main.onClick ? ' kitem-click' : ''} kpi-${tone}`} {...clickProps(main)} aria-label={`${main.label} ${fmtNum(main.value)}`}>
+          <div className="kitem-value">{fmtNum(main.value)}</div>
         </div>
       </div>
+      <div className="ks-items">
+        {big.map((it) => (
+          <div key={it.label} className={`kitem${it.onClick ? ' kitem-click' : ''} kpi-${it.tone ?? 'neutral'}`} {...clickProps(it)}>
+            <div className="kitem-label">{it.label}</div>
+            <div className="kitem-value">{fmtNum(it.value)}{it.note ? <small>{it.note}</small> : null}</div>
+          </div>
+        ))}
+      </div>
+      {main.note && props.hero ? <span className="kitem-note">{main.note}</span> : null}
       {bar ? <Bar items={items} /> : null}
       {split.length ? (
         <div className="ks-split">

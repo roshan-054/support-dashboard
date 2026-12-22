@@ -37,6 +37,10 @@ const PATHS: Record<string, string> = {
   play: 'M7 4l13 8-13 8z',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 10a1.5 1.5 0 100-3 1.5 1.5 0 000 3z',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  card: 'M3 6h18v12H3zM3 10h18M7 15h3',
+  cash: 'M3 6h18v12H3zM12 15a3 3 0 100-6 3 3 0 000 6zM6.5 9.5h.01M17.5 14.5h.01',
+  chart: 'M6 20v-7M12 20V4M18 20v-10',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
 };
 

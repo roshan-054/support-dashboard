@@ -1,3 +1,4 @@
+import { searchOrders, type Hit } from '../findOrders';
 import { useEffect, useMemo, useState } from 'react';
 import { AISENSY_CONFIRMED, defaultConfirmation, admin, db, loadDrillCached, peekDrill, forgetDrill, type DashboardData, type DrillOrder, type Staff } from '../api';
 import { DataTable, NOT_ATTEMPTED, CS_CONFIRMED, csText, Tag, type Col } from '../components/Table';
@@ -26,11 +27,12 @@ type Row = DrillOrder & {
   flags: string; hist?: CustomerHistory; tags: string[]; remark: string; wh: string;
 };
 
-const AVATAR = ['#2563eb', '#16a34a', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#dc2626', '#65a30d'];
-function avatarColor(seed: string) {
+const AVATAR = ['lav', 'grn', 'yel', 'pnk', 'blue', 'pch'];
+/** A pastel tone picked from the name, the same one every time. */
+function avatarTone(seed: string) {
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return AVATAR[h % AVATAR.length];
+  return `av-${AVATAR[h % AVATAR.length]}`;
 }
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -47,9 +49,6 @@ function Dots({ n }: { n: number }) {
 // orders found with "Find any order" (so the details panel can open Log call for them too)
 const found: { current: Map<string, Row> } = { current: new Map() };
 
-type Hit = { order_key: string; order_name: string; order_date: string; payment_type: string; total: number | null; customer_name: string | null;
-  phone: string | null; email?: string | null; tags: string[] | null; cancelled_at: string | null };
-
 /** Search every order (any date, prepaid and AiSensy-confirmed too) by order ID, phone or email, then log a call. */
 function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; onOpen: (key: string) => void; onLog: (r: Row) => void }) {
   const [q, setQ] = useState('');
@@ -62,23 +61,12 @@ function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; 
     let alive = true;
     const timer = setTimeout(async () => {
       setBusy(true);
-      const digits = t.replace(/\D/g, '');
-      const safe = t.replace(/[(),*%"]/g, '');
-      const ors: string[] = [];
-      if (t.includes('@')) ors.push(`email.ilike.*${safe.toLowerCase()}*`);
-      else {
-        ors.push(`order_name.ilike.*${safe}*`);
-        if (digits.length >= 3 && digits.length <= 7) ors.push(`order_key.eq.${digits}`);
-        if (digits.length >= 6) ors.push(`phone10.like.*${digits.length > 10 ? digits.slice(-10) : digits}*`);
-      }
-      const cols = 'order_key,order_name,order_date,payment_type,total,customer_name,phone,tags,cancelled_at';
-      let r: { data: unknown[] | null; error: { message: string } | null } = await db().from('orders').select(cols + (t.includes('@') ? ',email' : '')).or(ors.join(',')).order('order_date', { ascending: false }).limit(12);
-      if (r.error) r = await db().from('orders').select(cols).ilike('order_name', `%${safe}%`).order('order_date', { ascending: false }).limit(12);
+      const r = await searchOrders(t);
       if (!alive) return;
       setBusy(false);
-      if (r.error) { setErr(t.includes('@') ? 'Email search starts working after the next Shopify sync.' : r.error.message); setHits([]); return; }
+      if (r.error) { setErr(r.error); setHits([]); return; }
       setErr('');
-      setHits((r.data ?? []) as unknown as Hit[]);
+      setHits(r.hits);
     }, 300);
     return () => { alive = false; clearTimeout(timer); };
   }, [q]);
@@ -390,11 +378,11 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
       <div className="cd-tiles" role="tablist" aria-label="Call queues">
         {([
           ['todo', 'To call', 'Not called yet', 'blue', 'phone'],
-          ['review', 'Follow up', 'Under review, hold · not shipped', 'amber', 'refresh'],
-          ['today', 'Called today', `${todayStats.confirmed} confirmed · ${todayStats.cancelled} cancelled`, 'green', 'check'],
-          ['all', 'All orders', 'COD and prepaid · full details', 'grey', 'box'],
-          ['remarks', 'Remarks', 'Warehouse or support remark', 'rose', 'alert'],
-          ['log', 'Logged calls', 'Calls saved here · undo', 'violet', 'history'],
+          ['review', 'Follow up', 'Review or hold', 'amber', 'refresh'],
+          ['today', 'Called today', `${todayStats.confirmed} ok, ${todayStats.cancelled} cancelled`, 'green', 'check'],
+          ['all', 'All orders', 'COD and prepaid', 'grey', 'box'],
+          ['remarks', 'Remarks', 'To be solved', 'rose', 'alert'],
+          ['log', 'Logged calls', 'Can be undone', 'violet', 'history'],
         ] as [Queue, string, string, string, string][]).map(([q, label, sub, tone, icon]) => (
           <button key={q} role="tab" aria-selected={queue === q} className={`cd-tile cd-${tone}${queue === q ? ' on' : ''}`} onClick={() => setQueue(q)}>
             <span className="cd-ico"><Icon name={icon} size={18} /></span>
@@ -470,7 +458,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'order_name', label: 'Order ID', render: (r) => <span className="cd-order"><button className="cd-oid" onClick={() => setPanel(r.order_key)} title="Order details">{r.order_name}</button><CopyButton text={r.order_name} label="Copy order ID" /><VideoButton orderKey={r.order_key} name={r.order_name} /><span className={`cd-pay ${r.payment_type === 'COD' ? 'cod' : 'pre'}`}>{r.payment_type}</span></span> },
           { key: 'customer', label: 'Customer', render: (r) => (
             <span className="cd-cust">
-              <span className="cd-avatar" style={{ background: avatarColor(r.customer || r.order_name) }}>{initials(r.customer)}</span>
+              <span className={`cd-avatar ${avatarTone(r.customer || r.order_name)}`}>{initials(r.customer)}</span>
               <span className="cd-who">
                 <span className="cd-nameline">
                   <span className="cd-name">{r.customer || 'Unknown customer'}</span>
@@ -591,7 +579,7 @@ function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff |
       <section className="card call-dialog" role="dialog" aria-modal="true" aria-label={`Log call for ${row.order_name}`}>
         <header className="card-head">
           <div className="cd-dhead">
-            <span className="cd-avatar big" style={{ background: avatarColor(row.customer || row.order_name) }}>{initials(row.customer)}</span>
+            <span className={`cd-avatar big ${avatarTone(row.customer || row.order_name)}`}>{initials(row.customer)}</span>
             <div>
               <h2>{row.customer || 'Customer'}</h2>
               <div className="cd-meta">

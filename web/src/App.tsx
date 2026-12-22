@@ -7,6 +7,7 @@ import { loadConnection } from './config';
 import { DateRange, presets, type Range } from './components/DateRange';
 import { NO_FILTER, StatusFilter, type OrderFilter } from './components/StatusFilter';
 import { Icon } from './components/Icon';
+import { SideSearch } from './components/SideSearch';
 import { MyPassword } from './components/MyPassword';
 import { Login, NotConnected, SetNewPassword } from './pages/Login';
 import { defaultIcon, useBranding, type Brand } from './branding';
@@ -38,15 +39,17 @@ const conn = loadConnection();
 const LIVE_GAP = 120000; // live reloads: at most one every 2 minutes per open page
 if (conn) connect(conn);
 
-type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Settings'; section?: SettingsSection; title?: string };
+type Tint = 'lav' | 'blue' | 'yel' | 'grn' | 'pch' | 'pnk' | 'gry';
+/** nav: the heading it sits under in the side menu. tint: colour of the icon tile in the page header. */
+type Page = { id: string; label: string; icon: string; group: 'Reports' | 'Settings'; section?: SettingsSection; title?: string; nav?: string; tint?: Tint; sub?: string };
 
 const PAGES: Page[] = [
-  { id: 'processing', label: 'Order processing', icon: 'box', group: 'Reports' },
-  { id: 'calldesk', label: 'Make calls', icon: 'phone', group: 'Reports', title: 'Make calls' },
-  { id: 'calls', label: 'Call reports', icon: 'sheet', group: 'Reports', title: 'Call reports' },
-  { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns' },
-  { id: 'complaints', label: 'Complaints', icon: 'alert', group: 'Reports', title: 'Customer complaints' },
-  { id: 'customers', label: 'Customers', icon: 'users', group: 'Reports', title: 'Customers' },
+  { id: 'processing', label: 'Order processing', icon: 'box', group: 'Reports', nav: 'Orders', tint: 'lav', sub: 'What came in, what the warehouse has processed and what is still waiting.' },
+  { id: 'calldesk', label: 'Make calls', icon: 'phone', group: 'Reports', title: 'Make calls', nav: 'Calls', tint: 'blue', sub: 'Confirm orders by phone. Each call is saved here and added to the call sheet.' },
+  { id: 'calls', label: 'Call reports', icon: 'chart', group: 'Reports', title: 'Call reports', nav: 'Calls', tint: 'grn', sub: 'Calls made each day and what customers said.' },
+  { id: 'logistics', label: 'Returns', icon: 'truck', group: 'Reports', title: 'Returns', nav: 'Orders', tint: 'pch', sub: 'Returned orders by courier, tag and area.' },
+  { id: 'complaints', label: 'Complaints', icon: 'alert', group: 'Reports', title: 'Customer complaints', nav: 'Customers', tint: 'pnk', sub: 'What customers reported, by product and issue, until it is resolved.' },
+  { id: 'customers', label: 'Customers', icon: 'users', group: 'Reports', title: 'Customers', nav: 'Customers', tint: 'yel', sub: 'Repeat buyers, coupons and customers to watch.' },
   { id: 'sync', label: 'Data sync', icon: 'refresh', group: 'Settings', section: 'sync' },
   { id: 'shopify', label: 'Shopify', icon: 'bag', group: 'Settings', section: 'shopify' },
   { id: 'sheets', label: 'Google Sheets', icon: 'sheet', group: 'Settings', section: 'sheets' },
@@ -57,6 +60,9 @@ const PAGES: Page[] = [
   { id: 'branding', label: 'Branding', icon: 'brush', group: 'Settings', section: 'branding' },
   { id: 'connection', label: 'Team link', icon: 'link', group: 'Settings', section: 'connection' },
 ];
+
+const REPORTS = PAGES.filter((p) => p.group === 'Reports');
+const TAB_LABEL: Record<string, string> = { processing: 'Orders', calldesk: 'Calls' };
 
 function pageFromHash(): Page {
   const id = location.hash.replace(/^#\/?/, '').replace(/^settings$/, 'sync');
@@ -144,10 +150,9 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
   const [sideHidden, setSideHidden] = useState(() => localStorage.getItem('dashboard.sideHidden') === '1');
   const toggleSide = () => setSideHidden((v) => { localStorage.setItem('dashboard.sideHidden', v ? '0' : '1'); return !v; });
   const [theme, setTheme] = useTheme();
-  const [lastReport, setLastReport] = useState(pageFromHash().group === 'Reports' ? pageFromHash().id : 'processing');
-
+  
   useEffect(() => {
-    const on = () => { const p = pageFromHash(); setPage(p); setMenuOpen(false); if (p.group === 'Reports') setLastReport(p.id); };
+    const on = () => { const p = pageFromHash(); setPage(p); setMenuOpen(false); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -274,14 +279,12 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
   return (
     <div className={['layout', menuOpen ? 'menu-open' : '', sideHidden ? 'side-hidden' : ''].join(' ').trim()}>
-      <aside className={inSettings ? 'sidebar settings-mode' : 'sidebar'}>
-        {inSettings || sideHidden ? (
+      <aside className="sidebar">
+        {sideHidden ? (
           <div className="rail">
-            <img className="rail-logo" src={brand.logo || defaultIcon()} alt="" width={28} height={28} />
-            <button className="side-toggle" onClick={toggleSide} title={sideHidden ? 'Show sidebar' : 'Hide sidebar'} aria-label={sideHidden ? 'Show sidebar' : 'Hide sidebar'}>
-              <Icon name={sideHidden ? 'sidebarOpen' : 'sidebarClose'} size={18} />
-            </button>
-            {PAGES.filter((p) => p.group === 'Reports').map((p) => (
+            <img className="rail-logo" src={brand.logo || defaultIcon()} alt="" width={32} height={32} />
+            <button className="side-toggle" onClick={toggleSide} title="Show sidebar" aria-label="Show sidebar"><Icon name="sidebarOpen" size={18} /></button>
+            {REPORTS.map((p) => (
               <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} title={p.label} aria-label={p.label}><Icon name={p.icon} size={18} /></a>
             ))}
             <span className="rail-gap" />
@@ -289,68 +292,49 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
           </div>
         ) : null}
         <div className="side-main">
-          {inSettings ? (
-            <a className="side-back" href={`#/${lastReport}`}><span className="back-chev"><Icon name="chevron" size={15} /></span>Settings</a>
-          ) : (
-            <div className="brand">
-              <img src={brand.logo || defaultIcon()} alt="" width={30} height={30} />
-              <div className="brand-text">
-                <div className="brand-name">{brand.name}</div>
-                {brand.subtitle ? <div className="brand-sub">{brand.subtitle}</div> : null}
-              </div>
-              <button className="side-toggle" onClick={toggleSide} title="Hide sidebar" aria-label="Hide sidebar">
-                <Icon name="sidebarClose" size={18} />
-              </button>
+          <div className="brand">
+            <img src={brand.logo || defaultIcon()} alt="" width={32} height={32} />
+            <div className="brand-text">
+              <div className="brand-name">{brand.name}</div>
+              {brand.subtitle ? <div className="brand-sub">{brand.subtitle}</div> : null}
             </div>
-          )}
-          <div className="sync-line">
-            <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
-            <span>{syncText}</span>
-            <span className="sync-online">{online ? 'Online' : 'Offline'}</span>
+            <button className="side-toggle" onClick={toggleSide} title="Hide sidebar" aria-label="Hide sidebar"><Icon name="sidebarClose" size={18} /></button>
           </div>
+          <SideSearch onPick={() => setMenuOpen(false)} />
           <nav>
-            {inSettings ? (
-              PAGES.filter((p) => p.group === 'Settings').map((p) => (
-                <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
-                  <Icon name={p.icon} size={17} />
-                  {p.label}
-                  {p.id === 'users' && pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
-                </a>
-              ))
-            ) : (
-              <>
-                <div className="nav-title">Reports</div>
-                {PAGES.filter((p) => p.group === 'Reports').map((p) => (
+            {['Orders', 'Calls', 'Customers'].map((g) => (
+              <div key={g} className="nav-group">
+                <div className="nav-title">{g}</div>
+                {REPORTS.filter((p) => p.nav === g).map((p) => (
                   <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
                     <Icon name={p.icon} size={17} />
                     {p.label}
                   </a>
                 ))}
-              </>
-            )}
+              </div>
+            ))}
+            {isAdmin ? (
+              <div className="nav-group">
+                <div className="nav-title">Admin</div>
+                <a href="#/sync" className={inSettings ? 'on' : ''} aria-current={inSettings ? 'page' : undefined}>
+                  <Icon name="gear" size={17} />
+                  Settings
+                  {pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
+                </a>
+              </div>
+            ) : null}
           </nav>
           <div className="sidebar-foot">
-            {isAdmin && !inSettings ? (
-              <a className="side-settings" href="#/sync">
-                <Icon name="gear" size={17} />
-                Settings
-                {pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
-              </a>
-            ) : null}
+            <div className={`sync-card sync-${syncTone}`} title={lastSync ? `Last sync ${new Date(lastSync).toLocaleString('en-IN')}` : undefined}>
+              <b><span className={`sdot sdot-${syncTone}`} aria-hidden="true" />{syncText}</b>
+              <span>{!online ? 'Numbers update when you are back online' : lastSync ? `${live ? 'Live, updated' : 'Updated'} ${fmtWhen(lastSync)}` : 'Waiting for the first sync'}</span>
+            </div>
             <div className="foot-row">
               <span className="avatar" aria-hidden="true">{(name.trim()[0] || '?').toUpperCase()}</span>
               <div className="who">
                 <div className="who-name" title={session.user.email ?? ''}>{name}</div>
                 <div className="who-role">{me?.role === 'admin' ? 'Admin' : me?.role === 'cs' ? 'Customer support' : me?.role ?? ''}</div>
               </div>
-              <button
-                className="icon-btn theme-quick"
-                aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
-                title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
-                onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
-              >
-                <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={16} />
-              </button>
               <button className="icon-btn" title="Change my password" aria-label="Change my password" onClick={() => setPwOpen((v) => !v)}>
                 <Icon name="key" size={16} />
               </button>
@@ -367,25 +351,43 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
       <div className="content">
         <header className="topbar">
-          <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
-            <Icon name="menu" />
-          </button>
+          <span className={`page-ic tint-${isReport ? page.tint : 'gry'}`} aria-hidden="true"><Icon name={isReport ? page.icon : 'gear'} size={22} /></span>
           <div className="page-title">
-            <h1><span className="title-icon"><Icon name={page.icon} size={20} /></span>{page.title ?? page.label}</h1>
+            <h1>{isReport ? page.title ?? page.label : 'Settings'}</h1>
+            <p>{isReport ? page.sub : 'Changes apply to everyone on the team. Only admins see this page.'}</p>
           </div>
           <div className="top-right">
+            <span className="stat-chip">
+              <span className={`sq sync-${syncTone}`}><Icon name="refresh" size={15} /></span>
+              <span><small>{syncText}</small><b>{lastSync ? fmtWhen(lastSync) : 'Not yet'}</b></span>
+            </span>
+            <button
+              className="icon-btn theme-quick"
+              aria-label={isDarkNow(theme) ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDarkNow(theme) ? 'Light mode' : 'Dark mode'}
+              onClick={() => setTheme(isDarkNow(theme) ? 'light' : 'dark')}
+            >
+              <Icon name={isDarkNow(theme) ? 'sun' : 'moon'} size={18} />
+            </button>
             {isReport ? (
-              <button className="ghost refresh-btn" onClick={() => load()} disabled={loading} title="Load the latest numbers">
-                <span className={loading ? 'spin' : ''}><Icon name="refresh" size={15} /></span>
-                {loading ? 'Updating…' : 'Refresh'}
+              <button className="primary refresh-btn" onClick={() => load()} disabled={loading} title="Load the latest numbers">
+                <span className={loading ? 'spin' : ''}><Icon name="refresh" size={16} /></span>
+                <span className="refresh-t">{loading ? 'Updating…' : 'Refresh'}</span>
               </button>
             ) : null}
-            <span className={`pill pill-${syncTone}`} title={lastSync ? `Last sync ${new Date(lastSync).toLocaleString('en-IN')}` : undefined}>
-              <span className={`sdot sdot-${syncTone}`} aria-hidden="true" />
-              {!online ? 'Offline' : `${live ? 'Live · ' : ''}Synced ${fmtWhen(lastSync)}`}
-            </span>
           </div>
         </header>
+        {inSettings ? (
+          <nav className="page-tabs" aria-label="Settings">
+            {PAGES.filter((p) => p.group === 'Settings').map((p) => (
+              <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}>
+                <Icon name={p.icon} size={15} />
+                {p.label}
+                {p.id === 'users' && pwRequests ? <span className="nav-badge" title="Password reset requests">{pwRequests}</span> : null}
+              </a>
+            ))}
+          </nav>
+        ) : null}
 
         {isReport ? (
           <div className="filterbar">
@@ -421,6 +423,13 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
         <OrderPopHost />
         <VideoPopHost />
       </div>
+      {/* phone: the pages used most, one tap away; More opens the full menu */}
+      <nav className="mobile-tabs" aria-label="Pages">
+        {REPORTS.filter((p) => p.id !== 'calls' && p.id !== 'customers').map((p) => (
+          <a key={p.id} href={`#/${p.id}`} className={page.id === p.id ? 'on' : ''} aria-current={page.id === p.id ? 'page' : undefined}><Icon name={p.icon} size={20} />{TAB_LABEL[p.id] ?? p.label}</a>
+        ))}
+        <button type="button" className={menuOpen || page.id === 'calls' || page.id === 'customers' || !isReport ? 'on' : ''} onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}><Icon name="menu" size={20} />More</button>
+      </nav>
     </div>
   );
 }

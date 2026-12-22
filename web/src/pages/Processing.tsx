@@ -282,9 +282,11 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
             <KpiGroup
               layout="strip"
               title="Net orders"
+              icon="check"
+              hero
               bar
               items={[
-                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet), note: gap > 0 ? `${gap.toLocaleString('en-IN')} fewer than All orders (cancelled + under review)` : 'No cancelled / under review' },
+                { label: 'Net orders', value: net, onClick: show('Net orders (cancelled and under review left out)', isNet), note: gap > 0 ? `${gap.toLocaleString('en-IN')} fewer than All orders (cancelled + under review)` : 'None cancelled or under review' },
                 { label: 'COD', value: k.net_cod, onClick: show('Net COD orders (cancelled and under review left out)', (o) => o.payment_type === 'COD' && isNet(o)), tone: 'cod', note: pct(k.net_cod, net) },
                 { label: 'Prepaid', value: k.net_prepaid ?? 0, onClick: show('Net prepaid orders (cancelled and under review left out)', (o) => o.payment_type !== 'COD' && isNet(o)), tone: 'prepaid', note: pct(k.net_prepaid ?? 0, net) },
               ]}
@@ -294,6 +296,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         <KpiGroup
           layout="strip"
           title="All orders"
+          icon="box"
           bar
           items={[
             { label: 'Order count', value: k.orders, onClick: show('All orders', () => true), note: `${pct(k.cod, k.orders)} COD · ${pct(k.prepaid, k.orders)} prepaid` },
@@ -305,6 +308,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
         <KpiGroup
           layout="strip"
           title="Prepaid"
+          icon="card"
           tone="prepaid"
           bar
           items={[
@@ -317,6 +321,7 @@ function ProcessingView({ data, filter }: { data: DashboardData; filter: OrderFi
           layout="strip"
           splitTitle="Not processed:"
           title="COD"
+          icon="cash"
           tone="cod"
           bar
           items={[

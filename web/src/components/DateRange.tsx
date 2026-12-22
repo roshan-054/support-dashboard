@@ -122,7 +122,7 @@ export function DateRange({ value, onChange, children, compact }: { value: Range
       <div className="cal-wrap" ref={box}>
         <button className={open ? 'cal-trigger open' : 'cal-trigger'} onClick={toggle} aria-expanded={open} aria-haspopup="dialog">
           <Icon name="calendar" size={16} />
-          {fmtDate(value.from)} – {fmtDate(value.to)}
+          {value.from.slice(0, 4) === value.to.slice(0, 4) ? fmtDate(value.from).replace(/ \d{4}$/, '') : fmtDate(value.from)} – {fmtDate(value.to)}
         </button>
         {open ? (
           <div className="cal-pop" role="dialog" aria-label="Pick start and end date">
