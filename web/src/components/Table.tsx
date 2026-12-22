@@ -228,6 +228,9 @@ export function DataTable<T extends Record<string, unknown>>(props: {
               visible.map((r, i) => {
                 const first = cols[0].key;
                 const sameAsPrev = props.groupFirst && i > 0 && visible[i - 1][first] === r[first];
+                // one tall first cell per group; its text stays in view while the group scrolls by
+                let span = 1;
+                if (props.groupFirst && !sameAsPrev) while (i + span < visible.length && visible[i + span][first] === r[first]) span++;
                 return (
                   <tr
                     key={i}
@@ -240,21 +243,23 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                   >
                     {cols.map((c, ci) => {
                       const v = r[c.key];
-                      const hidden = ci === 0 && sameAsPrev;
+                      if (ci === 0 && sameAsPrev) return null;
+                      const group = ci === 0 && !!props.groupFirst;
                       const style = {
                         ...(c.heat ? { ['--heat' as string]: `${Math.round(((Number(v) || 0) / max[c.key]) * 100)}%` } : {}),
                         ...(c.width ? { maxWidth: c.width } : {}),
                       } as React.CSSProperties;
-                      const sel = !hidden && props.selected?.(r, c.key);
+                      const sel = props.selected?.(r, c.key);
                       return (
                         <td
                           key={c.key}
-                          className={[c.num ? 'num' : '', c.fit ? 'fit' : '', c.pin ? 'pin' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
+                          rowSpan={group ? span : undefined}
+                          className={[group ? 'group-cell' : '', c.num ? 'num' : '', c.fit ? 'fit' : '', c.pin ? 'pin' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
                           onClick={clickable ? () => props.onCellClick!(r, c.key) : undefined}
                           style={style}
                           title={c.heat ? `${c.label}: ${fmtNum(Number(v))}` : typeof v === 'string' && v.length > 30 ? v : undefined}
                         >
-                          {hidden ? <span className="same-date">{c.render ? c.render(r) : (v as ReactNode)}</span> : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
+                          {group ? <span className="group-label">{c.render ? c.render(r) : (v as ReactNode)}</span> : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
                         </td>
                       );
                     })}
