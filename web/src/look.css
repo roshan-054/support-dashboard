@@ -285,12 +285,17 @@ tr.has-remark td:first-child { box-shadow: inset 3px 0 0 var(--yel-5); }
 td:has(> .cp-st) { max-width: none; }
 
 /* Order ID cells: ID, copy, then tags and icons, each in its own slot so they line up down the list */
-td .cd-order { display: inline-grid; grid-template-columns: minmax(82px, max-content) 22px minmax(46px, max-content) 22px; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+td .cd-order { display: inline-grid; grid-template-columns: minmax(82px, max-content) 22px 22px minmax(46px, max-content); align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 td .cd-order > * { grid-row: 1; justify-self: start; }
 td .cd-order > .cd-oid { grid-column: 1; }
 td .cd-order > .copy-btn { grid-column: 2; margin-left: 0; opacity: .5; }
-td .cd-order > .cf-icon, td .cd-order > .cd-pay { grid-column: 3; margin-left: 0; }
-td .cd-order > .vid-btn { grid-column: 4; }
+td .cd-order > .vid-btn { grid-column: 3; }
+td .cd-order > .cf-icon { grid-column: 4; margin-left: 0; }
+/* Make calls: every row has a COD/Prepaid tag, so it comes first and the video after it */
+td .cd-order:has(> .cd-pay) { grid-template-columns: minmax(82px, max-content) 22px minmax(52px, max-content) 22px; }
+td .cd-order > .cd-pay { grid-column: 3; }
+td .cd-order:has(> .cd-pay) > .vid-btn { grid-column: 4; }
+td .cd-order.id-only { grid-template-columns: minmax(82px, max-content) 22px; }
 td .cd-order:not(:has(> .copy-btn)) { grid-template-columns: minmax(82px, max-content) 22px; }
 td .cd-order:not(:has(> .copy-btn)) > .vid-btn { grid-column: 2; }
 
