@@ -336,3 +336,10 @@ td:has(> .cp-cat) { white-space: normal; }
 .dr-compact .cal-wrap { margin: 0; width: auto; }
 @media (min-width: 901px) { .dr-compact .cal-pop { left: 0; right: auto; } }
 .table-wrap:has(.cp-full) { max-height: max(440px, 70vh); } /* taller rows, so a taller list */
+
+/* Row buttons (Solved, Log call) stay at the right edge while the table scrolls sideways under them */
+th.pin, td.pin { position: sticky; right: 0; }
+th.pin::before, td.pin::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 1px; background: var(--grid-strong); }
+th.pin { z-index: 2; }
+td.pin { z-index: 1; background: var(--surface); }
+@media (max-width: 700px) { td.pin { padding-left: 8px; padding-right: 8px; } td.pin .cd-acts { flex-direction: column; align-items: stretch; gap: 4px; } }

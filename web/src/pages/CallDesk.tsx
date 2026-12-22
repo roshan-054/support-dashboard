@@ -341,6 +341,12 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
   const logByCaller = countBy(loggedShown.filter((e) => !e.undone_at), (e) => e.call_done_by || '—');
   const undoneOnDay = loggedOnDay.length - liveOnDay.length;
 
+  // Remarks list: the remarks come before these, so they stay in view next to the Solved button
+  const whCols = [
+    { key: 'wh' as const, label: 'Warehouse', render: (r: Row) => (r.wh_processed ? <span className="tag tag-good" title={[r.wh_status, r.processed_date ? fmtDate(r.processed_date) : ''].filter(Boolean).join(' · ')}>✓ Processed{r.processed_date ? ` · ${fmtDate(r.processed_date)}` : ''}</span> : <span className="tag tag-none">{r.wh || 'Not processed'}</span>), csv: (r: Row) => (r.wh_processed ? `Processed${r.processed_date ? ' ' + fmtDate(r.processed_date) : ''}` : r.wh || 'Not processed') },
+    { key: 'courier' as const, label: 'Courier', render: (r: Row) => (r.logistic_partner ? <span>{r.logistic_partner}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.logistic_partner || '' },
+  ];
+
   async function undo(e: CallEntry) {
     setUndoing(e.id);
     const { data: u, error } = await db().rpc('undo_call', { p_id: e.id });
@@ -477,10 +483,7 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
           { key: 'status', label: 'Confirmation status', render: (r) => <Tag value={r.status || null} />, csv: (r) => csText(r.status) },
           { key: 'attempts', label: 'Attempts', render: (r) => <Dots n={Number(r.attempts.match(/\d/)?.[0] ?? 0)} />, csv: (r) => r.attempts },
           { key: 'last', label: 'Last call', render: (r) => r.last || '—' },
-          ...(queue === 'all' || queue === 'remarks' ? [
-            { key: 'wh' as const, label: 'Warehouse', render: (r: Row) => (r.wh_processed ? <span className="tag tag-good" title={[r.wh_status, r.processed_date ? fmtDate(r.processed_date) : ''].filter(Boolean).join(' · ')}>✓ Processed{r.processed_date ? ` · ${fmtDate(r.processed_date)}` : ''}</span> : <span className="tag tag-none">{r.wh || 'Not processed'}</span>), csv: (r: Row) => (r.wh_processed ? `Processed${r.processed_date ? ' ' + fmtDate(r.processed_date) : ''}` : r.wh || 'Not processed') },
-            { key: 'courier' as const, label: 'Courier', render: (r: Row) => (r.logistic_partner ? <span>{r.logistic_partner}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.logistic_partner || '' },
-          ] : []),
+          ...(queue === 'all' ? whCols : []),
           ...(queue === 'remarks' ? [
             { key: 'wh_remark' as const, label: 'Warehouse remark', render: (r: Row) => ((r.wh_remark ?? '').trim() ? <span className="cd-remark wh" title={r.wh_remark!}>{r.wh_remark}</span> : <span style={{ color: 'var(--text-3)' }}>—</span>), csv: (r: Row) => r.wh_remark ?? '' },
           ] : []),
@@ -490,8 +493,9 @@ export function CallDesk({ data, me }: { data: DashboardData; me: Staff | null }
               {r.status && r.status !== AISENSY_CONFIRMED && !/^prepaid confirmed$/i.test(r.status) || r.last ? <button className="icon-btn cd-redit" onClick={() => setEditRemark(r)} aria-label="Edit remark" title="Edit remark"><Icon name="edit" size={12} /></button> : null}
             </span>
           ), csv: (r) => r.remark },
+          ...(queue === 'remarks' ? whCols : []),
           { key: 'entry', label: 'Sheet', sum: false, render: (r) => (r.entry ? (r.entry.sheet_row ? <span className="tag tag-good" title={`Row ${r.entry.sheet_row}`}>✓ In sheet</span> : <span className="tag tag-warn" title={`Saved ${fmtWhen(r.entry.created_at)}`}>Adding…</span>) : ''), csv: (r) => (r.entry ? (r.entry.sheet_row ? 'In sheet' : 'Pending') : '') },
-          { key: 'order_key', label: '', sum: false, sortable: false, render: (r) => (
+          { key: 'order_key', label: '', sum: false, sortable: false, pin: true, render: (r) => (
             <span className="cd-acts">
               {queue === 'remarks' ? (isSolved(r)
                 ? <button className="cd-undo" onClick={() => markSolved(r, false)} title={`Solved ${fmtWhen(solved.get(r.order_key)!.solved_at)}${solved.get(r.order_key)!.solved_by_name ? ' by ' + solved.get(r.order_key)!.solved_by_name : ''}`}><Icon name="undo" size={12} /> Undo solved</button>

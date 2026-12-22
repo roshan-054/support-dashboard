@@ -13,6 +13,7 @@ export type Col<T> = {
   sum?: false;              // leave out of the totals row
   remark?: boolean;         // show the text as a highlighted note
   fit?: boolean;            // only as wide as its content; the other columns share the spare width
+  pin?: boolean;            // stays at the right edge while the table scrolls sideways (row buttons)
   sortValue?: (row: T) => unknown; // what a header click sorts by (default: the cell's value)
   sortable?: false;         // no sorting on this column
 };
@@ -198,7 +199,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                 return (
                   <th
                     key={c.key}
-                    className={[c.num ? 'num' : '', c.fit ? 'fit' : '', canSort ? 'sortable' : '', on ? 'sorted' : ''].join(' ').trim() || undefined}
+                    className={[c.num ? 'num' : '', c.fit ? 'fit' : '', c.pin ? 'pin' : '', canSort ? 'sortable' : '', on ? 'sorted' : ''].join(' ').trim() || undefined}
                     style={c.width ? { width: c.width } : undefined}
                     aria-sort={on === 1 ? 'ascending' : on === -1 ? 'descending' : undefined}
                   >
@@ -242,7 +243,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                       return (
                         <td
                           key={c.key}
-                          className={[c.num ? 'num' : '', c.fit ? 'fit' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
+                          className={[c.num ? 'num' : '', c.fit ? 'fit' : '', c.pin ? 'pin' : '', c.heat ? `heat heat-${c.heat}` : '', sel ? 'sel' : ''].join(' ').trim() || undefined}
                           onClick={clickable ? () => props.onCellClick!(r, c.key) : undefined}
                           style={style}
                           title={c.heat ? `${c.label}: ${fmtNum(Number(v))}` : typeof v === 'string' && v.length > 30 ? v : undefined}
