@@ -159,7 +159,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
   }, [byDate, visible.length]);
 
   const table = (
-    <section className={full ? 'card card-full' : 'card'} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? props.title : undefined}>
+    <section className={full ? (cols.length <= 6 && !props.startFull ? 'card card-full card-fit' : 'card card-full') : 'card'} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? props.title : undefined}>
       <header className="card-head">
         <div>
           <h2>{props.title}</h2>
@@ -193,7 +193,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
         {props.chips && props.chipsBelow ? <div className="table-chips table-chips-row">{props.chips}</div> : null}
       </header>
       <div className="table-wrap" ref={wrapRef}>
-        <table>
+        <table className={byDate ? (props.groupFirst ? 'by-date date-groups' : 'by-date') : undefined}>
           <thead>
             <tr>
               {cols.map((c) => {
@@ -251,7 +251,7 @@ export function DataTable<T extends Record<string, unknown>>(props: {
                           style={style}
                           title={c.heat ? `${c.label}: ${fmtNum(Number(v))}` : typeof v === 'string' && v.length > 30 ? v : undefined}
                         >
-                          {hidden ? '' : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
+                          {hidden ? <span className="same-date">{c.render ? c.render(r) : (v as ReactNode)}</span> : c.render ? c.render(r) : c.num ? fmtNum(Number(v)) : c.remark ? (v ? <span className="remark">{v as ReactNode}</span> : '') : (v as ReactNode) ?? ''}
                         </td>
                       );
                     })}

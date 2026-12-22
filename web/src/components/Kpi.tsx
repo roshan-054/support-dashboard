@@ -19,11 +19,11 @@ function Sparkbars({ series }: { series: number[] }) {
   );
 }
 
-export function Kpi(props: { label: string; value: number; display?: string; tone?: Tone; note?: string; series?: number[]; title?: string }) {
+export function Kpi(props: { label: string; value: number; display?: string; tone?: Tone; note?: string; series?: number[]; title?: string; onClick?: () => void }) {
   const { label, value, tone = 'neutral', note, series } = props;
   return (
-    <div className={`kpi kpi-${tone}`} title={props.title}>
-      <div className="kpi-label">{label}</div>
+    <div className={`kpi kpi-${tone}${props.onClick ? ' kpi-click' : ''}`} title={props.title} {...(props.onClick ? clickProps({ label, value, onClick: props.onClick }) : {})}>
+      <div className="kpi-label">{label}{props.onClick ? <Icon name="chevron" size={14} /> : null}</div>
       <div className="kpi-main">
         <div className="kpi-value">{props.display ?? fmtNum(value)}</div>
         {series ? <Sparkbars series={series} /> : null}
