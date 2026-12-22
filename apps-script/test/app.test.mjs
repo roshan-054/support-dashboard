@@ -9,6 +9,12 @@ const { toIsoDate, toNumber, buildRows, SOURCES, mapOrder, pendingMigrations, sh
 const TZ = 'Asia/Kolkata';
 const today = new Date('2026-12-10T10:00:00Z');
 
+/** Google's property stores: one shared by the script, one per Google account. */
+function propsService(shared, own) {
+  const on = (o) => ({ getProperty: (k) => o[k] ?? null, setProperty: (k, v) => { o[k] = v; }, deleteProperty: (k) => { delete o[k]; } });
+  return { getScriptProperties: () => on(shared), getUserProperties: () => on(own) };
+}
+
 test('dates in the formats the sheets use', () => {
   const cases = {
     '9-Dec-2026': '2026-12-09', '27-Nov-2025': '2025-11-27', '2-Jan-26': '2026-01-02',
@@ -203,7 +209,7 @@ test('Google limit used up by other scripts of the account: our own budget shrin
   class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
   const c = vm.createContext({
     Intl, Date: FakeDate, Object, String, Number, JSON, Math, isFinite, isNaN, Array,
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, deleteProperty: (k) => { delete store[k]; } }) },
+    PropertiesService: propsService(store, store),
     UrlFetchApp: { fetch: () => { if (blocked) throw new Error('Service invoked too many times for one day: urlfetch.'); return {}; } },
   });
   vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), c);
@@ -229,7 +235,7 @@ test('Shopify sync handed to Supabase: used only while it is really running ther
   const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
   const c = vm.createContext({
     Intl, Date: FakeDate, Object, String, Number, JSON, Math, isFinite, isNaN, Array, console: { warn() {}, error() {} },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, deleteProperty: (k) => { delete store[k]; } }) },
+    PropertiesService: propsService(store, store),
     Utilities: { base64Encode: (x) => x, computeDigest: (a, t) => 'h' + t.length + t.slice(-60), DigestAlgorithm: { MD5: 1 } },
     UrlFetchApp: { fetch: (url, o) => {
       calls.push(url.split('/').pop());
@@ -260,4 +266,65 @@ test('Shopify sync handed to Supabase: used only while it is really running ther
   store.SHOPIFY_ACCESS_TOKEN = 'new';
   assert.equal(app.shopifyInDb(), false); // a new token is handed over at once
   assert.equal(db.token, 'new');
+});
+
+test('two Google accounts: one syncs, the other stands by and takes over at the limit', () => {
+  const shared = { CALLS_SHEET_ID: 'c', WAREHOUSE_SHEET_ID: 'w', SUPABASE_SECRET_KEY: 'sb_secret_x', SUPABASE_PUBLISHABLE_KEY: 'p', SYNC_EVERY_MIN: '1', LAST_MIGRATION_CHECK: '9' };
+  let now = Date.UTC(2026, 11, 22, 18), ids = 0;
+  class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  function account() {
+    const a = { own: {}, blocked: false, canOpen: true, fetches: 0, timers: 0 };
+    const made = { timeBased: () => made, everyMinutes: () => made, everyHours: () => made, forSpreadsheet: () => made, onChange: () => made, create: () => { a.timers++; } };
+    const c = vm.createContext({
+      Intl, Date: FakeDate, Object, String, Number, JSON, Math, isFinite, isNaN, Array, console: { log() {}, warn() {}, error() {} },
+      PropertiesService: propsService(shared, a.own),
+      CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) },
+      LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+      ScriptApp: { getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => made, getService: () => ({ getUrl: () => '' }) },
+      SpreadsheetApp: { openById: () => { if (!a.canOpen) throw new Error('no permission'); return { getName: () => 'x', getSheetByName: () => null, getSheets: () => [] }; } },
+      Utilities: { getUuid: () => 'id' + (++ids), sleep() {}, base64EncodeWebSafe: () => 'x', Charset: {} },
+      UrlFetchApp: { fetch: () => {
+        a.fetches++;
+        if (a.blocked) throw new Error('Service invoked too many times for one day: urlfetch.');
+        return { getResponseCode: () => 200, getContentText: () => '[]' };
+      } },
+    });
+    vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), c);
+    a.tick = () => { a.fetches = 0; return c.DashboardApp({ projectRef: 'x', accessToken: 't', fetchRepoFile: () => '[]' }).tick(); };
+    return a;
+  }
+  const lead = () => shared.SYNC_LEAD && JSON.parse(shared.SYNC_LEAD).id;
+  const first = account(), second = account();
+  first.blocked = true;
+  first.tick();
+  assert.equal(lead(), undefined); // at the limit: it gives the sync up
+  second.canOpen = false;
+  assert.throws(() => second.tick(), /cannot open the call sheet/);
+  assert.equal(second.timers, 0);
+  second.canOpen = true;
+  assert.equal(typeof second.tick(), 'object'); // the first account's pause does not hold the second one back
+  assert.equal(second.timers, 3); // its own timer, and one per main sheet
+  assert.equal(lead(), second.own.RUNNER_ID);
+  assert.ok(Number(shared.LAST_MIGRATION_CHECK) === now); // database updates right away
+  // the first account's limit lifts: it keeps standing by and makes no web request
+  first.blocked = false;
+  for (let i = 0; i < 60; i++) {
+    now += 60000;
+    second.tick();
+    assert.match(first.tick(), /standing by/);
+    assert.equal(first.fetches, 0);
+  }
+  assert.equal(second.timers, 3);
+  // the second one reaches its limit: the first takes over on its next run
+  second.blocked = true;
+  now += 6 * 60000;
+  second.tick();
+  now += 60000;
+  assert.equal(typeof first.tick(), 'object');
+  assert.equal(lead(), first.own.RUNNER_ID);
+  assert.match(second.tick(), /standing by/);
+  // the first one's timer stops altogether: the second takes over after 15 minutes
+  second.blocked = false;
+  now += 31 * 60000;
+  assert.equal(typeof second.tick(), 'object');
 });

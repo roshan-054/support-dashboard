@@ -396,6 +396,8 @@ function mask(s) {
 
 var DashboardApp = function (config) {
   var props = PropertiesService.getScriptProperties();
+  // Google's limits are per Google account, and more than one account may run this script: each keeps its own count.
+  var mine = PropertiesService.getUserProperties();
   var ref = String(config.projectRef || '').trim();
   var supabaseUrl = 'https://' + ref + '.supabase.co';
 
@@ -414,12 +416,12 @@ var DashboardApp = function (config) {
     try {
       return UrlFetchApp.fetch(url, options);
     } catch (e) {
-      if (/too many times|Bandwidth quota|quota/i.test(String(e && e.message))) { props.setProperty('QUOTA_HIT_AT', String(Date.now())); learnBudget(); }
+      if (/too many times|Bandwidth quota|quota/i.test(String(e && e.message))) { mine.setProperty('QUOTA_HIT_AT', String(Date.now())); learnBudget(); }
       throw e;
     }
   }
   function usageBuckets() {
-    try { return JSON.parse(props.getProperty('FETCH_USE') || '{}'); } catch (e) { return {}; }
+    try { return JSON.parse(mine.getProperty('FETCH_USE') || '{}'); } catch (e) { return {}; }
   }
   function usage24() {
     var b = usageBuckets(), h = Math.floor(Date.now() / 3600000), n = fetchCount;
@@ -432,17 +434,17 @@ var DashboardApp = function (config) {
     Object.keys(b).forEach(function (k) { if (h - Number(k) < 24) keep[k] = b[k]; });
     keep[h] = (Number(keep[h]) || 0) + fetchCount;
     fetchCount = 0;
-    try { props.setProperty('FETCH_USE', JSON.stringify(keep)); } catch (e) { /* ignore */ }
+    try { mine.setProperty('FETCH_USE', JSON.stringify(keep)); } catch (e) { /* ignore */ }
   }
   // Google counts the limit per Google account, so other scripts of the same account use it too. When it is hit while
   // our own count is lower, only about that many requests are ours: stay under 85% of it for the next 7 days.
   function learnBudget() {
     var old = learnedBudget();
     if (old && Date.now() - old.at < 24 * 3600000) return; // one lesson a day: retries while blocked say nothing new
-    props.setProperty('FETCH_LEARNED', JSON.stringify({ at: Date.now(), n: Math.max(5000, Math.round(usage24() * 0.85)) }));
+    mine.setProperty('FETCH_LEARNED', JSON.stringify({ at: Date.now(), n: Math.max(5000, Math.round(usage24() * 0.85)) }));
   }
   function learnedBudget() {
-    try { return JSON.parse(props.getProperty('FETCH_LEARNED') || 'null'); } catch (e) { return null; }
+    try { return JSON.parse(mine.getProperty('FETCH_LEARNED') || 'null'); } catch (e) { return null; }
   }
   function fetchBudget() {
     var max = Number(props.getProperty('FETCH_BUDGET') || 18000), l = learnedBudget(); // under the 20,000 limit
@@ -1535,25 +1537,65 @@ var DashboardApp = function (config) {
   // (the sheets get an "on change" trigger that calls tick). Edits that arrive while a sync is
   // running are queued and picked up by the same run.
   var TRIGGERS_VERSION = '3';
+  function triggersMark() { return [TRIGGERS_VERSION, props.getProperty('TRIGGERS_REV') || '', syncEvery()].join(':'); }
+
+  // Google's daily web-request limit is per Google account. A second account with access to this script and the sheets
+  // can run syncNow once: it gets its own timer, and from then on one account syncs while the other stands by. The one
+  // standing by takes over when the other hits its limit or stops, so nothing ever syncs twice.
+  function myRunnerId() {
+    var id = mine.getProperty('RUNNER_ID');
+    if (!id) { id = Utilities.getUuid(); mine.setProperty('RUNNER_ID', id); }
+    return id;
+  }
+  function syncLead() {
+    try { return JSON.parse(props.getProperty('SYNC_LEAD') || 'null'); } catch (e) { return null; }
+  }
+  function otherAccountSyncs() {
+    var lead = syncLead();
+    return !!lead && lead.id !== myRunnerId() && Date.now() - lead.at < Math.max(15, 2 * syncEvery() + 5) * 60000;
+  }
+  /** Before an account gets its timer: can it open both main sheets? */
+  function checkSheetAccess() {
+    [['CALLS_SHEET_ID', 'call sheet'], ['WAREHOUSE_SHEET_ID', 'warehouse sheet']].forEach(function (x) {
+      var id = props.getProperty(x[0]);
+      if (!id) return;
+      try { SpreadsheetApp.openById(id).getName(); } catch (e) {
+        throw new Error('This Google account cannot open the ' + x[1] + '. Share the sheet with it as Editor, then run syncNow again. (' + e.message + ')');
+      }
+    });
+  }
 
   function tick() {
+    if (mine.getProperty('TRIGGERS_MARK') !== triggersMark()) {
+      checkSheetAccess();
+      installTriggers();
+      console.log('This Google account now has its own sync timer.');
+    }
+    if (otherAccountSyncs()) {
+      console.log('Standing by: another Google account is running the sync.');
+      return 'standing by (another Google account runs the sync)';
+    }
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(1000)) { props.setProperty('SYNC_PENDING', '1'); return 'queued (a sync is running)'; }
-    var out = {}, started = Date.now();
+    var out = {}, started = Date.now(), hitBefore = mine.getProperty('QUOTA_HIT_AT');
     try {
+      if (otherAccountSyncs()) return 'standing by (another Google account runs the sync)'; // it started while we waited
       // a limit hit before this code was loaded
-      var hit = Number(props.getProperty('QUOTA_HIT_AT') || 0);
+      var hit = Number(mine.getProperty('QUOTA_HIT_AT') || 0);
       if (!learnedBudget() && Date.now() - hit < 24 * 3600000) learnBudget();
       // Google's daily limit was hit: wait 30 minutes before trying again (each try would fail and waste the run)
-      if (Date.now() - Number(props.getProperty('QUOTA_HIT_AT') || 0) < 30 * 60000) {
+      if (Date.now() - Number(mine.getProperty('QUOTA_HIT_AT') || 0) < 30 * 60000) {
+        dropLead();
         props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: { paused: 'Google daily web-request limit reached; trying again within 30 minutes' } }));
         return 'paused (daily limit)';
       }
+      var lead = syncLead(), me = myRunnerId();
+      if (!lead || lead.id !== me) { // just took over: don't wait for the other account's gaps
+        ['LAST_MIGRATION_CHECK', 'LAST_SHOPIFY_RUN', 'CALLS_PUSH_AT', 'SHEETS_AT', 'EXTRA_SYNC_AT', 'HEARTBEAT_AT', 'SETTINGS_AT'].forEach(function (k) { props.deleteProperty(k); });
+      }
+      props.setProperty('SYNC_LEAD', JSON.stringify({ id: me, at: started }));
       var level = budgetLevel();
       out.budget = usage24() + ' of ' + fetchBudget() + ' web requests in 24 h' + (level ? (level === 2 ? ' (essentials only)' : ' (slowed down)') : '');
-      if (props.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {
-        try { installTriggers(); } catch (e) { out.triggers = 'Error: ' + e.message; console.error(e); }
-      }
       var now = Date.now();
       // database updates: at most every 5 minutes
       if (now - Number(props.getProperty('LAST_MIGRATION_CHECK') || 0) > every(level, 5, 15, 30) * 60000) {
@@ -1614,11 +1656,18 @@ var DashboardApp = function (config) {
       }
       try { publishLinkToSheet(); } catch (e) { console.error('Dashboard link tab: ' + e.message); }
       try { allowResetLinks(); } catch (e) { console.error('Password reset links: ' + e.message); }
+      if (mine.getProperty('QUOTA_HIT_AT') === hitBefore) console.log('This Google account is running the sync. ' + JSON.stringify(out));
+      else console.warn('Google\'s daily limit is reached for this Google account. ' + JSON.stringify(out));
       return out;
     } finally {
+      if (mine.getProperty('QUOTA_HIT_AT') !== hitBefore) dropLead(); // limit reached in this run: let the other account sync
       saveUsage();
       lock.releaseLock();
     }
+  }
+  function dropLead() {
+    var lead = syncLead();
+    if (lead && lead.id === myRunnerId()) props.deleteProperty('SYNC_LEAD');
   }
 
   /** Copy the non-secret settings into Supabase, so the dashboard reads them from the database. */
@@ -1667,7 +1716,7 @@ var DashboardApp = function (config) {
       }
     });
     props.setProperty('LIVE_SHEETS', JSON.stringify(live));
-    props.setProperty('TRIGGERS_VERSION', TRIGGERS_VERSION);
+    mine.setProperty('TRIGGERS_MARK', triggersMark());
     return m;
   }
 
@@ -1819,7 +1868,7 @@ var DashboardApp = function (config) {
       queue: { pending: !!props.getProperty('SYNC_PENDING') },
       compare: JSON.parse(props.getProperty('LAST_COMPARE') || 'null'),
       script: { version: config.version || '', loadedAt: config.loadedAt || '' },
-      budget: { used: usage24(), limit: fetchBudget(), level: budgetLevel(), pausedAt: props.getProperty('QUOTA_HIT_AT') || '' }
+      budget: { used: usage24(), limit: fetchBudget(), level: budgetLevel(), pausedAt: mine.getProperty('QUOTA_HIT_AT') || '' }
     };
   }
 
@@ -1834,7 +1883,7 @@ var DashboardApp = function (config) {
     },
 
     saveSheets: function (p) {
-      props.deleteProperty('TRIGGERS_VERSION'); // re-create the live sync triggers on the next run
+      props.setProperty('TRIGGERS_REV', String(Date.now())); // re-create the live sync triggers on the next run
       ['calls', 'warehouse'].forEach(function (k) {
         if (p[k] === undefined) return;
         var id = sheetIdFromLink(p[k]);
@@ -1872,7 +1921,7 @@ var DashboardApp = function (config) {
     },
 
     addSource: function (p) {
-      props.deleteProperty('TRIGGERS_VERSION'); // re-create the live sync triggers on the next run
+      props.setProperty('TRIGGERS_REV', String(Date.now())); // re-create the live sync triggers on the next run
       var name = sourceSlug(p.name);
       if (!name) throw new Error('Give the sheet a short name, e.g. aisensy');
       var id = sheetIdFromLink(p.link);
@@ -1892,7 +1941,7 @@ var DashboardApp = function (config) {
     },
 
     removeSource: function (p) {
-      props.deleteProperty('TRIGGERS_VERSION'); // re-create the live sync triggers on the next run
+      props.setProperty('TRIGGERS_REV', String(Date.now())); // re-create the live sync triggers on the next run
       var name = sourceSlug(p.name);
       props.setProperty('EXTRA_SOURCES', JSON.stringify(extraSources().filter(function (x) { return x.name !== name; })));
       props.deleteProperty('HASH_extra_' + name);
