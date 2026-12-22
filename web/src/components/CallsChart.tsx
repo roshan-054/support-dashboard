@@ -11,6 +11,25 @@ function axis(max: number): number[] {
   return Array.from({ length: Math.ceil(Math.max(1, max) / step) + 1 }, (_, i) => i * step);
 }
 
+/**
+ * A smooth curve through every point (monotone cubic). Between two days it never goes above or below their
+ * values, so it cannot dip under 0 or show a peak that did not happen.
+ */
+function smoothPath(p: [number, number][]): string {
+  if (p.length < 2) return '';
+  const slope = p.slice(1).map(([x1, y1], i) => (y1 - p[i][1]) / (x1 - p[i][0]));
+  const tan = p.map((_, i) => {
+    const a = slope[i - 1], b = slope[i];
+    if (a === undefined || b === undefined || a * b <= 0) return 0; // ends, peaks and lows are flat
+    return Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), Math.abs(a + b) / 2);
+  });
+  return p.slice(1).reduce((d, [x1, y1], i) => {
+    const [x0, y0] = p[i];
+    const h = (x1 - x0) / 3;
+    return `${d}C${x0 + h},${y0 + h * tan[i]} ${x1 - h},${y1 - h * tan[i + 1]} ${x1},${y1}`;
+  }, `M${p[0][0]},${p[0][1]}`);
+}
+
 /** One point per date. The database leaves out days without calls; on a line they must show as 0. */
 function fillDays(rows: Day[], from: string, to: string): Day[] {
   if (!rows.length) return [];
@@ -56,7 +75,7 @@ export function CallsChart({ rows, from, to, onPick }: { rows: Day[]; from: stri
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(3, Math.floor(plotW / 72))));
   const cur = active !== null && active < n ? active : null;
   const day = cur !== null ? days[cur] : null;
-  const line = days.map((d, i) => `${x(i)},${y(d.calls)}`).join(' ');
+  const line = smoothPath(days.map((d, i) => [x(i), y(d.calls)]));
 
   const at = (e: React.MouseEvent<SVGSVGElement>) => {
     const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
@@ -116,7 +135,7 @@ export function CallsChart({ rows, from, to, onPick }: { rows: Day[]; from: stri
               <text key={d.date} x={x(i)} y={H - 6} className="axis" textAnchor={n > 1 && i === n - 1 ? 'end' : 'middle'}>{fmtDate(d.date).replace(/ \d{4}$/, '')}</text>
             ) : null))}
             {cur !== null ? <line x1={x(cur)} x2={x(cur)} y1={padT} y2={H - padB} className="crosshair" /> : null}
-            <polyline className="line line-calls" points={line} />
+            <path className="line line-calls" d={line} />
             {n <= 62 ? days.map((d, i) => <circle key={d.date} cx={x(i)} cy={y(d.calls)} r={n > 31 ? 2.5 : 3.5} className="marker point marker-calls" />) : null}
             {day && cur !== null ? <circle cx={x(cur)} cy={y(day.calls)} r={4.5} className="marker marker-calls" /> : null}
           </svg>
