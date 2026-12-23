@@ -602,7 +602,18 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
   );
 }
 
-function LogCall({ row, me, options, onClose, onSaved }: { row: Row; me: Staff | null; options: CallOptions; onClose: () => void; onSaved: (e: CallEntry) => void }) {
+function LogCall({ row: picked, me, options, onClose, onSaved }: { row: Row; me: Staff | null; options: CallOptions; onClose: () => void; onSaved: (e: CallEntry) => void }) {
+  // opened before the page had the customer's name and phone: read them for this order
+  const [who, setWho] = useState<Customer | null>(null);
+  const missing = !picked.customer || !picked.phone;
+  useEffect(() => {
+    if (!missing) return;
+    let alive = true;
+    db().from('orders').select('customer_name,phone,total').eq('order_key', picked.order_key).maybeSingle()
+      .then(({ data }) => { if (alive && data) setWho(data as Customer); }, () => {});
+    return () => { alive = false; };
+  }, [missing, picked.order_key]);
+  const row: Row = who ? { ...picked, customer: picked.customer || (who.customer_name ?? ''), phone: picked.phone || (who.phone ?? '') } : picked;
   const { callers: CALLERS, actions: ACTIONS, reasons: REASONS, responses: RESPONSES, attempts: ATTEMPTS, statuses: STATUSES, platforms: PLATFORMS } = options;
   const next = nextAttempt(row.attempts);
   const myName = CALLERS.find((n) => n.toLowerCase() === (me?.name ?? '').trim().toLowerCase().split(' ')[0]) ?? (CALLERS.includes(localStorage.getItem('calldesk.caller') ?? '') ? localStorage.getItem('calldesk.caller')! : '');
