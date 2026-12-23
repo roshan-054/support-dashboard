@@ -171,6 +171,12 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
   const [undoing, setUndoing] = useState<number | null>(null);
   const [lastSaved, setLastSaved] = useState<CallEntry | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // Success messages close by themselves, a little later when they offer Undo. Errors stay until closed.
+  useEffect(() => {
+    if (!note?.ok || undoing != null) return;
+    const timer = setTimeout(() => { setNote(null); setLastSaved(null); }, lastSaved ? 10000 : 5000);
+    return () => clearTimeout(timer);
+  }, [note, lastSaved, undoing]);
   const [tableReady, setTableReady] = useState(true);
   const options = useCallOptions();
   // Remarks: edited here (shown at once, then written to the sheet) and solved ones (hidden from the Remarks list)
