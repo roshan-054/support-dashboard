@@ -107,8 +107,7 @@ export function DbPanel({ sync, compare, queued, scriptVersion, onChanged, onCom
         <button className="ghost" onClick={check} disabled={checking}><span className={checking ? 'spin' : ''}><Icon name="refresh" size={15} /></span> Check</button>
       </header>
       <p className="sub">
-        The dashboard reads everything from Supabase. The Google Sheets stay exactly as they are: an edit there reaches Supabase within seconds,
-        and a catch-up sync runs on the timer in Data sync.
+        The dashboard reads everything from Supabase. The Google Sheets stay exactly as they are: an edit there reaches Supabase within about a minute.
       </p>
       {err ? <p className="error">{err}</p> : null}
 
@@ -159,21 +158,21 @@ export function DbPanel({ sync, compare, queued, scriptVersion, onChanged, onCom
             <tr><td>Live updates</td><td>{live === 'SUBSCRIBED' ? 'On (changes appear without refreshing)' : live === 'connecting' ? 'Connecting…' : `Off (${live.toLowerCase()}); the page still refreshes on the timer`}</td></tr>
             <tr><td>Rows by table</td><td>{st ? Object.entries(st.rows).map(([k, v]) => `${TABLE_NAMES[k] ?? k} ${Number(v).toLocaleString('en-IN')}`).join(' · ') : '…'}</td></tr>
             <tr><td>Database updates</td><td>{st ? `${st.migrations} applied` : '…'}</td></tr>
-            <tr><td>Apps Script</td><td>{conn.webAppUrl ? <>connected{scriptVersion ? `, code version ${scriptVersion}` : ''}</> : 'web app link not set'}</td></tr>
+            <tr><td>Code version</td><td>{scriptVersion || 'not known yet'}</td></tr>
           </tbody>
         </table>
       </details>
 
       <div className="row">
-        <button className="ghost" disabled={!!busy || !conn.webAppUrl}
-          onClick={() => act('copy', () => admin<{ compare?: CompareResult }>('resyncSheets').then((r) => { if (r.compare) onCompared(r.compare); return r; }), () => 'All sheet rows copied to Supabase again.')}>
+        <button className="ghost" disabled={!!busy}
+          onClick={() => act('copy', () => admin<{ compare?: CompareResult }>('resyncSheets').then((r) => { if (r.compare) onCompared(r.compare); return r; }), () => 'Asked for all sheet rows again. They arrive within a minute or two.')}>
           <Icon name="sheet" size={15} /> {busy === 'copy' ? 'Copying… (up to a few minutes)' : 'Copy sheet data to Supabase'}
         </button>
-        <button className="ghost" disabled={!!busy || !conn.webAppUrl}
-          onClick={() => act('sync', () => admin('syncNow'), () => 'Sync finished.')}>
+        <button className="ghost" disabled={!!busy}
+          onClick={() => act('sync', () => admin('syncNow'), () => 'New data arrives within a minute.')}>
           <Icon name="refresh" size={15} /> {busy === 'sync' ? 'Syncing…' : 'Sync changes now'}
         </button>
-        <button className="ghost" disabled={!!busy || !conn.webAppUrl}
+        <button className="ghost" disabled={!!busy}
           onClick={() => act('compare', () => admin<CompareResult>('compare').then((r) => { onCompared(r); return r; }), (r) => {
             const off = (r as CompareResult).sources.filter((s) => s.sheet != null && s.sheet !== s.db).length;
             return off ? `${off} sheet${off > 1 ? 's differ' : ' differs'} from Supabase. "Sync changes now" brings them in line.` : 'Every sheet matches Supabase.';

@@ -121,7 +121,7 @@ function FindOrder({ latest, onOpen, onLog }: { latest: Map<string, CallEntry>; 
   );
 }
 
-/** Ask Apps Script to write dashboard calls into the sheet now (instead of waiting for its timer). */
+/** Ask for the sheet sync to write dashboard calls into the sheet now (instead of waiting for its timer). */
 function syncSheetNow(onError: (msg: string) => void) {
   admin<{ added?: string; removed?: string; busy?: boolean }>('syncCalls', {}, 90000).then((r) => {
     const bad = [r?.added, r?.removed].find((x) => typeof x === 'string' && x.startsWith('Error'));
@@ -418,7 +418,7 @@ export function CallDesk({ data, me }: { data: Pick<DashboardData, 'range'>; me:
           <button className="cd-undo" onClick={() => { forgetDrill(); setRetry((n) => n + 1); }}><Icon name="refresh" size={12} /> Try again</button>
         </div>
       ) : null}
-      {!tableReady ? <p className="banner warn">Make calls needs a database update. Apps Script applies it within about 10 minutes; then this page works.</p> : null}
+      {!tableReady ? <p className="banner warn">Make calls needs a database update. It is applied by itself within about 10 minutes; then this page works.</p> : null}
       {note ? (
         <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role="status">
           <span className="cd-note">{note.text}</span>

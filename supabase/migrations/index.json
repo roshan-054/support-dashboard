@@ -39,5 +39,7 @@
   "20261222010000_suspicious_marks.sql",
   "20261222020000_calldesk_speed.sql",
   "20261222020000_suspicious_new_orders.sql",
-  "20261222030000_shopify_sync_in_db.sql"
+  "20261222030000_shopify_sync_in_db.sql",
+  "20261222040000_sheets_in_db.sql",
+  "20261222050000_actions_in_db.sql"
 ]

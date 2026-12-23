@@ -261,3 +261,22 @@ test('Shopify sync handed to Supabase: used only while it is really running ther
   assert.equal(app.shopifyInDb(), false); // a new token is handed over at once
   assert.equal(db.token, 'new');
 });
+
+test('Apps Script switches itself off once Supabase runs the sync', () => {
+  const store = { SUPABASE_SECRET_KEY: 'sb_secret_x', SUPABASE_PUBLISHABLE_KEY: 'p', TRIGGERS_VERSION: '3' };
+  let home = 'supabase', calls = [], removed = 0;
+  const c = vm.createContext({
+    Intl, Date, Object, String, Number, JSON, Math, isFinite, isNaN, Array, console: { log() {}, warn() {}, error() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, deleteProperty: (k) => { delete store[k]; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    ScriptApp: { getProjectTriggers: () => [{ getHandlerFunction: () => 'tick' }], deleteTrigger: () => { removed++; } },
+    UrlFetchApp: { fetch: (url) => { calls.push(url.split('/').pop()); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ home }) }; } },
+  });
+  vm.runInContext(fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8'), c);
+  const app = c.DashboardApp({ projectRef: 'x' });
+  assert.match(app.tick(), /runs in Supabase/);
+  assert.deepEqual(calls, ['shopify_sync_status']); // asked first, before anything is synced
+  assert.equal(removed, 1);
+  assert.match(app.tick(), /runs in Supabase/);
+  assert.equal(calls.length, 1);
+});

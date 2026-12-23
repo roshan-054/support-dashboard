@@ -249,8 +249,24 @@ export function loadDeskCustomers(from: string, to: string): Promise<DeskCustome
   return data;
 }
 
-/** Admin actions run by the Apps Script web app (it holds the secrets). */
+type ActionAnswer<T> = { home?: boolean; ok?: boolean; data?: T; error?: string };
+
+/** Settings, users and order actions. The database does them; until an admin has added the Google key there, it answers
+ *  "home: false" and the older Apps Script is asked instead. */
 export async function admin<T = unknown>(action: string, params: Record<string, unknown> = {}, timeoutMs = 300000): Promise<T> {
+  const { data, error } = await db().rpc('app_action', { p_action: action, p: params });
+  if (error && !/app_action/.test(error.message)) throw new Error(error.message);
+  const answer = (data ?? { home: false }) as ActionAnswer<T>;
+  if (answer.home !== false) {
+    if (!answer.ok) throw new Error(answer.error || 'Something went wrong');
+    return answer.data as T;
+  }
+  if (action === 'saveGoogle') throw new Error('Do step 1 first: Supabase does not have the setup yet.');
+  return appsScript<T>(action, params, timeoutMs);
+}
+
+/** The same actions in the Apps Script web app, for as long as it still runs the sync. */
+async function appsScript<T>(action: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
   const url = connection().webAppUrl;
   if (!url) throw new Error('The Apps Script web app link is not set (see SETUP.md, step 5).');
   const { data } = await db().auth.getSession();

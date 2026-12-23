@@ -230,7 +230,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
     }
   }, [page.id, range.from, range.to, parts]);
 
-  // Live: Apps Script writes sync_state when new data lands; reload the numbers (quietly) when it does.
+  // Live: the sync writes sync_state when new data lands; reload the numbers (quietly) when it does.
   const [live, setLive] = useState(false);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -290,7 +290,7 @@ function Dashboard({ session, brand }: { session: Session; brand: Brand }) {
 
   const isAdmin = me?.role === 'admin';
   const pwRequests = usePwRequestCount(isAdmin);
-  // Shopify syncs inside Supabase, on its own: only the sheets and their timer tell whether Apps Script is running
+  // Shopify syncs on its own: only the sheets and their timer tell whether the sheet sync is running
   const lastSync = sync ? Object.entries(sync).filter(([k]) => !k.startsWith('shopify:')).map(([, s]) => s.at).sort().pop() : undefined;
   const isReport = page.group === 'Reports';
   const inSettings = page.group === 'Settings' && isAdmin;

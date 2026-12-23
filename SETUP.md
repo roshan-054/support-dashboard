@@ -1,8 +1,8 @@
 # Setup, click by click
 
-About 20 minutes, once. You need: a Supabase account (free), the Google account that can open both sheets, and Shopify admin access.
+About 20 minutes, once. You need: a Supabase account (free), a Google account, and Shopify admin access. You don't need any GitHub secrets.
 
-You don't need any GitHub secrets. You don't paste anything into the Supabase SQL Editor.
+The folder `apps-script` is the older way to run the sync. It switches itself off once Supabase does the work.
 
 ---
 
@@ -17,63 +17,41 @@ You don't need any GitHub secrets. You don't paste anything into the Supabase SQ
 4. Copy the **project ref**: the 20 letters at the end of the address bar (`supabase.com/dashboard/project/abcdefghijklmnopqrst`).
 5. Open **Authentication > Sign In / Providers**, turn **off** "Allow new users to sign up", and click **Save**. From then on, only people you add in the dashboard can log in.
 
-## 2. Make a Supabase access token (1 min)
+## 2. Let Google open the sheets for Supabase (10 min)
 
-1. Open https://supabase.com/dashboard/account/tokens
-2. Click **Generate new token** and name it `apps-script`.
-3. Copy the token. It starts with `sbp_`, and Supabase shows it only once.
+1. Open https://console.cloud.google.com/projectcreate, name the project `support-dashboard` and click **Create**.
+2. Open https://console.cloud.google.com/apis/library/sheets.googleapis.com, check the project at the top, and click **Enable**.
+3. Open https://console.cloud.google.com/iam-admin/serviceaccounts, click **Create service account**, name it `support-dashboard`, then **Create and continue** and **Done**. It needs no roles.
+4. Open the new account, then **Keys > Add key > Create new key > JSON > Create**. A key file downloads. Keep it private. If key creation is disabled, use a personal Google account for this step.
+5. Share every sheet with the account's email (it ends in `iam.gserviceaccount.com`) as **Editor**.
 
-This token stays inside your Apps Script. The script uses it to create and update the database tables, to read the project's keys, and to run SQL from the dashboard.
+## 3. Set up the database (1 min)
 
-## 3. Create the Apps Script (5 min)
+Open **SQL Editor** in Supabase, paste this and click **Run**:
 
-1. Open https://script.google.com and sign in with the Google account that can open **both** sheets. Click **New project** and name it `Support dashboard sync`.
-2. Delete everything in `Code.gs`, then paste the whole file from
-   https://raw.githubusercontent.com/roshan-054/support-dashboard/main/apps-script/Code.gs
-3. Fill in `CONFIG` at the top:
-   ```js
-   SUPABASE_PROJECT_REF: 'abcdefghijklmnopqrst',   // step 1.4
-   SUPABASE_ACCESS_TOKEN: 'sbp_…',                  // step 2
-   ADMIN_EMAIL: 'you@company.com',                  // your dashboard login
-   CALLS_SHEET: 'https://docs.google.com/spreadsheets/d/…',      // customer support sheet
-   WAREHOUSE_SHEET: 'https://docs.google.com/spreadsheets/d/…',  // warehouse sheet
-   ```
-4. Click **Save** (the disk icon).
-5. Click ⚙ **Project Settings**, set **Time zone** to `(GMT+05:30) India Standard Time`, then go back to the editor.
+```sql
+create extension if not exists http with schema extensions;
+do $$ begin
+  execute (select content from extensions.http_get('https://raw.githubusercontent.com/roshan-054/support-dashboard/main/supabase/setup.sql'));
+end $$;
+select count(*) as timers_running from cron.job where active;
+```
 
-## 4. Publish the Apps Script as a web app (2 min)
+For a new project, also make your own admin login (use your email; the result shows the password):
 
-The dashboard's Settings page uses this link for admin actions.
+```sql
+select public.app_add_user('{"email": "you@company.com", "role": "admin", "name": "You"}');
+```
 
-1. Click **Deploy > New deployment**.
-2. Click the ⚙ next to "Select type" and choose **Web app**.
-3. **Execute as:** Me. **Who has access:** Anyone.
-   "Anyone" is safe here. The script only answers a signed-in dashboard admin, and it checks every request against Supabase.
-4. Click **Deploy**, then **Authorize access**, choose your Google account, then **Advanced > Go to Support dashboard sync (unsafe) > Allow**. You see "unsafe" because this is your own unpublished script.
+## 4. Connect Google and Shopify in the dashboard (3 min)
 
-## 5. Run setup (3 min)
+1. Sign in and open **Settings > Google Sheets**. Paste the links of the two main sheets if they are empty.
+2. Under **Google connection**, choose the key file. The page lists which sheets open. Supabase then starts syncing within a minute.
+3. Open **Settings > Shopify**, enter the store address and the **Admin API access token** (`shpat_…`) or the **client ID and secret** of a Dev Dashboard app with the **read_orders** scope, and click **Save and test**.
 
-1. In the editor, pick **setup** in the function dropdown at the top and click **Run**.
-2. Wait for **Execution completed**. The first run copies everything, so it can take a few minutes. The log shows:
-   - `1/4 Database`: the tables were created.
-   - `2/4 Admin login created. Email: … Password: …`: **copy this password**.
-   - `3/4 Automatic sync every 10 minutes: on.`
-   - `4/4 First sync: …`: the row counts for each sheet.
-   - **Open your dashboard with this link**: copy the link.
+The Google key and the Shopify token are stored in Supabase Vault. They are never in GitHub or in the website. A dashboard admin can run SQL, and so could read them: give the Admin role only to people you trust.
 
-If the log says `Next: Deploy > New deployment > Web app…`, finish step 4, then run **setup** again.
-
-## 6. Open the dashboard and connect Shopify (4 min)
-
-1. Open the link from step 5 and sign in with the email and password from the log.
-2. Click **Settings > Shopify**, enter your store address (`your-store.myshopify.com`), and choose one of these:
-   - **Admin API access token** (`shpat_…`), if you already have a custom app in Shopify admin (**Settings > Apps > Develop apps**) with the **read_orders** scope.
-   - **Dev Dashboard app (client ID + secret)**. Since 1 Jan 2026, Shopify creates new apps this way. Go to https://dev.shopify.com, create an app with the **read_orders** scope, install it on your store, and copy the **Client ID** and **Client secret**.
-3. Click **Save and test**. A green message means Shopify answered. Orders from 1 Jan 2026 then copy over the next few runs. You can click **Sync now** to start right away.
-
-The Shopify token is stored only in your Apps Script (Script properties). It is never in GitHub, in Supabase or in the website.
-
-## 7. Add your team
+## 5. Add your team
 
 1. Go to **Settings > Users**, type an email, pick a role and click **Add user**. Send the password it shows to that person privately.
 2. Go to **Settings > Team link**, click **Copy** and share the link with your team. Each person opens it once, and their browser remembers it after that. The link holds no passwords or secret keys.
@@ -84,8 +62,7 @@ Roles: **Admin** sees everything, including Settings. **Customer support**, **Wa
 
 ## Later
 
-- **Code updates** reach the dashboard and the Apps Script on their own. The website republishes when a change is merged on GitHub, and the Apps Script loads new code and new database updates within about 10 minutes. You only paste `Code.gs` again if it changes, which is rare. When it does, also open **Deploy > Manage deployments > ✏ > Version: New version > Deploy**.
-- **Check the sync:** go to **Settings > Data sync** in the dashboard, or **Executions** in Apps Script.
+- **Code updates** arrive on their own. The website republishes when a change is merged on GitHub, and Supabase fetches new database updates within about 5 minutes.
+- **Check the sync:** go to **Settings > Data sync** in the dashboard.
 - **Run SQL:** go to **Settings > Database > Run SQL**, as an admin. Every run is logged under "Recent admin actions".
-- **Lost the team link?** In Apps Script, run **showDashboardLink**.
 - **GitHub Pages:** in the repository, go to **Settings > Pages**. **Source** must be **GitHub Actions**, which is already set.

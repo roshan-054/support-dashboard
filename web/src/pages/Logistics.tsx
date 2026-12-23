@@ -240,7 +240,7 @@ function OldLogistics({ data, waiting }: { data: DashboardData; waiting: boolean
     <div className="narrow">
       <p className="sub note-line">
         {waiting
-          ? 'The returns analysis appears once Apps Script has applied the latest database update (within about 10 minutes).'
+          ? 'The returns analysis appears once the latest database update is applied (within about 10 minutes).'
           : 'Add the returns sheet in Settings › Google Sheets › More sheets (name it "Returns", tab D2C) to see RTO by courier and the returned orders.'}
       </p>
       <KpiRow>

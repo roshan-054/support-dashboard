@@ -1536,7 +1536,20 @@ var DashboardApp = function (config) {
   // running are queued and picked up by the same run.
   var TRIGGERS_VERSION = '3';
 
+  /** Supabase runs the whole sync once an admin has added the Google key there: this script then switches itself off,
+   *  so nothing is written to the sheets twice. */
+  function retired() {
+    if (props.getProperty('RETIRED') === '1') return true;
+    var st;
+    try { st = rest('post', 'rpc/shopify_sync_status', {}, 'return=representation') || {}; } catch (e) { return false; } // not there yet
+    if (st.home !== 'supabase') return false;
+    props.setProperty('RETIRED', '1');
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'tick') ScriptApp.deleteTrigger(t); });
+    return true;
+  }
+
   function tick() {
+    if (props.getProperty('RETIRED') === '1') return 'off (the sync runs in Supabase)';
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(1000)) { props.setProperty('SYNC_PENDING', '1'); return 'queued (a sync is running)'; }
     var out = {}, started = Date.now();
@@ -1549,6 +1562,7 @@ var DashboardApp = function (config) {
         props.setProperty('LAST_RUN', JSON.stringify({ at: new Date().toISOString(), result: { paused: 'Google daily web-request limit reached; trying again within 30 minutes' } }));
         return 'paused (daily limit)';
       }
+      if (retired()) return 'off (the sync runs in Supabase)';
       var level = budgetLevel();
       out.budget = usage24() + ' of ' + fetchBudget() + ' web requests in 24 h' + (level ? (level === 2 ? ' (essentials only)' : ' (slowed down)') : '');
       if (props.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {
@@ -2053,6 +2067,7 @@ var DashboardApp = function (config) {
   };
 
   function handle(body) {
+    if (retired()) throw new Error('The dashboard was updated. Reload this page (Ctrl+Shift+R) and try again.');
     if (STAFF_ACTIONS[body.action]) {
       currentStaff(body.token);
       return STAFF_ACTIONS[body.action](body);
