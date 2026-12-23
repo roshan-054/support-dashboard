@@ -41,5 +41,6 @@
   "20261222020000_suspicious_new_orders.sql",
   "20261222030000_shopify_sync_in_db.sql",
   "20261222040000_sheets_in_db.sql",
-  "20261222050000_actions_in_db.sql"
+  "20261222050000_actions_in_db.sql",
+  "20261223010000_where_clauses.sql"
 ]
