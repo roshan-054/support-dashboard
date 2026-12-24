@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { fmtDate, fmtNum } from '../lib';
+import { fmtDate, fmtNum, smoothPath } from '../lib';
 
 type Day = { date: string; cod: number; prepaid: number };
 
@@ -70,7 +70,7 @@ export function DailyChart({ title, days }: { title: string; days: Day[] }) {
             {hover !== null ? <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} className="crosshair" /> : null}
             {SERIES.map((s) => (
               <g key={s.key}>
-                <polyline className={`line line-${s.cls}`} points={days.map((d, i) => `${x(i)},${y(d[s.key])}`).join(' ')} />
+                <path className={`line line-${s.cls}`} d={smoothPath(days.map((d, i) => [x(i), y(d[s.key])]))} />
                 {/* a dot on every date, always visible; skipped when days are too many to tell apart */}
                 {days.length <= 62
                   ? days.map((d, i) => <circle key={i} cx={x(i)} cy={y(d[s.key])} r={days.length > 31 ? 2.5 : 3.5} className={`marker point marker-${s.cls}`} />)

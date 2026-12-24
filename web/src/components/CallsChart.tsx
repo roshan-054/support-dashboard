@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { addDays, downloadCsv, fmtDate, fmtNum, todayIso } from '../lib';
+import { addDays, downloadCsv, fmtDate, fmtNum, smoothPath, todayIso } from '../lib';
 
 type Day = { date: string; calls: number; orders: number };
 
@@ -9,25 +9,6 @@ function axis(max: number): number[] {
   const p = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw)!;
   return Array.from({ length: Math.ceil(Math.max(1, max) / step) + 1 }, (_, i) => i * step);
-}
-
-/**
- * A smooth curve through every point (monotone cubic). Between two days it never goes above or below their
- * values, so it cannot dip under 0 or show a peak that did not happen.
- */
-function smoothPath(p: [number, number][]): string {
-  if (p.length < 2) return '';
-  const slope = p.slice(1).map(([x1, y1], i) => (y1 - p[i][1]) / (x1 - p[i][0]));
-  const tan = p.map((_, i) => {
-    const a = slope[i - 1], b = slope[i];
-    if (a === undefined || b === undefined || a * b <= 0) return 0; // ends, peaks and lows are flat
-    return Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), Math.abs(a + b) / 2);
-  });
-  return p.slice(1).reduce((d, [x1, y1], i) => {
-    const [x0, y0] = p[i];
-    const h = (x1 - x0) / 3;
-    return `${d}C${x0 + h},${y0 + h * tan[i]} ${x1 - h},${y1 - h * tan[i + 1]} ${x1},${y1}`;
-  }, `M${p[0][0]},${p[0][1]}`);
 }
 
 /** One point per date. The database leaves out days without calls; on a line they must show as 0. */
