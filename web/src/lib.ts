@@ -80,3 +80,22 @@ export function fmtPhone(raw: string | null | undefined): { text: string; tel: s
   if (d.length === 10) return { text: `+91 ${d.slice(0, 5)} ${d.slice(5)}`, tel: `+91${d}` };
   return { text: s, tel: s.replace(/[^\d+]/g, '') };
 }
+
+/**
+ * A smooth curve through every point (monotone cubic). Between two days it never goes above or below their
+ * values, so it cannot dip under 0 or show a peak that did not happen.
+ */
+export function smoothPath(p: [number, number][]): string {
+  if (p.length < 2) return '';
+  const slope = p.slice(1).map(([x1, y1], i) => (y1 - p[i][1]) / (x1 - p[i][0]));
+  const tan = p.map((_, i) => {
+    const a = slope[i - 1], b = slope[i];
+    if (a === undefined || b === undefined || a * b <= 0) return 0; // ends, peaks and lows are flat
+    return Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), Math.abs(a + b) / 2);
+  });
+  return p.slice(1).reduce((d, [x1, y1], i) => {
+    const [x0, y0] = p[i];
+    const h = (x1 - x0) / 3;
+    return `${d}C${x0 + h},${y0 + h * tan[i]} ${x1 - h},${y1 - h * tan[i + 1]} ${x1},${y1}`;
+  }, `M${p[0][0]},${p[0][1]}`);
+}
