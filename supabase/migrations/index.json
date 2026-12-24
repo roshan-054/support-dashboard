@@ -43,5 +43,6 @@
   "20261222040000_sheets_in_db.sql",
   "20261222050000_actions_in_db.sql",
   "20261223010000_where_clauses.sql",
-  "20261223020000_call_customers.sql"
+  "20261223020000_call_customers.sql",
+  "20261224010000_order_details_again.sql"
 ]
