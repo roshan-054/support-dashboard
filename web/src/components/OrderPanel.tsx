@@ -12,9 +12,10 @@ type OrderRow = {
   financial_status: string | null; fulfillment_status: string | null; cancelled_at: string | null;
   customer_name?: string | null; phone?: string | null; address?: string | null; city?: string | null; state?: string | null;
   pincode?: string | null; skus?: string[] | null; email?: string | null; created_at?: string | null;
+  address_is_billing?: boolean | null;
   items?: { sku: string | null; title: string | null; qty: number }[] | null;
 };
-type Details = Partial<Pick<OrderRow, 'address' | 'email' | 'city' | 'state' | 'pincode' | 'customer_name' | 'phone' | 'items' | 'tags'>> & { blocked?: string[]; billing?: string | null; url?: string | null };
+type Details = Partial<Pick<OrderRow, 'address' | 'email' | 'city' | 'state' | 'pincode' | 'customer_name' | 'phone' | 'items' | 'tags' | 'address_is_billing'>> & { blocked?: string[]; url?: string | null };
 type Outcome = 'delivered' | 'in_transit' | 'not_shipped' | 'returned' | 'cancelled';
 type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean; outcome?: Outcome };
 const OUTCOME: Record<Outcome, [string, string]> = {
@@ -166,7 +167,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
         admin<Details>('orderDetails', { orderKey }, 60000)
           .then((d) => {
             if (!alive) return;
-            setO((cur) => (cur ? { ...cur, address: cur.address || d.address, email: cur.email || d.email, city: cur.city || d.city, state: cur.state || d.state, pincode: cur.pincode || d.pincode, customer_name: cur.customer_name || d.customer_name, phone: cur.phone || d.phone, items: cur.items?.length ? cur.items : d.items, tags: d.tags?.length ? d.tags : cur.tags } : cur));
+            setO((cur) => (cur ? { ...cur, address: cur.address || d.address, address_is_billing: cur.address_is_billing || (!cur.address && d.address_is_billing), email: cur.email || d.email, city: cur.city || d.city, state: cur.state || d.state, pincode: cur.pincode || d.pincode, customer_name: cur.customer_name || d.customer_name, phone: cur.phone || d.phone, items: cur.items?.length ? cur.items : d.items, tags: d.tags?.length ? d.tags : cur.tags } : cur));
             setLive(d);
             setBlocked(d.blocked ?? []);
             setFetching('done');
@@ -284,7 +285,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
       {o.email ? <div className="op-email"><Icon name="mail" size={14} /> <a href={`mailto:${o.email}`}>{o.email}</a></div> : null}
       <div className="op-addr">
         <Icon name="pin" size={14} />
-        <span>{o.address ? <>{o.address}<br /></> : null}{place || (live?.billing && !o.address ? <>{live.billing} <span className="muted">(billing address)</span></> : <span className="muted">{live ? 'Shopify has no address for this order' : 'Address not synced yet'}</span>)}</span>
+        <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">{live ? 'Shopify has no address for this order' : 'Address not synced yet'}</span>}{o.address_is_billing ? <span className="muted"> (billing address, no delivery address given)</span> : null}</span>
       </div>
       {fetching === 'busy' ? <div className="muted op-note">Getting the missing details from Shopify…</div> : null}
       {fetching === 'error' ? <div className="op-note warn">Shopify did not answer. Close this window and open the order again.</div> : null}
