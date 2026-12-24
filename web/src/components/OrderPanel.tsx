@@ -12,7 +12,9 @@ type OrderRow = {
   financial_status: string | null; fulfillment_status: string | null; cancelled_at: string | null;
   customer_name?: string | null; phone?: string | null; address?: string | null; city?: string | null; state?: string | null;
   pincode?: string | null; skus?: string[] | null; email?: string | null; created_at?: string | null;
+  items?: { sku: string | null; title: string | null; qty: number }[] | null;
 };
+type Details = Partial<Pick<OrderRow, 'address' | 'email' | 'city' | 'state' | 'pincode' | 'customer_name' | 'phone' | 'items' | 'tags'>> & { blocked?: string[]; billing?: string | null; url?: string | null };
 type Outcome = 'delivered' | 'in_transit' | 'not_shipped' | 'returned' | 'cancelled';
 type PastOrder = { order_key: string; order_name: string; order_date: string | null; total: number | null; payment_type: string; cancelled: boolean; returned: boolean; outcome?: Outcome };
 const OUTCOME: Record<Outcome, [string, string]> = {
@@ -124,7 +126,8 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const [wh, setWh] = useState<{ processed: boolean; process_status: string | null; logistic_partner: string | null; processed_date: string | null } | null | undefined>(undefined);
   const [returned, setReturned] = useState<{ return_date: string | null; status: string | null; remark: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [fetching, setFetching] = useState<'' | 'busy' | 'done'>('');
+  const [fetching, setFetching] = useState<'' | 'busy' | 'done' | 'error'>('');
+  const [live, setLive] = useState<Details | null>(null); // this order as Shopify has it now
   const [blocked, setBlocked] = useState<string[]>([]);
   const [track, setTrack] = useState<Tracking | null | 'busy' | 'error'>(null);
   const [marking, setMarking] = useState(false);
@@ -136,6 +139,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
     let alive = true;
     setMarking(false); setMarkErr('');
     setO(undefined); setPast(null); setCalls(null); setReturned(null); setWh(undefined); setTrack(null);
+    setFetching(''); setLive(null); setBlocked([]);
     db().from('wh_orders').select('processed,process_status,logistic_partner,processed_date').eq('order_key', orderKey)
       .order('processed', { ascending: false }).order('row_num', { ascending: false }).limit(1)
       .then(({ data }) => alive && setWh((data?.[0] as never) ?? null), () => alive && setWh(null));
@@ -156,16 +160,17 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
           setO((cur) => (cur ? { ...cur, financial_status: t.financial_status ?? cur.financial_status, fulfillment_status: t.fulfillment_status ?? cur.fulfillment_status } : cur));
         }, () => alive && setTrack('error'));
       }
-      // street address or email not stored yet: ask Shopify for this one order now
-      if (row && (!row.address || !row.email)) {
+      // something not stored yet: ask Shopify for this one order now
+      if (row && (!row.address || !row.email || !row.phone || !(row.skus?.length || row.items?.length))) {
         setFetching('busy');
-        admin<{ address: string | null; email: string | null; city: string | null; state: string | null; pincode: string | null; customer_name: string | null; phone: string | null; blocked: string[] }>('orderDetails', { orderKey }, 60000)
+        admin<Details>('orderDetails', { orderKey }, 60000)
           .then((d) => {
             if (!alive) return;
-            setO((cur) => (cur ? { ...cur, address: cur.address || d.address, email: cur.email || d.email, city: cur.city || d.city, state: cur.state || d.state, pincode: cur.pincode || d.pincode, customer_name: cur.customer_name || d.customer_name, phone: cur.phone || d.phone } : cur));
+            setO((cur) => (cur ? { ...cur, address: cur.address || d.address, email: cur.email || d.email, city: cur.city || d.city, state: cur.state || d.state, pincode: cur.pincode || d.pincode, customer_name: cur.customer_name || d.customer_name, phone: cur.phone || d.phone, items: cur.items?.length ? cur.items : d.items, tags: d.tags?.length ? d.tags : cur.tags } : cur));
+            setLive(d);
             setBlocked(d.blocked ?? []);
             setFetching('done');
-          }, () => alive && setFetching('done'));
+          }, () => alive && setFetching('error'));
       }
     })();
     db().rpc('customer_orders', { p_key: orderKey }).then(({ data, error }) => alive && setPast(error ? [] : (data as PastOrder[]) ?? []));
@@ -216,6 +221,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
     return `COD marked paid ${fmtDay(pay.at)}${pay.gateway ? ` via ${pay.gateway}` : ''}${sameDay ? ', when it was shipped' : ''}`;
   })();
   const products = o ? [...new Set((o.skus ?? []).map((s) => productName(master, s, undefined, s) ?? s))] : [];
+  if (o && !products.length) products.push(...new Set((o.items ?? []).map((i) => i.title ?? i.sku ?? '').filter(Boolean))); // a product without a SKU
   const place = o ? [o.city, o.state, o.pincode].filter(Boolean).join(', ') : '';
 
   const cell = (label: string, value: ReactNode, note?: ReactNode) => (
@@ -274,13 +280,15 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
                   </button>
                   <a className="op-wa" href={`https://wa.me/${phone.tel.replace('+', '')}`} target="_blank" rel="noreferrer">WhatsApp</a>
                 </div>
-              ) : <div className="muted">No phone number</div>}
+              ) : <div className="muted">{live ? 'Shopify has no phone number for this order' : 'No phone number'}</div>}
       {o.email ? <div className="op-email"><Icon name="mail" size={14} /> <a href={`mailto:${o.email}`}>{o.email}</a></div> : null}
       <div className="op-addr">
         <Icon name="pin" size={14} />
-        <span>{o.address ? <>{o.address}<br /></> : null}{place || <span className="muted">Address not synced yet</span>}</span>
+        <span>{o.address ? <>{o.address}<br /></> : null}{place || (live?.billing && !o.address ? <>{live.billing} <span className="muted">(billing address)</span></> : <span className="muted">{live ? 'Shopify has no address for this order' : 'Address not synced yet'}</span>)}</span>
       </div>
-      {fetching === 'busy' ? <div className="muted op-note">Getting the full address and email from Shopify…</div> : null}
+      {fetching === 'busy' ? <div className="muted op-note">Getting the missing details from Shopify…</div> : null}
+      {fetching === 'error' ? <div className="op-note warn">Shopify did not answer. Close this window and open the order again.</div> : null}
+      {live?.url && !phone ? <a className="op-note" href={live.url} target="_blank" rel="noreferrer">Open this order in Shopify</a> : null}
       {blocked.length ? (
                 <div className="op-note warn">
                   Shopify does not let this app read the customer's {blocked.includes('address') ? 'street address and email' : 'email'}. Turn on
@@ -294,7 +302,7 @@ export function OrderPanel({ orderKey, onClose, onLogCall, onOpenOrder }: { orde
   const order = o ? (
     <section className="od-card">
       <h3>Products{products.length > 1 ? <span className="od-count">{products.length}</span> : null}</h3>
-      {products.length ? <ul className="op-list">{products.map((p) => <li key={p}>{p}</li>)}</ul> : <div className="muted">No products synced</div>}
+      {products.length ? <ul className="op-list">{products.map((p) => <li key={p}>{p}</li>)}</ul> : <div className="muted">{live ? 'Shopify lists no products for this order' : 'No products synced'}</div>}
       <h3 className="od-sub">Shopify tags</h3>
       <div className="op-tags">
         {(o.tags ?? []).length ? (o.tags ?? []).map((t) => <span key={t} className={`op-tag${/address/i.test(t) ? ' bad' : isAisensyConfirmedTag(t) ? ' good' : ''}`}>{/address/i.test(t) ? '! ' : isAisensyConfirmedTag(t) ? '✓ ' : ''}{t}</span>) : <span className="muted">No tags</span>}
