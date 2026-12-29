@@ -57,3 +57,7 @@ CS works COD orders inside the dashboard. They call the customer and mark the or
 - Sync and admin actions: `apps-script/app.js`. Pure helpers are tested in `apps-script/test`.
 - Database: add a new file to `supabase/migrations/` (never edit an applied one), and add its name to `supabase/migrations/index.json`.
 - Checks: `npm test` and `npm run build`.
+
+## Cloudflare
+
+Cloudflare Workers also serves the app, from the same `main` branch. `wrangler.jsonc` holds the settings and the build command, and the project name in Cloudflare must be the `name` in it.
